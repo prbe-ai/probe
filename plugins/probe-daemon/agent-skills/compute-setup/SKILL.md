@@ -20,7 +20,8 @@ Follow these instead, spelling every command `npx -y probe-research …`:
    one of them to run it." and stop.
 2. `compute clusters --json`: Probe compute is on for every team; only an older server answers `NOT_ENABLED`,
    and then say "Probe compute is not turned on for your account yet." and stop.
-3. `compute connect --dry-run --json --accept-env` (add `--offer-queue` only if the person asks for a job queue).
+3. `compute connect --dry-run --json --accept-env` (add `--offer-queue` only if the person asks for a job queue,
+   and `--no-activity`, here and below, only if they do not want machine activity reported: no idle alerts then).
    Nothing in `plans`: say "I found no GPU clusters or machines from this computer." and its `hidden_summary`.
    Tell the person in plain words what each target is (a cluster's GPU nodes, accelerator and pools: its plan's
    `cluster`) and what connecting it changes, then ask which to register (question tool, multi-select). Their pick
