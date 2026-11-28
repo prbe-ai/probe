@@ -246,6 +246,11 @@ team's Probe history in a public repo: ask before committing it.
    > - Log every run to Probe (`instrument-code`), replacing the code's W&B or
    >   other tracker.
 
+**Save the Markdown to Probe.** When Probe recording is enabled, save the full file to the
+project's Plan tab each time you create, edit, or approve it. Let the Probe daemon save it in
+daemon mode. In inline mode, follow the **Plans** section of `track-work` for the save command.
+Reuse the same file and keep existing `Stage:` keys so stage history and linked records carry forward.
+
 Then tell the researcher: the map's counts (dependency / vendored / wrapped / adapted / new),
 questions asked and answered, deviations approved, what is open, and the plan's path. Ask for
 approval before implementing. Once approved, record the work as your Probe instructions say.
