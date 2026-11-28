@@ -216,7 +216,7 @@ ONE file, kept consistent: when an answer changes something, edit that section -
 revision. Path: the one the researcher names; in plan mode the host's plan file; else
 `research-plans/<YYYY-MM-DD>-<slug>.md` at the project root. First line `Status: draft`;
 `Status: approved <YYYY-MM-DD>` only once the researcher approves the finished plan. Second line
-`Project: <Probe project slug>`. Quoting the
+`Project: <slug>`: the Probe project's slug alone, with no id, name or note after it. Quoting the
 team's Probe history in a public repo: ask before committing it.
 
 1. **Goal** - the question, and the result that answers it (target numbers, source).
@@ -227,8 +227,10 @@ team's Probe history in a public repo: ask before committing it.
 4. **Decision ledger** - id, value, source (researcher D<N>, `repo:path:line`, paper §).
 5. **Approved deviations** - reason and approving D-number.
 6. **Steps** - at most 6 (merge related work into one), in order, reproduction first where it
-   applies; each a `###` heading with config, seeds, compute, expected cost, a `Stage: <key>` line
-   (short, lowercase, never changed) and a `Done when:` line.
+   applies; each a `###` heading that is the step's name alone, as Probe shows it for the stage (no
+   `Step 1`, number, letter, key, cost or compute in it), then config, seeds, compute, expected
+   cost, a `Stage: <key>` line (short, lowercase, never changed) and a `Done when:` line. Only steps
+   are `###` here: cost, checks and other side sections get their own `##`.
 7. **Not in scope** - considered and deferred, one line each.
 8. **Open** - anything unanswered. Never silently defaulted.
 9. **Implementation contract** - copy verbatim:
@@ -248,7 +250,7 @@ team's Probe history in a public repo: ask before committing it.
 
 **Save the Markdown to Probe.** When Probe recording is enabled, save the full file to the
 project's Plan tab each time you create, edit, or approve it. Let the Probe daemon save it in
-daemon mode. In inline mode, follow the **Plans** section of `track-work` for the save command.
+daemon mode; when Probe says it refused the plan, fix the line it names. In inline mode, follow the **Plans** section of `track-work` for the save command.
 Reuse the same file and keep existing `Stage:` keys so stage history and linked records carry forward.
 
 Then tell the researcher: the map's counts (dependency / vendored / wrapped / adapted / new),
