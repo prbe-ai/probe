@@ -194,9 +194,15 @@ to) needs a token that can read and write but not delete: `probe token create --
 the researcher runs in their own terminal and keeps in the platform's secret store. Recording from the launcher after the job ends loses its curves, logs and
 data reads: say so before offering it.
 
-On Kubernetes the outbox and its worker die with the pod. Put `PROBE_OUTBOX_DIR` on a persistent volume, set
-`PROBE_FINISH_TIMEOUT_SEC=600`, a `terminationGracePeriodSeconds` at least that long, and raise
-`PROBE_SIGTERM_FLUSH_SECONDS` with it.
+On Kubernetes the outbox and its worker die with the pod. Put `PROBE_OUTBOX_DIR` on a ReadWriteOnce block volume
+(EBS, PD, local PV), not NFS/EFS/RWX, set `PROBE_FINISH_TIMEOUT_SEC=600`, a `terminationGracePeriodSeconds` at
+least that long, and raise `PROBE_SIGTERM_FLUSH_SECONDS` with it.
+Keep `PROBE_OUTBOX_DIR` off a shared filesystem (NFS, EFS, CephFS, a shared workspace): every `log()` takes a
+file lock there, which becomes a network round trip and can wait on other pods. Use that block volume (or
+pod-local `/tmp` when losing queued writes with the pod is acceptable) and keep your own durable results on the
+shared disk; a training process warns once when its outbox is on one. A `log()` waits at most
+`PROBE_OUTBOX_LOCK_TIMEOUT_SEC` (default 10) for a busy lock, then drops the point with a warning; a hung NFS
+server still blocks it.
 
 Without the EPOCH a stale process holding an old run id attaches to a row a newer attempt reopened. Several
 ranks on one id is fine: the first reopens, the rest join.
