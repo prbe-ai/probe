@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.683.0
+
+- probe-node: the warning for a used setup token now says it may have been used by this same machine before it lost its credential, not only by another machine.
+- **Messages reach inline sessions too.** A session recorded inline (who records = agent, the
+  default of a fresh install) has no daemon worker, so messages from the dashboard's Agent tab, team
+  supervisors, Probe compute and `probe session send` never reached it, and Probe never saw it
+  polled. The machine's Probe service now polls for every live inline session it records, with the
+  daemon key when the machine has one and the CLI's own token otherwise, and puts each message in
+  the same mailbox with the same labels, leases and receipts the daemon uses. The daemon worker and
+  the service never poll one session at the same time (a per-session poll lock). Who records is
+  unchanged.
+- **probe-node reports machine activity by default, so idle alerts work on a normal install.** Every report now carries CPU busy, interactive sessions, tmux servers, notebook kernels, live transfers and the Probe SDK outbox's pending writes, and runs the idle scan an idle alert asks for, without `PROBE_NODE_ACTIVITY=1`; Probe's idle detection never opens without it. Existing host units pick it up when the binary is upgraded. Turn it off with `PROBE_NODE_ACTIVITY=0` (or `false`, `off`, `no`): `probe-node install --no-activity` (or that variable when node.sh or `npx probe-research node install` runs) writes it into the unit, the chart takes `--set activity.enabled=false`, pod mode reads it from the container's environment, and `probe compute connect --no-activity` sets it on every target kind (ssh, Kubernetes, container wrapper, and a SkyPilot server's VM tasks through `PROBE_SKYPILOT_NODE_ACTIVITY=0`). Each activity read is capped at 3 s and runs one at a time: a read that panics, hangs (a `/proc` entry of a process stuck in the kernel, a hung network home) or is slow costs that report its activity block and opens the `activity` breaker, never the report or its timing.
+- probe-node: in pod mode, a SIGINT or SIGTERM (a Modal preemption or app stop, `docker stop`, Kubernetes) now sends the goodbye right away, before the job is signalled and waited for. The node now shows `released` instead of going `silent` when the container is killed while the job is still unwinding. The wrapper still exits with the job's code. The install docs now recommend `PROBE_NODE_LOG=stderr` on Modal and other container platforms. Reaching Modal jobs needs a probe-node release.
+
+A research plan Probe refuses now says how to fix it: a `Project:` line with more than the slug, or more than 6 `###` steps, names the line and the fix. In daemon mode, the writer tells the main agent once when Probe refuses its plan file, and the plan review asks for step headings that are the step's name alone.
+
+The research plan review now points agents to save the full Markdown after each edit and keep stage keys so progress carries forward.
+
 ## 0.682.0
 
 `probe plan save` saves the full Markdown for project readers when the server supports it.
