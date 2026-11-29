@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.685.0
+
+- **A coding agent answers a Probe compute message in one command.** `probe session answer <message-id> accept|decline|done [--why TEXT] [--run RUN_ID ...]` records the agent's answer (`POST /v1/sessions/{sid}/messages/{id}/answer`); a decline needs `--why`. Every Probe compute message now ends with a quoted `Answer: probe session answer <id> ...` line, from the daemon and the Probe service alike, and the agent rules (POINTER_VERSION 73) say to answer each one once decided. The daemon profile's guard lets the agent run it. It sends the daemon key when this machine holds one, else the CLI token; a different earlier answer (409) prints the stored decision, and a network failure exits with a hint to run the same command again.
+- **A live Miles run takes a new learning rate.** `probe run send RUN config lr=<value>` now reaches a Megatron-backed Miles run: global train rank 0 declares and claims `config` (only that kind: checkpoint, pause, resume and stop stay refused at once), every rank takes the ask after the same `train_one_step`, and the rate is set on every rank or on none. Megatron's scheduler would reset a group's `lr` at the next update, so the integration sets the scheduler's peak (`max_lr`), the groups that follow it and the current rate; a rate under `min_lr` is refused, and a rank that did not take it puts every rank back, naming the rank. The done answer carries `previous` (the old rate), for HF Trainer and Lightning too. A change leaves `probe_lr.json` in `--save`, so a resume from that folder loads at the checkpoint's rate instead of failing Megatron's launch-vs-checkpoint check (a fork with `--override-opt-param-scheduler` keeps its own). Critic, multi-policy and `indep_dp` worlds take no commands.
+
 ## 0.684.0
 
 - Name a metric with `run.set_chart(key, title="Training loss")`, including when recording offline.
