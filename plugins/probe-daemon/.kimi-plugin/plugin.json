@@ -18,7 +18,7 @@
     "displayName": "Probe (daemon)",
     "shortDescription": "The Probe daemon records and reads for this agent",
     "developerName": "Probe",
-    "websiteURL": "https://research.prbe.ai"
+    "websiteURL": "https://platform.prbe.ai"
   },
   "skills": "./agent-skills/",
   "hooks": [

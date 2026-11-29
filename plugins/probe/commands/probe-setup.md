@@ -4,7 +4,7 @@ description: Set up Probe on this computer from this chat - sign in, connect the
 
 # Set up Probe
 
-Fetch https://research.prbe.ai/install.md and follow it. It signs the person in (one
+Fetch https://platform.prbe.ai/install.md and follow it. It signs the person in (one
 browser approval), installs the CLI, sets Probe up in this computer's coding agents and
 offers to bring in past work. On a computer already set up it opens the menu instead:
 repair, switch Full / Runs only, settings, account, past work, update, uninstall.

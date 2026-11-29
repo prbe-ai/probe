@@ -35,7 +35,7 @@
       "Skills",
       "Read-only MCP"
     ],
-    "websiteURL": "https://research.prbe.ai",
+    "websiteURL": "https://platform.prbe.ai",
     "defaultPrompt": [
       "Start and track this research run.",
       "Check the state of my current experiment.",

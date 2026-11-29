@@ -7,7 +7,7 @@ description: Registers a team's GPUs with Probe so it sees each machine, its GPU
 The steps, the same for every coding agent, are one page. Read it raw and follow it, start to end:
 
 ```sh
-curl -fsSL https://research.prbe.ai/register-gpus.md
+curl -fsSL https://platform.prbe.ai/register-gpus.md
 ```
 
 A web-fetch tool's summary is not the page: use curl's output.

@@ -19,7 +19,7 @@
     "shortDescription": "Capture sanitized Kimi Code research sessions",
     "longDescription": "Tails each Kimi Code session's wire, sanitizes it into the shared session shape, and delivers durable batches to Probe.",
     "developerName": "Probe",
-    "websiteURL": "https://research.prbe.ai"
+    "websiteURL": "https://platform.prbe.ai"
   },
   "hooks": [
     {

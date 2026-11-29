@@ -19,7 +19,7 @@
     "displayName": "Probe",
     "shortDescription": "Track and query agentic research runs",
     "developerName": "Probe",
-    "websiteURL": "https://research.prbe.ai"
+    "websiteURL": "https://platform.prbe.ai"
   },
   "skills": "./agent-skills/",
   "mcpServers": {

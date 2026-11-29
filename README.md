@@ -9,7 +9,7 @@ Codex, Cursor, pi and Kimi Code. Keep working the way you do. From now on:
 
 Set it up from your coding agent. Paste this:
 
-> Install Probe on this machine and its coding agents. Read https://research.prbe.ai/install.md and follow it.
+> Install Probe on this machine and its coding agents. Read https://platform.prbe.ai/install.md and follow it.
 
 Or run `npx probe-research` yourself. For a training script, `pip install probe-research` gives
 you the Python SDK. To add only the skill that wires the SDK into training code:
