@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.684.0
+
+- Name a metric with `run.set_chart(key, title="Training loss")`, including when recording offline.
+
 ## 0.683.0
 
 - probe-node: the warning for a used setup token now says it may have been used by this same machine before it lost its credential, not only by another machine.
