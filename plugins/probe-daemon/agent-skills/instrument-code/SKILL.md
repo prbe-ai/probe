@@ -44,12 +44,18 @@ script logs for these, in this order, with `run_type` (`[kind:]key` each, at mos
 - `general`: loss, eval loss, reward, kl
 
 ```python
-probe.init(project="folding", run_type="sft",
-           key_metrics=["train/loss", "train/grad_norm", "train/learning_rate", "eval/loss"])
+run = probe.init(project="folding", run_type="sft",
+                 key_metrics=["train/loss", "train/grad_norm", "train/learning_rate", "eval/loss"])
 ```
 
 It fills the project's list for that type unless a person saved one (theirs wins). Other languages:
 `PUT /v1/runs/{run_ref}/key-metrics` (`other-languages.md`).
+
+Give pinned charts plain titles of **four words or fewer**. Include the split or statistic when it matters.
+
+```python
+run.set_chart("eval/loss", title="Evaluation loss")
+```
 
 ## FILES AND LOGS ARE CAPTURED FOR YOU:
 

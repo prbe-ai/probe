@@ -11,6 +11,7 @@ use it there. Build a small client in the program's own language from this page,
    process made it first: find it again.
 2. Create the run once, with a `creation_key` and its `run_type`. To pin its key metrics (`SKILL.md`),
    `PUT /v1/runs/{run_ref}/key-metrics` once after the create; `applied: false` means a person's list stands.
+   Name each pin with `PUT /v1/runs/{run_ref}/chart-title` (four words max).
 3. Heartbeat once the run exists, then every 60 s until the run ends.
 4. Send metric points and agent calls as they happen. Every metrics `POST` carries
    `X-Probe-Async-Ack: 1` (below).
@@ -317,6 +318,22 @@ Answer `200`, of which you need:
 |---|---|---|---|
 | `applied` | boolean | yes |  |
 | `run_type` | `general` \| `sft` \| `rl` | yes |  |
+
+### `PUT /v1/runs/{run_ref}/chart-title`: name a run chart
+
+Body:
+
+| field | type | required | limits |
+|---|---|---|---|
+| `metric_key` | string | yes |  |
+| `title` | string | yes | min length 1 |
+
+Answer `200`, of which you need:
+
+| field | type | required | limits |
+|---|---|---|---|
+| `metric_key` | string | yes |  |
+| `title` | string | yes | min length 1 |
 
 ### `POST /v1/runs/{run_ref}/heartbeat`: say the run's process is alive
 
