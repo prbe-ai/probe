@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.686.0
+
+- **Links and install pages name platform.prbe.ai.** Links the CLI prints for `api.research.prbe.ai` now open `platform.prbe.ai` (`api.platform.prbe.ai` already did); the plugin skills, manifests and READMEs fetch `install.md` and `register-gpus.md` from `platform.prbe.ai`. The API and MCP hosts are unchanged.
+
 ## 0.685.0
 
 - **A coding agent answers a Probe compute message in one command.** `probe session answer <message-id> accept|decline|done [--why TEXT] [--run RUN_ID ...]` records the agent's answer (`POST /v1/sessions/{sid}/messages/{id}/answer`); a decline needs `--why`. Every Probe compute message now ends with a quoted `Answer: probe session answer <id> ...` line, from the daemon and the Probe service alike, and the agent rules (POINTER_VERSION 73) say to answer each one once decided. The daemon profile's guard lets the agent run it. It sends the daemon key when this machine holds one, else the CLI token; a different earlier answer (409) prints the stored decision, and a network failure exits with a hint to run the same command again.
