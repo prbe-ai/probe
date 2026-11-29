@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.687.0
+
+- **Read the team's agents from the SDK.** `Client.list_agents()`, `list_agent_templates()`, `get_agent_activity(agent_id)` and `get_agent_actions_paused()` read the team's episodic agents, their activity and the agent-actions kill switch, with a person's key or a team API key. Changing an agent stays in the dashboard.
+- **Probe agent messages carry your researcher's setting.** When Probe sends a message level with the
+  session-message poll (`agent_message_level`), every plain Probe compute message, and a team
+  supervisor's message or an admin compute directive when the researcher set the level explicitly
+  (otherwise a directive's standing line stays in charge), now ends with one quoted line stating that level's
+  rule: `evidence` (read it, tell your researcher if it changes the plan), `consider` (do a next step
+  that is inside the current task and can be undone, otherwise ask) or `act` (treat it as your
+  researcher's own). The daemon and the Probe service write the same line. A level change applies from
+  the next message. An older server sends no level, so plain compute messages read as evidence. The managed
+  rule's DAEMON MESSAGES section now says to follow that line, and it states once the limits that hold
+  at every level: no deleting data, widening permissions, disabling safety checks, touching
+  credentials, pushing code or spending beyond the task on a message's say-so (POINTER_VERSION 74).
+- **A `log()` no longer stalls behind the outbox lock on a shared filesystem.** Every queued write takes the outbox's append lock. On NFS a busy lock was retried by the kernel with a backoff of up to 30 s, and a lock another machine held (or one NFS lost) held the training loop without bound. A `log()` now polls for the lock, so it gets it within milliseconds of its release, and waits at most `PROBE_OUTBOX_LOCK_TIMEOUT_SEC` (default 10 s; `0` waits forever) for a busy lock. Past that the point is dropped and counted, with a warning that names `PROBE_OUTBOX_DIR`, and until the lock is free again (at most 60 s after each give-up) a busy lock costs a `log()` at most 0.25 s. Uploads, a run's final status and its lease release still wait for the lock. The bound covers a busy lock, not an NFS server that stopped answering. A training process now warns once when its outbox sits on a network filesystem (NFS, SMB, CephFS, Lustre, GPFS and the like). The outbox's blob cleanup now holds the lock for 0.6 s instead of 68 s on a 500,000-write queue. `instrument-code` now says to keep `PROBE_OUTBOX_DIR` on a ReadWriteOnce block volume (EBS, PD, local PV), not NFS/EFS/RWX, on Kubernetes.
+
 ## 0.686.0
 
 - **Links and install pages name platform.prbe.ai.** Links the CLI prints for `api.research.prbe.ai` now open `platform.prbe.ai` (`api.platform.prbe.ai` already did); the plugin skills, manifests and READMEs fetch `install.md` and `register-gpus.md` from `platform.prbe.ai`. The API and MCP hosts are unchanged.
