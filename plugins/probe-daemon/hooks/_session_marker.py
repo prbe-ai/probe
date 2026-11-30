@@ -1409,8 +1409,8 @@ HELP_FLAGS = frozenset({HELP_FLAG, "-h"})
 #: to the CLI's tree.
 UNKNOWN_OPTIONS_PASSED = frozenset(
     {"exec", "docs", "cli search", "daemon worker", "daemon override", "daemon session", "daemon task", "run resume",
-     # The removed W&B imports take any old argv and only print what replaced them (#5245).
-     "wandb import-local", "wandb import-hosted", "client check"}
+     # The removed W&B imports and trial reads take any old argv and only print what replaced them (#5245).
+     "wandb import-local", "wandb import-hosted", "client check", "trial list", "trial get", "trial set"}
 )
 
 
@@ -1803,7 +1803,10 @@ DAEMON_PROFILE_RUN_READS = frozenset(
     {"run get", "run series", "run metrics", "run inputs", "run upstream", "run reproduce", "run edits",
      "run commands", "run logs", "get",
      "bundle", "events", "metrics wide", "metrics plot", "metrics export", "metrics grouped",
-     "span list", "span get", "trial list", "trial get", "artifact tree", "artifact versions",
+     "span list", "span get", "artifact tree", "artifact versions",
+     # The removed trial reads only print their replacement (`probe span get`); admitting them
+     # lets that hint reach a daemon-profile agent instead of a refusal.
+     "trial list", "trial get",
      "snapshot-show", "episodes capture", "episodes stats", "episodes branches", "episodes branch", "episodes logs",
      "episodes tokens", "episodes tasks", "episodes task", "episodes weights", "episodes compare", "checkpoint best",
      "episodes live", "episodes tail", "episodes commands", "episodes points", "episodes list", "episodes episode",

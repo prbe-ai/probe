@@ -195,7 +195,7 @@ not in the rows read: a typo, or not logged yet (`state` stays `ok`). Take real 
   removed lines red, added green, unchanged paragraphs folded. The raw XML diff (`Diff.diffArrays`
   over its lines) is what the model wrote.
 - **Click-through.** `PROBE.open(ref, {newTab})` opens a run (`{run: id}`: a `runs` row's `id`, any
-  other row's `run_id`), a sample's trial page (`{sample: {run: row.run_id, id: row.id}}`) or a
+  other row's `run_id`), a sample's page (`{sample: {run: row.run_id, id: row.id}}`) or a
   file's page (`{file: row.id}`). It opens only right after a click in the pane, once per click,
   and only what the pane's data holds; otherwise it rejects (`no_gesture`, `not_in_data`). Catch
   it, or the whole pane shows as failed: `PROBE.open(ref).catch(function () {})`.

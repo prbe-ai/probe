@@ -12,7 +12,7 @@ Lookup only; judgment is in the skill. Each command's flags are in `probe <comma
 | §4 FILES AND NUMBERS | artifact commands, big files, names and versions, metric shape, derived metrics |
 | §5 PAPERS | what goes in each paper field |
 | §6 NOTES, §7 READING BACK, §8 PUBLISHING | notes, reads (RL samples too), experiment versions |
-| §9 RECIPES | data processing, provisioning, trials |
+| §9 RECIPES | data processing, provisioning |
 | §10 PLANS | a plan's steps as stages: save, assign, update |
 
 ## 1. ENTITIES
@@ -25,7 +25,6 @@ Each has a `probe <entity>` command group.
 | experiment | one question under a project; holds runs; can be forked, frozen and versioned (§8) |
 | run | one execution; a relaunch is its child |
 | group | a sweep's runs inside an experiment |
-| trial | one rollout of a run (§9) |
 | workspace | a set of projects |
 | Shared folder | older team files: read and delete only (`probe shared`) |
 | dataset | a named, versioned team dataset: `probe dataset add` makes it or its next version, and stores the bytes in Probe only when the researcher asks. Deleted in the dashboard only, refused while runs use it |
@@ -274,8 +273,8 @@ Amend, never re-add:
 
 ## 6. NOTES
 
-Projects, experiments and runs, plus ONE team note; files, sweep groups and
-trials have none. `probe notes checkout` -> edit the file -> `probe notes push`. The
+Projects, experiments and runs, plus ONE team note; files and sweep groups
+have none. `probe notes checkout` -> edit the file -> `probe notes push`. The
 `edit-notes` skill is the manual: caps, merging, sub-notes, compaction. The
 CLI is the only writer; a script shells out to it.
 
@@ -371,22 +370,6 @@ The machine a training run got goes on THAT run, as `probe link` keys
 (`consumes` `produces` `evaluates_on` `forked_from` `resumed_from`
 `retried_from` `branched_from` `promoted_to` `derived_from` `supersedes`
 `informed_by`) - a relaunch after a crash is a retry child of the run, not a key.
-
-### Trials
-
-A TRIAL is one rollout, addressed by its rollout span id - the last segment of
-a `/runs/<run>/trials/<id>` link. `probe trial list` is the authored
-inventory, not `probe span list`: the span is what the producer emitted, the
-trial is the row beside it.
-
-**Its name resolves through a chain**, and only the first link is yours:
-a name set with `probe trial set` (or a generated title) -> the rollout span's
-generated description -> the span name the script passed -> `Unnamed trial`.
-The generated title lands once the run goes terminal, from the span's
-`attributes`, so at instrumentation time the lever is a meaningful `name=` and
-populated `attributes`. A name you set is sticky: generation and the
-producer's retries both leave it alone. Name and description are a trial's
-only authored fields; it has no notes.
 
 ## 10. PLANS
 

@@ -96,9 +96,9 @@ Without the header each write waits for the store (10-20 s on prod) and `probe c
   4 s, until it is answered or the 600 s exit deadline ends. Do not stop after a few tries, as for
   other `5xx`.
 
-## AGENT CALLS ARE TRIALS
+## AGENT CALLS ARE ROLLOUTS
 
-- One agent call (one trace) is one trial. Send the whole call in one request once its root span has
+- One agent call (one trace) is one rollout (a span of type `rollout`). Send the whole call in one request once its root span has
   ended; most calls fit in one.
 - Over a limit (Trace limits below) the answer is `413`: split the call, parents first. The first
   request holds the root (a request whose root is neither in it nor already stored is `422`), and a
@@ -144,7 +144,7 @@ export interface ProbeClient {
 const MAX_SPANS = 1000; // spans per request, from "Trace limits" below
 const MAX_OPEN_CALLS = 100; // calls whose root has not ended; past it the oldest is dropped
 
-/** Each Mastra agent call becomes one Probe trial, sent when its root span ends. */
+/** Each Mastra agent call becomes one Probe rollout, sent when its root span ends. */
 export class ProbeExporter extends BaseExporter {
   name = "probe";
   private ended = new Map<string, AnyExportedSpan[]>(); // traceId -> its ended spans
@@ -373,7 +373,7 @@ Answer `201`, of which you need:
 | `inserted` | integer | yes |  |
 | `deduped` | integer | no | default `0` |
 
-### `POST /v1/runs/{run_ref}/traces`: record agent calls, one trial each
+### `POST /v1/runs/{run_ref}/traces`: record agent calls, one rollout each
 
 Body:
 

@@ -275,8 +275,8 @@ Spans have no heartbeat. In the two-call form (`run.span(...)`, then a second ca
 before the work leaks on every raise: record it AFTER, with real timestamps. `with probe.span(...)` closes on
 every path (`failed` when an exception escapes).
 
-`span_type="rollout"` is the only span that becomes an entity: a TRIAL keyed by the span's id. Pass a real
-`name=` and rich `attributes`: the trial's title is generated FROM them once the run ends.
+`span_type="rollout"` marks one attempt: the run's RL tabs count it. Pass a real `name=` and rich `attributes`:
+its description is generated FROM them once the run ends.
 
 Per-task eval results are one rollout span per task, its scores in `attributes`, its output files linked to it.
 From a shell, `probe span add` prints the span id; attach each output to it with `probe artifact add`.
