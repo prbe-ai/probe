@@ -152,8 +152,8 @@ framework's section of `instrument-code/rl-frameworks.md` (beside this file).
 
 A per-sample number of an RL attempt belongs to its sample, never a labeled metric point. A custom loop that
 records rollouts with `run.samples` is marked `rl` on its own. Prove the capture on a two-step run:
-`probe samples capture` says yes, or no with reasons, and failed samples carry why (`rl-frameworks.md`, CHECK
-THE CAPTURE). While it trains, `probe samples live` shows running, slow, hung or failing samples; cancel or
+`probe episodes capture` says yes, or no with reasons, and failed samples carry why (`rl-frameworks.md`, CHECK
+THE CAPTURE). While it trains, `probe episodes live` shows running, slow, hung or failing rollouts; cancel or
 retry one where its framework allows (`rl-frameworks.md`, LIVE; no adapter: LIVE IN YOUR OWN HARNESS).
 
 ## WHAT MUST REACH THE JOB:
@@ -358,7 +358,7 @@ assert all(not a["uri"].startswith("file://") for a in client.list_run_artifacts
 ```
 
 Series count near point count means something high-cardinality became a dimension: fix it before spending more
-compute. Print which outcome occurred: drained, written but unpublished, nothing written. An RL run: `probe samples capture` says yes, and `probe samples stats` per step matches the trainer's own
+compute. Print which outcome occurred: drained, written but unpublished, nothing written. An RL run: `probe episodes capture` says yes, and `probe episodes stats` per step matches the trainer's own
 mean reward (`rl-frameworks.md`, CHECK THE CAPTURE). A file recorded by reference on a box you will destroy
 resolves nowhere; code is always uploaded.
 

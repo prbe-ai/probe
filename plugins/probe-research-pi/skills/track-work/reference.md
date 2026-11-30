@@ -314,26 +314,26 @@ groups, read eval passes, or group by the step that generated them.
 
 | question | command |
 |---|---|
-| did every sample arrive (yes or no, with reasons) | `probe samples capture RUN` |
-| mean reward per step | `probe samples stats RUN --by step --measure mean_reward,count` (also `min`, `max`, `pass_rate`) |
-| the misses at a step on one scenario | `probe samples list RUN --step N --reward 0 --where scenario.set=P2` |
-| one task at step 0 beside the best checkpoint | `probe samples compare --task T --at RUN@step:0 --at "RUN@checkpoint:best(eval/val)"` |
-| pass rate per template over steps; groups with no reward variance | `probe samples stats RUN --by step,scenario.template --measure pass_rate`; `--measure zero_variance_share` |
-| did async staleness hurt | `probe samples stats RUN --by staleness_max --measure mean_reward,count` |
+| did every branch arrive (yes or no, with reasons) | `probe episodes capture RUN` |
+| mean reward per step | `probe episodes stats RUN --by step --measure mean_reward,count` (also `min`, `max`, `pass_rate`) |
+| the misses at a step on one scenario | `probe episodes branches RUN --step N --reward 0 --where scenario.set=P2` |
+| one task at step 0 beside the best checkpoint | `probe episodes compare --task T --at RUN@step:0 --at "RUN@checkpoint:best(eval/val)"` |
+| pass rate per template over steps; groups with no reward variance | `probe episodes stats RUN --by step,scenario.template --measure pass_rate`; `--measure zero_variance_share` |
+| did async staleness hurt | `probe episodes stats RUN --by staleness_max --measure mean_reward,count` |
 | the best checkpoint, with its base model, data, config, commit and parent | `probe checkpoint best RUN --metric eval/val` (highest wins: `--mode min` for a loss; `--from-evals` when the score is on the eval runs) |
-| a run's tasks; one task, its samples, its reward at every step | `probe samples tasks RUN`; `probe samples task RUN TASK` |
-| the result mix per step; where errors come from | `probe samples stats RUN --by step,result`; `--by host --where result=error` |
-| what broke; one sample whole, its log, its tokens | `probe samples list RUN --result error`; `probe samples show`, `logs`, `tokens` |
-| text in responses, turns or logs | `probe samples list RUN --grep "Traceback"` |
-| attempts still running but gone quiet | `probe samples list RUN --outcome in_flight --stale-after 10m` |
-| weight versions and their checkpoints | `probe samples weights RUN` |
-| runs side by side | `probe samples stats RUN --run B --run C --by step` |
+| a run's tasks; one task, its branches, its reward at every step | `probe episodes tasks RUN`; `probe episodes task RUN TASK` |
+| the result mix per step; where errors come from | `probe episodes stats RUN --by step,result`; `--by host --where result=error` |
+| what broke; one branch whole, its log, its tokens | `probe episodes branches RUN --result error`; `probe episodes branch`, `logs`, `tokens` |
+| text in responses, turns or logs | `probe episodes branches RUN --grep "Traceback"` |
+| attempts still running but gone quiet | `probe episodes branches RUN --outcome in_flight --stale-after 10m` |
+| weight versions and their checkpoints | `probe episodes weights RUN` |
+| runs side by side | `probe episodes stats RUN --run B --run C --by step` |
 
-`probe samples export` writes samples whole, turns included, as JSONL or as
+`probe episodes export` writes branches whole, turns included, as JSONL or as
 ATIF trajectories (Harbor's shape), and can record the output as a dataset's
 next version made by the run (an RFT-SFT set: only the passed training
 samples, `--result passed --split train`; check the count before recording it). Text output is cut at 4 KiB
-except `show`.
+except `branch`.
 
 ## 8. PUBLISHING
 
