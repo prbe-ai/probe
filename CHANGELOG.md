@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.690.0
+
+- **No default puts a run in an experiment.** A chat's session home is now a project only: `probe session home set` drops `--experiment`, and a run in that chat joins an experiment only by naming it (or when the daemon moves it there because it answers that experiment's question). Smoke, setup and eval runs in the same chat stay project-direct. An older session home that names an experiment is read as its project alone.
+- A run that passes `group_id=` under such an older home now names the group's experiment too (`experiment=`), or it is refused with that fix. A mistyped experiment name next to the session home now says the name is wrong, not that the session's project is missing.
+
 ## 0.689.0
 
 - **Read the team's rules from the SDK.** `Client.list_rules()`, `Client.list_rule_templates()` and `Client.get_rule_activity(rule_id)` read the team's "when X happens, do Y" rules, the ready ones and what a rule did, with a person's key or a team API key. `Client.list_agent_capabilities()` now returns `{triggers, actions, schedule_minutes}`.
