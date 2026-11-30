@@ -351,17 +351,16 @@ Never decide on a `partial` view - §7.
 
 ## 9. RECIPES
 
-### Data processing steps as runs
+### Data processing steps
 
-One project-direct run per script or stage VERSION, opened by `probe exec` on
-the project with a deterministic external id (`clean-structures-v2`); then
-`probe run inputs RUN` shows what it read and where those bytes are stored.
-
-The run records the files it reads and the ones it writes in its folder. Probe
-links nothing from them: link what it used (`probe dataset use`) and register
-what it wrote (`probe dataset add`). A FAILED step resumes on retry with the same id: the same run,
-reopened, so no `retried_from`. A COMPLETED one refuses it - bump the version. Thresholds chosen and rows deleted go in the run's notes:
-deletions are provenance, not housekeeping.
+A data step is recorded on the project, not as a run. One
+`probe dataset add OUT --name N --from IN --step "dedup v2"` per output, after
+it is written: `--from` names each exact input version (repeat it for several),
+`--step` names what the step does and its version. It files under the project
+that made the inputs; `--project P` when they come from a source or from
+different projects. Thresholds chosen and rows dropped go in `--note`:
+deletions are provenance, not housekeeping. The same data again records
+nothing. Runs are for training and evals.
 
 ### Provisioning
 

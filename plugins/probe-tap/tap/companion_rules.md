@@ -103,7 +103,7 @@ Every run needs an owner that keeps it alive:
 - Under a CLI `run start`, run the work with `probe exec RUN -- cmd` or nothing it reads or writes is recorded.
 - Inputs: what the run read that changes its result (dataset, checkpoint, tokenizer, outside config): include it in `probe snapshot`, write `inputs-decision.json`, and check `probe snapshot-restore` can rebuild it (reference §3).
     - What it trained on: `probe dataset use` as its training data, or `run.use_dataset(REF)`. Weights it started or resumed from: `probe checkpoint use`; a checkpoint it evaluates: the same, as eval. Name the exact version or save (`dataset:N@3`, `checkpoint:RUN@step400`). A mix: `run.use_mixture({REF: share, ...})`, shares summing to 1.
-    - Each step that changes data (filter, dedup, relabel, split) is a run. Register what it wrote with `probe dataset add`, noting what changed. A shell step under `probe exec` names the files it reads and writes.
+    - Data prep (building tasks, filtering, dedup, relabeling, splitting) is a step on the project, never a run. When it has written its output: `probe dataset add OUT --name N --from IN --step "what it did"`, with `--note` for what changed and why.
 - Another attempt at a run is its child, launched with RUN as its parent and the relation: a retry only if RUN failed or crashed, else resume, fork or branch. A parent still `running`: link it later, or add the edge after.
 - Run writes queue: check `probe outbox status` before calling one missing.
 
