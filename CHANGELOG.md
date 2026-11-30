@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.689.0
+
+- **Read the team's rules from the SDK.** `Client.list_rules()`, `Client.list_rule_templates()` and `Client.get_rule_activity(rule_id)` read the team's "when X happens, do Y" rules, the ready ones and what a rule did, with a person's key or a team API key. `Client.list_agent_capabilities()` now returns `{triggers, actions, schedule_minutes}`.
+- **Runs join an experiment only when they answer one shared question.** A Miles run with no `PROBE_EXPERIMENT` now opens straight in its project (default `miles`) instead of the `miles-runs` experiment; runs already there stay put. The instrument-code and track-work skills and the daemon's session project say the same: name an experiment only for runs that share one question, else the run is project-direct.
+
 ## 0.688.0
 
 - **Read what an agent can be given from the SDK.** `Client.list_agent_capabilities()` returns the team's agent capabilities (each with whether Probe can run it today), the signals that can wake an agent and the schedule's bounds, with a person's key or a team API key.
