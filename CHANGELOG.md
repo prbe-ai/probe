@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.693.0
+
+- **A job with its own run token no longer files other runs' crash reports.** On a machine where each job runs under `probe exec` with a per-run token, every `probe.init()` queued a crash report for each earlier crashed job's run with the new job's token; the server refused each one (404) and it showed up as lost data. A per-run token's process now never queues or sends a write for another run: the crash report waits for that run's own next attempt (dropped after 3 tries, as before), writes queued by an older Probe are set aside without a network call, and a `run.log` for another run is said once on stderr and counted as refused, never raised into training code.
+- **Every write Probe gives up on now says why.** A refused write records the request that failed (for an upload, which step) and the server's reason when it sends one; staged uploads whose copy was lost and op files cut short by a power cut now count as refused writes too, so they are no longer lost without a trace.
+
 ## 0.692.0
 
 - **A data step is recorded on its project, not as a fake run.** `probe dataset add OUT --name N --from IN --step "dedup v2"` no longer creates a finished run for the step: the new version names the step and its project as its maker, and the step shows in `probe provenance REF --steps` (`step <name> (<project>)`), `probe run upstream` (under `steps`) and the MCP lineage views. `--from` can be repeated, one per input. The project is `--project`, else the one that made every `--from` version (the exact version named, not the newest); a source input, or inputs from different projects, need `--project`. The 100-row preview is filed on the step's project. The same data again records nothing and says so; for a remote uri it also says Probe cannot tell new bytes at the same uri from old ones. Needs a server that records data steps; an older one is refused with `--run R` as the way out. `--authored-by` is still accepted and does nothing with `--from`.
