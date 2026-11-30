@@ -1806,7 +1806,8 @@ DAEMON_PROFILE_RUN_READS = frozenset(
      "span list", "span get", "trial list", "trial get", "artifact tree", "artifact versions",
      "snapshot-show", "episodes capture", "episodes stats", "episodes branches", "episodes branch", "episodes logs",
      "episodes tokens", "episodes tasks", "episodes task", "episodes weights", "episodes compare", "checkpoint best",
-     "episodes live", "episodes tail", "episodes commands", "episodes points",
+     "episodes live", "episodes tail", "episodes commands", "episodes points", "episodes list", "episodes episode",
+     "episodes hardware",
      "samples capture", "samples stats", "samples list", "samples show", "samples logs",
      "samples tokens", "samples tasks", "samples task", "samples weights", "samples compare",
      "samples live", "samples tail", "samples commands", "samples points"}
