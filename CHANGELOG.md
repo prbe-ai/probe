@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.688.0
+
+- **Read what an agent can be given from the SDK.** `Client.list_agent_capabilities()` returns the team's agent capabilities (each with whether Probe can run it today), the signals that can wake an agent and the schedule's bounds, with a person's key or a team API key.
+- **Logged points a run already had are no longer dropped in silence.** When the server answers that points were ignored because their steps were already written with other values (first write wins), the SDK warns once per run and key, naming the step range and how to replace them (`probe run edit RUN hide --key K --from-step A --to-step B --reason ... --yes`, then log again). An older server says nothing and nothing is warned.
+
 ## 0.687.0
 
 - **Read the team's agents from the SDK.** `Client.list_agents()`, `list_agent_templates()`, `get_agent_activity(agent_id)` and `get_agent_actions_paused()` read the team's episodic agents, their activity and the agent-actions kill switch, with a person's key or a team API key. Changing an agent stays in the dashboard.
