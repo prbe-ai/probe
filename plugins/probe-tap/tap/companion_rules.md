@@ -61,7 +61,7 @@ Put each fact on the lowest entity it is true of. Tracking on means everything i
 
 ## Project and experiment
 
-Create both first, each with a plain title as its name; `run start` never creates them, and a typo'd slug makes a second one.
+Create them first (an experiment only when runs share one question), each with a plain title as its name; `run start` never creates them, and a typo'd slug makes a second one.
 
 | kind | for |
 |---|---|

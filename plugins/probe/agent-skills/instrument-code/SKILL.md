@@ -21,7 +21,7 @@ probe.init(project="folding", description="DockQ sweep over sampling temperature
 # is set, probe.init() waits for it (up to 90 s). FROM_ENV also reads PROBE_PROJECT and this
 # computer's default project (an AttributeError means that environment's probe-research is
 # older: upgrade it). On another machine pass a slug; the daemon may move the run.
-# `on` state: name the experiment you created too:
+# Runs answering one shared question: name its experiment. Else none.
 # probe.init(project="folding", experiment="dockq-sweep", question="does a lower sampling temperature improve DockQ?")
 # Work for a plan step: add stage="<key>" (probe plan show lists them).
 probe.log({"loss": 0.42}, step=42)   # ambient: no handle to thread through call frames
@@ -179,7 +179,7 @@ THE TEAM'S OWN LAUNCHER: when jobs start through a team tool (a submit command, 
 image), wire Probe into that shared code and commit it to the team's repo; your own job's files record only
 your jobs. The launcher wraps each submit in `probe exec` as a detached launcher, naming the project (a
 teammate's shell has no session project), and passes `PROBE_RUN_ID`, `PROBE_RUN_EPOCH` and `PROBE_TOKEN` into
-the job. A job that tests a question also names its experiment, taken from that submit (never fixed in the
+the job. A job whose runs share one question also names its experiment, taken from that submit (never fixed in the
 launcher) and already existing (`probe exec` never creates one); an experiment named only in the script never
 applies. One run per job: ranks of one job share it; an array or several seeds need one each. The launcher
 first runs `probe whoami`; where that fails it submits the plain way with `PROBE_MODE=disabled` and says so in

@@ -21,7 +21,7 @@ framework's section, then run CHECK THE CAPTURE on a two-step run before the lon
   `register()` in the driver alone records nothing from the actors. Let the framework start Ray: verl, where
   Ray is already up, runs without Probe and says so.
 - **Project.** Set `PROBE_PROJECT=<slug>` (ART and TRL also take `project=`); Miles also reads
-  `PROBE_EXPERIMENT`, and defaults to project `miles`, experiment `miles-runs`. Under `probe exec` (or any
+  `PROBE_EXPERIMENT`, and defaults to project `miles`, no experiment. Under `probe exec` (or any
   `PROBE_RUN_ID`) they record onto that run instead.
 - **Credentials in Ray.** Ray's dashboard shows a job's runtime env, so workers get a token for this run only,
   minted from yours (or `probe exec`'s run token). A project-bound token cannot mint one: set `PROBE_MILES_WORKER_TOKEN`,
@@ -70,7 +70,7 @@ framework's section, then run CHECK THE CAPTURE on a two-step run before the lon
 
 ```bash
 pip install "probe-research[cli]"         # in the image every Miles node runs
-export PROBE_PROJECT=gsm-posttrain PROBE_EXPERIMENT=grpo-baseline
+export PROBE_PROJECT=gsm-posttrain
 python -m probe.connectors.miles.launch train_async.py <your Miles args> --save /ckpt/grpo-1 \
   --custom-rollout-log-function-path probe.connectors.miles.log_samples \
   --custom-eval-rollout-log-function-path probe.connectors.miles.log_eval_samples
