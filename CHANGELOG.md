@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.691.0
+
+- **A run's metrics view names every metric key, whatever the budget.** `entity` view `metrics` on a run now starts with `all_keys`, every key name grouped by kind, before any series summary; a small `token_budget` cuts summaries, never a key. Before, a 4,000-token read of an RL run dropped `train/grad_norm` with the summaries and an agent reported it was not logged. The `metrics` tool text says where the list is.
+- **RL reads use the Episodes page's words: episode, rollout, branch, turn.** The MCP tool `samples` is now `episodes` (views `branches`, `branch`, `live_turns`, `task_branches`; argument `branch`, or `rollout` for `live_turns`); calling `samples` answers with the new call. The CLI group is `probe episodes` (`branches`, `branch`; `BRANCH` is a branch's `sample_id`, `ROLLOUT` the `attempt_id` that `live` prints); `probe samples` with its old command names still runs for one release, hidden from help. SDK reads are `list_branches`, `get_branch`, `export_branches`, `get_branch_tokens`, `get_branch_hardware`, `list_task_branches` and `list_live_rollouts` / `*_live_rollout`; the old names still work for one release and warn (`DeprecationWarning`). Recording rollouts (`probe.log_sample`, trainer integrations) is unchanged.
+- **SDK reads for one turn, a step's failures and a rollout's verdict.** `client.get_branch_turns`, `client.get_step_failures` and `client.get_branch_verdict` (typed on `client.samples`), and `client.get_episode(..., text=N)` for an outline with every message cut to N characters.
+
 ## 0.690.0
 
 - **No default puts a run in an experiment.** A chat's session home is now a project only: `probe session home set` drops `--experiment`, and a run in that chat joins an experiment only by naming it (or when the daemon moves it there because it answers that experiment's question). Smoke, setup and eval runs in the same chat stay project-direct. An older session home that names an experiment is read as its project alone.
