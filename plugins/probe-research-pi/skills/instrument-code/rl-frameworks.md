@@ -128,7 +128,7 @@ python -m probe.connectors.miles.launch train_async.py <your Miles args> --save 
   rollout: an unpatched server warns once and returns Miles' plain fields; a failed staging goes to
   `<captures>/restage.jsonl`, and after the job `python -m probe.connectors.miles.harbor_agent restage
   <captures>/restage.jsonl`, then `probe trial drain <captures>`.
-- **Run identity and resume.** The run is `MILES_RUN_ID`, else one named from the `--save` folder. Relaunch
+- **Run identity and resume.** The run is `MILES_RUN_ID`, else one named from the `--save` folder; `PROBE_RUN_NAME` names it. Relaunch
   with the same `--save` and `--load` its `iter_N`: the run reopens rewound to N+1.
 - **Worker credential**: `PROBE_MILES_WORKER_TOKEN`.
 
@@ -142,7 +142,7 @@ from probe.integrations.art import track
 # WANDB_API_KEY must be unset: ART opens a W&B run whenever it is, so track() refuses to start
 model = art.TrainableModel(name="gsm-rl", project="gsm", base_model="Qwen/Qwen2.5-0.5B-Instruct",
                            report_metrics=[])
-tracker = track(model, project="gsm-posttrain", scenario=["set", "as_of"])   # + trainer=pipeline_trainer
+tracker = track(model, project="gsm-posttrain", name="GRPO training", scenario=["set", "as_of"])   # + trainer=pipeline_trainer
 await model.register(backend)              # LocalBackend
 # ... your loop: model.log(groups, split="train" | "val"), backend.train(model, groups)
 tracker.finish()                           # or let the process exit
@@ -157,8 +157,8 @@ tracker.finish()                           # or let the process exit
   `model.train_sft(...)`: this run then derives from that one. Without it the writer is the base model.
 - **ServerlessBackend** is W&B's own training service and needs `WANDB_API_KEY`, which `track()` refuses: use
   `LocalBackend`.
-- **Run identity and resume**: `art:<project>/<name>`; a model resumed at checkpoint k reopens it rewound to
-  k+1.
+- **Run identity and resume**: `art:<model.project>/<model.name>` (not `name=`), so sibling runs need different
+  `model.name`s; a model resumed at checkpoint k reopens it rewound to k+1.
 
 ## SKYRL:
 
@@ -166,19 +166,20 @@ tracker.finish()                           # or let the process exit
 export PROBE_PROJECT=gsm-posttrain PROBE_SKYRL_SCENARIO=set,as_of
 uv run --isolated --extra fsdp --with probe-research -m skyrl.train.entrypoints.main_base \
   trainer.override_entrypoint=probe.integrations.skyrl.entrypoint trainer.logger=console \
-  trainer.project_name=gsm trainer.run_name=grpo-1 <your overrides...>
+  trainer.project_name=gsm 'trainer.run_name="GRPO training"' <your overrides...>   # the run's name: its own per job
 # fully async: the same entrypoint plus trainer.fully_async.enabled=true
 ```
 
 - **Only `skyrl.train.entrypoints.main_base` reads `trainer.override_entrypoint`.** SkyRL's other mains
   (`examples/train/fully_async/main_fully_async.py`, the Harbor ones under `examples/train_integrations/harbor/`)
-  do not, and run without Probe. SkyRL's example scripts (`run_gsm8k.sh`) end in `$@`, so they take the
-  override as one more argument, but their `uv run --isolated` line needs `--with probe-research` too.
+  do not, and run without Probe. SkyRL's example scripts (`run_gsm8k.sh`) end in `$@` (make it `"$@"`, or a name with a space
+  splits; keep the inner quotes too, or Hydra reads a comma as a sweep), so they take the override as one more argument, but their `uv run --isolated` line needs `--with probe-research` too.
 - SkyRL's default W&B logger becomes `console`, with a warning; every scalar row also goes to the run.
 - **Harbor inside SkyRL.** When the generator is SkyRL's `HarborGenerator`, each Harbor trial merges into its
   SkyRL sample (needs `probe-research[cli]` beside SkyRL). SkyRL's Harbor mains are not that entrypoint (above),
   so this needs a custom experiment; it is unit-tested only.
-- **Run identity and resume**: `skyrl:<trainer.project_name>/<trainer.run_name>`; SkyRL's default `test_run` (or an
+- **Run identity and resume**: `skyrl:<trainer.project_name>/<trainer.run_name>`: a resume keeps the name; a new job
+  needs one of its own (a used one files it as a retry of that run). SkyRL's default `test_run` (or an
   empty `run_name`) gets a key of its own (`...@<8 hex>`). Each save writes `probe_run.json` into `global_step_k/`; `trainer.resume_mode`
   `latest` or `from_path` reopens the attempt it names, rewound to k+1. A checkpoint without it (an older CLI's,
   a `from_path` bucket path) resumes a name you chose by name; on `test_run` or an empty name it opens a new run. `latest` on a
@@ -191,14 +192,15 @@ uv run --isolated --extra fsdp --with probe-research -m skyrl.train.entrypoints.
 pip install probe-research                # in the verl image
 export PROBE_PROJECT=gsm-posttrain
 python -m probe.integrations.verl.launch -- python3 -m verl.trainer.main_ppo \
-  trainer.project_name=gsm trainer.experiment_name=grpo-1 <your overrides...>
+  trainer.project_name=gsm 'trainer.experiment_name="GRPO training"' <your overrides...>   # the run's name: its own per job
 # also -m verl.experimental.fully_async_policy.fully_async_main, -m verl.experimental.one_step_off_policy.main_ppo
 ```
 
 - The launcher puts `probe` in `trainer.logger` (`['console','probe']`) and takes W&B out, with a warning.
   Each training batch is read in memory before the actor update: no `trainer.rollout_data_dir` needed.
 - Not recorded yet: prompt groups a filter drops before the update.
-- **Run identity and resume**: `verl:<trainer.project_name>/<trainer.experiment_name>`; verl's default `gsm8k` (or an
+- **Run identity and resume**: `verl:<trainer.project_name>/<trainer.experiment_name>`: a resume keeps the name; a
+  new job needs one of its own (a used one files it as a retry of that run). verl's default `gsm8k` (or an
   empty `experiment_name`) gets a key of its own (`...@<8 hex>`). Each save (PPO and SFT) writes `probe_run.json` into `global_step_k/`;
   `trainer.resume_mode=auto` (or `resume_path`) reopens the attempt it names, rewound to k+1. A checkpoint
   without it (an older CLI's, a bucket path) resumes a name you chose by name; on `gsm8k` or an empty name it opens a new run.
@@ -210,9 +212,9 @@ python -m probe.integrations.verl.launch -- python3 -m verl.trainer.main_ppo \
 import probe.integrations.huggingface      # registers report_to="probe": the metrics
 from probe.integrations.trl import track
 
-args = GRPOConfig(output_dir="out/grpo-1", run_name="grpo-1", report_to="probe", ...)
+args = GRPOConfig(output_dir="out/grpo", report_to="probe", ...)
 trainer = GRPOTrainer(model=model, reward_funcs=rewards, args=args, train_dataset=ds)  # + task_id, scenario columns
-track(trainer, project="gsm-posttrain")    # the samples, on the same run
+track(trainer, project="gsm-posttrain", name="GRPO training")    # the samples, on the same run
 trainer.train()
 ```
 
@@ -226,7 +228,8 @@ trainer.train()
   per-sample training metrics (GRPO loss terms and diagnostics; SFT with `record_sft=True`) as
   `trl-train-<rank>`. A process without `track()` sends none: its updates read partial. Trainers alternated in a loop: `track()` each one again before every `train()`.
   W&B in `report_to` is taken out, with a warning.
-- **Run identity and resume**: `trl:<run_name>` (else the output folder's name);
+- **Run identity and resume**: a key minted per job and kept in `output_dir/.probe/run-key`, so each job
+  needs its own `output_dir`;
   `trainer.train(resume_from_checkpoint=...)` at step k reopens it rewound to k+1.
 
 ## HARBOR:
@@ -236,6 +239,7 @@ pip install "probe-research[cli,harbor]"  # beside harbor 0.20-0.25
 harbor run <your usual flags> --plugin probe --pk run=$RUN --pk step=0
 #   --pk model_ref=checkpoint:<run>@step<N>   the agent serves a Probe checkpoint: this run derives from it
 #   --pk project=<slug>                       no --pk run: a run keyed by the job id (job resume continues it)
+#   --pk name="Base model eval"               that run's title (ignored with --pk run)
 #   --pk files=false                          samples only, no trial files
 probe trial add $RUN jobs/<job>          # a job already run (it can also declare the job the whole run)
 ```

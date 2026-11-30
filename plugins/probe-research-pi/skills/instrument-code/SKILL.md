@@ -12,8 +12,8 @@ No Probe SDK for this language (Python has one): read `other-languages.md`, buil
 
 ```python
 import probe
-probe.init(project="folding", description="DockQ sweep over sampling temperature", tags=["dockq"],
-           config=args, intent="does a lower sampling temperature improve DockQ?", run_type="sft")
+probe.init(project="folding", name="Lower sampling temperature", description="DockQ sweep over sampling temperature",
+           tags=["dockq"], config=args, intent="does a lower sampling temperature improve DockQ?", run_type="sft")
 # Every run needs a project, named by its slug or id (a name never finds one); a new slug,
 # lowercase words joined by "-", creates it. A run naming none raises. In the `daemon` state,
 # on this machine pass project=probe.FROM_ENV (`probe exec` has the same switch): the run goes
@@ -29,6 +29,12 @@ probe.finish()
 ```
 
 Always pass `run_type`: `sft` for supervised fine-tuning, `rl` for RL training or an agent eval, `general` for anything else. A run without it reads as Other: Probe never guesses.
+
+## NAME THE RUN FOR A PERSON:
+
+Pass `name`: a few plain words saying what the run does ("Calibration run", "Base model, before training"), with
+no numbers, settings, model names or dates: the page shows those. Siblings differ in words ("Higher learning
+rate"). It is kept as given. An RL trainer takes it where its `rl-frameworks.md` section says.
 
 Pass the run's whole config object as is (`args`, a Hydra `DictConfig` never resolved, a dataclass, a dict), not
 picked keys, and no credentials. A trainer integration that records config needs none.
@@ -171,8 +177,9 @@ Three things, none of which travel on their own: the PACKAGE, the run id + epoch
 | Docker / k8s | `-e PROBE_TOKEN -e PROBE_RUN_ID=...` / `env:` on the pod | the image |
 
 With them set (the token alone is enough), `probe.init(config=args)` joins the launcher's run. A `project` /
-`experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises, and `name` /
-`question` are ignored with a warning. If the launcher only submitted the job, `probe exec` opened the run
+`experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises; `question` is
+ignored with a warning; `name` applies unless the run's name is kept (`probe exec --project <slug> --name`,
+when it opens the run, keeps it: the only door for an RL adapter's run). If the launcher only submitted the job, `probe exec` opened the run
 AWAITING ATTACH and this call takes ownership.
 
 THE TEAM'S OWN LAUNCHER: when jobs start through a team tool (a submit command, a queue, a shared entrypoint or
