@@ -81,6 +81,8 @@ const EXPECTED_SKILLS = [
   "manage-probe",
   // Compute for every team (11-27): connect a team's GPU machines or cluster.
   "compute-setup",
+  // rl-agent-reads (11-30): read an RL run's episodes, rollouts, branches and turns.
+  "inspect-rl-runs",
 ].sort();
 
 let scratchHome: string;

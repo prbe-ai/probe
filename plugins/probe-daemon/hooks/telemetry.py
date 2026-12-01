@@ -142,6 +142,8 @@ RESEARCH_SKILLS = {
     "manage-probe",
     # connect a team's GPU machines or cluster; every profile's since compute opened to every team (11-27)
     "compute-setup",
+    # read an RL run's episodes, rollouts, branches and turns (rl-agent-reads, 11-30)
+    "inspect-rl-runs",
     "probe-setup",
     "probe-research-setup",  # the setup command's name before the rename to Probe
     # retired names (kept for resumed transcripts and cached installs);

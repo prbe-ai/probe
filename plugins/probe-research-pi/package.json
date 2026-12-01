@@ -28,7 +28,8 @@
       "skills/write-pane",
       "skills/write-preview",
       "skills/manage-probe",
-      "skills/compute-setup"
+      "skills/compute-setup",
+      "skills/inspect-rl-runs"
     ],
     "mcp": "./mcp.json"
   },

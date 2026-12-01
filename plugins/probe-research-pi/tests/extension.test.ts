@@ -1377,7 +1377,7 @@ describe("registerExtension — the daemon profile", () => {
     expect(activeTools()).toEqual(["read", "bash"]);
   });
 
-  it("adds the daemon's own skills, plan-research-review, write-pane, manage-probe and compute-setup through resources_discover, and only in the daemon profile", async () => {
+  it("adds the daemon's own skills, plan-research-review, write-pane, manage-probe, compute-setup and inspect-rl-runs through resources_discover, and only in the daemon profile", async () => {
     installProbeCli();
     cliReports({ state: "daemon", profile: "daemon" });
     const { api, handlers } = fakeExtensionAPI();
@@ -1395,6 +1395,7 @@ describe("registerExtension — the daemon profile", () => {
       join(PACKAGE_ROOT, "skills", "write-pane"),
       join(PACKAGE_ROOT, "skills", "manage-probe"),
       join(PACKAGE_ROOT, "skills", "compute-setup"),
+      join(PACKAGE_ROOT, "skills", "inspect-rl-runs"),
     ]);
     for (const path of discovered.skillPaths) expect(existsSync(join(path, "SKILL.md"))).toBe(true);
 
