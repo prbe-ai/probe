@@ -234,14 +234,16 @@ trainer.train()
 
 ```bash
 pip install "probe-research[cli,harbor]"  # beside harbor 0.20-0.25
-harbor run <your usual flags> --plugin probe --pk run=$RUN --pk step=0
-#   --pk model_ref=checkpoint:<run>@step<N>   the agent serves a Probe checkpoint: this run derives from it
-#   --pk project=<slug>                       no --pk run: a run keyed by the job id (job resume continues it)
-#   --pk name="Base model eval"               that run's title (ignored with --pk run)
-#   --pk files=false                          samples only, no trial files
-probe trial add $RUN jobs/<job>          # a job already run (it can also declare the job the whole run)
+harbor run <your usual flags> --plugin probe --pk run=$RUN --pk step=$N --pk model_ref=checkpoint:$RUN@step$N
+#   --pk project=<slug> --pk name="Base model eval"   instead of run/step/model_ref: a base model's own run (a resumed job continues it)
+#   --pk files=false                                  samples only, no trial files
+probe trial add $RUN jobs/<job> --step $N            # a job already run: no model_ref; --whole-run only on a run of this job alone
 ```
 
+- **N** is the save's step (`probe checkpoint list --run $RUN`); `model_ref` records which weights made each
+  sample. The job's mean score lands at step N as `harbor/<agent>__<model>__<dataset>/mean` (`probe run series
+  $RUN` has the exact key): serve every save under one model name and `probe checkpoint best $RUN --metric <key>`
+  ranks them (not `--from-evals`, which reads only separate eval runs). A rerun at one step keeps the first totals.
 - One sample per attempt, retries kept (the earlier one reads `superseded`); a multi-step trial is one
   sample per step. A reward Harbor marks invalid is no reward (`dropped(invalid_reward)`). A verifier that
   never ran reads `error`. Files upload after Harbor's own secret scrub.

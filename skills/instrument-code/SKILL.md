@@ -160,7 +160,7 @@ Before launching, read your framework's section of `instrument-code/rl-framework
 | SkyRL | `trainer.override_entrypoint=probe.integrations.skyrl.entrypoint` on `skyrl.train.entrypoints.main_base` |
 | verl | `python -m probe.integrations.verl.launch -- python3 -m verl.trainer.main_ppo ...` |
 | TRL | `report_to="probe"` + `probe.integrations.trl.track(trainer)` |
-| Harbor | `harbor run ... --plugin probe --pk run=RUN` (`probe-research[cli,harbor]`) |
+| Harbor | `harbor run ... --plugin probe --pk run=RUN --pk step=N` (`probe-research[cli,harbor]`) |
 
 A per-sample number of an RL attempt belongs to its sample, never a labeled metric point. A custom loop that
 records rollouts with `run.samples` is marked `rl` on its own. Prove the capture on a two-step run:
@@ -260,9 +260,10 @@ it wrote:
 
 ## GRADES:
 
-A grade of ONE run's results (a checkpoint's score, an eval job's outputs graded later) is a metric on THAT run,
-not a new run. Log it as derived, so the grader stays on record; it works on a finished run. The grading script
-logs it on the graded run's id (not `probe.init()`, which opens a run of its own):
+An eval of ONE run (its checkpoint scored, its outputs graded later) goes on THAT run at the checkpoint's step,
+never a new run: new rollouts as eval samples (Harbor: `rl-frameworks.md`, HARBOR), a grade as a derived
+metric. Only a base model, which no Probe run trained, gets its own run. Derived keeps the grader on record and
+works on a finished run. The grading script logs on the graded run's id (not `probe.init()`, which opens a new run):
 
     with probe.Client() as client:
         run = probe.Run(client, client.get_run(RUN_ID))
