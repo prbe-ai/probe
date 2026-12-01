@@ -11,7 +11,7 @@ A web-fetch summary is not the page. For a job queue, follow the same page.
 
 ## Read the fleet
 
-`probe compute --help` lists the reads: the team's clusters, machines, GPUs and jobs, what waits in the queue,
+`probe compute --help` (or the `compute` tool where there is no shell) lists the reads: the team's clusters, machines, GPUs and jobs, what waits in the queue,
 idle GPUs and GPU-hours. They and the connect dry run work whatever the Probe switch says.
 A queue counts as empty only when its reader is current and not cut.
 
