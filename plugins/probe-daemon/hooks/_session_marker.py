@@ -1019,10 +1019,12 @@ STATES = (STATE_FULL, STATE_DAEMON, STATE_READ_ONLY, STATE_OFF)
 #: tracked?" asks this, not "is it `full`?".
 RECORDING_STATES = (STATE_FULL, STATE_DAEMON)
 
-#: What a machine that has said nothing gets. `full`, for the same reason
-#: DEFAULT_TRACKING is True: tracking must not depend on anyone remembering to
-#: ask for it. Shipping `read-only` here would quietly stop recording for
+#: What a MANUAL machine that has said nothing gets. `full`, for the same reason
+#: as DEFAULT_TRACKING (a manual machine's unset posture): tracking must not
+#: depend on anyone remembering to ask for it. Shipping `read-only` here would quietly stop recording for
 #: everyone on upgrade -- a product change wearing a plumbing change's clothes.
+#: An AUTO machine that said nothing gets `off` (its agent turns ML chats on):
+#: `get_shipped_state` is the one rule.
 DEFAULT_STATE = STATE_FULL
 
 #: WHAT EACH STATE IS CALLED, which is deliberately not what it is STORED as.
@@ -5788,7 +5790,7 @@ def _load_live_value(scope: str, config: dict) -> "str | None":
     """`scope`'s setting as it is now (a stored state, `runs`/`full`, `signed_out`/`signed_in`);
     None when it cannot be read (no config, an unreadable settings.json): never a guess."""
     if scope == SCOPE_DEFAULT:
-        return (_stored_state(config.get(DEFAULTS_KEY)) or DEFAULT_STATE) if config else None
+        return (_stored_state(config.get(DEFAULTS_KEY)) or get_shipped_state(config)) if config else None
     if scope == SCOPE_PROFILE:
         value = _load_setting_value(SCOPE_PROFILE)
         return value if isinstance(value, str) else None
@@ -5928,9 +5930,10 @@ def load_missed_window(now: "float | None" = None) -> "tuple[float, float] | Non
         return None
     return (min(entry["since"] for entry in entries),
             max((_finite(entry.get("until")) or at) for entry in entries))
-#: Ships ON. Tracking is the default posture: a session is tracked unless
-#: somebody said otherwise, which is what stops tracking from depending on
-#: anyone remembering to ask for it.
+#: A MANUAL machine's unset posture: a session is tracked unless somebody said
+#: otherwise, which is what stops tracking from depending on anyone remembering
+#: to ask for it. An auto machine's is off (its agent turns ML chats on):
+#: `get_shipped_state` decides which applies.
 DEFAULT_TRACKING = True
 
 #: Where a researcher's own default lives in the config file. TOP LEVEL, never
@@ -6094,15 +6097,17 @@ def default_tracking(config: dict | None = None) -> bool:
     dock-launched one: the same setting, two answers, which is worse than having
     no setting at all.
 
-    Anything unrecognised reads as the shipped default rather than as `off`. A
-    typo in a config file must not silently stop recording someone's research.
+    Anything unrecognised reads as the shipped default (`get_shipped_state`):
+    on a manual machine `on` rather than `off`, since a typo in a config file must
+    not silently stop recording someone's research; on an auto machine `off`, since
+    its agent turns each ML chat on.
     """
     override = tracking_env_override()
     if override is not None:
         return override
     data = _read_config() if config is None else config
     value = _tracking_value(data)
-    return DEFAULT_TRACKING if value is None else value
+    return get_shipped_state(data) in RECORDING_STATES if value is None else value
 
 
 def state_env_override(environ: "dict[str, str] | None" = None) -> "str | None":
@@ -6142,21 +6147,28 @@ def _stored_state(defaults: object) -> "str | None":
     return _legacy_state_from_tracking(defaults.get(TRACKING_DEFAULT_KEY))
 
 
+def get_shipped_state(config: "dict | None" = None) -> str:
+    """The new-chat default where the config stores none: `off` on an auto machine (its agent turns ML chats
+    on; Recommended's own pick since #5424), DEFAULT_STATE (`on`) on a manual one. The one rule every reader
+    of an unset default uses."""
+    return STATE_OFF if is_auto_machine(config) else DEFAULT_STATE
+
+
 def default_session_state(config: dict | None = None) -> str:
     """This machine's default state for sessions nobody has decided about.
 
     Env beats file, matching the rest of the client. Anything UNRECOGNIZED reads
-    as DEFAULT_STATE rather than as a quieter state -- the rule `default_tracking`
-    already states for recording ("a typo in a config file must not silently stop
-    recording someone's research") applied to reads as well, which is where it
-    now also bites.
+    as unset (`get_shipped_state`): on a manual machine `on` rather than a quieter
+    state -- the rule `default_tracking` already states for recording ("a typo in
+    a config file must not silently stop recording someone's research"); on an
+    auto machine `off`, since its agent turns each ML chat on.
     """
     override = state_env_override()
     if override is not None:
         return override
     data = _read_config() if config is None else config
     value = _stored_state(data.get(DEFAULTS_KEY))
-    return DEFAULT_STATE if value is None else value
+    return get_shipped_state(data) if value is None else value
 
 
 def _append_config_error(errors: list[str] | None, message: str) -> None:
@@ -6202,7 +6214,7 @@ def resolve_state_default(
     data = _read_config() if config is None else config
     stored = _stored_state(data.get(DEFAULTS_KEY))
     if stored is None:
-        return DEFAULT_STATE, "shipped"
+        return get_shipped_state(data), "shipped"
     return stored, str(Path(os.path.abspath(os.fspath(config_path()))))
 
 
@@ -6258,6 +6270,7 @@ def write_default_tracking(on: bool) -> Path:
         data[DEFAULTS_KEY][STATE_DEFAULT_KEY] = STATE_FULL if on else STATE_READ_ONLY
         # A change made here is the person's own: it no longer reads as staff's.
         data[DEFAULTS_KEY].pop(DEFAULT_SET_BY_KEY, None)
+        _stamp_default_rule(data[DEFAULTS_KEY])
         _save_json_file(target, data, private=True, _resolved=True)
     return path
 
@@ -6303,6 +6316,7 @@ def write_default_state(state: str) -> Path:
         data[DEFAULTS_KEY][TRACKING_DEFAULT_KEY] = "on" if state in RECORDING_STATES else "off"
         # A change made here is the person's own: it no longer reads as staff's.
         data[DEFAULTS_KEY].pop(DEFAULT_SET_BY_KEY, None)
+        _stamp_default_rule(data[DEFAULTS_KEY])
         _save_json_file(target, data, private=True, _resolved=True)
     return path
 
@@ -6335,7 +6349,7 @@ def louder(state: "str | None", than: str) -> bool:
 
 def lower_default_state(state: str, *, by: str, at: str) -> "tuple[str, bool]":
     """Move this machine's STORED default to `state` only where that is quieter
-    than what is stored (nothing stored reads as DEFAULT_STATE), recording `by`
+    than what is stored (nothing stored reads as `get_shipped_state`), recording `by`
     and `at` beside it; one locked read-then-write, so a change the person makes
     meanwhile is compared against, never overwritten by a louder one. Returns the
     stored state before, and whether it moved. Raises like `write_default_state`
@@ -6359,15 +6373,70 @@ def lower_default_state(state: str, *, by: str, at: str) -> "tuple[str, bool]":
             "contexts": {},
         }
         defaults = data.get(DEFAULTS_KEY)
-        before = _stored_state(defaults) or DEFAULT_STATE
+        before = _stored_state(defaults) or get_shipped_state(data)
         if not louder(before, state):
             return before, False
         data[DEFAULTS_KEY] = defaults if isinstance(defaults, dict) else {}
         data[DEFAULTS_KEY][STATE_DEFAULT_KEY] = state
         data[DEFAULTS_KEY][TRACKING_DEFAULT_KEY] = "off"
         data[DEFAULTS_KEY][DEFAULT_SET_BY_KEY] = {"by": by, "at": at, "value": state}
+        _stamp_default_rule(data[DEFAULTS_KEY])
         _save_json_file(target, data, private=True, _resolved=True)
     return before, True
+
+
+#: The default was written under the rule that an auto machine's unset default is `off` (2026-11-30): every write
+#: by this version stamps it, the settings keeper's move included, and nothing clears it. A stored default without
+#: it was written by an older Probe, e.g. Recommended's `on` from 2026-11-06 to 2026-11-21 (#5424 made it `off`);
+#: only that one is moved. A fixed value, so two writes of the same default leave the same file.
+DEFAULT_RULE_KEY = "session_state_rule"
+DEFAULT_RULE = "auto-off-2026-11-30"
+
+
+def _stamp_default_rule(defaults: dict) -> None:
+    defaults[DEFAULT_RULE_KEY] = DEFAULT_RULE
+
+
+def save_auto_default_off_once() -> bool:
+    """On an auto machine whose stored default records (`on`) and was written by an older Probe (no
+    DEFAULT_RULE_KEY), store `off`, stamped, so it moves at most once: one locked read-then-write, so a change
+    saved meanwhile is compared against. The caller decides the `on` was never chosen through settings.json.
+    True when it moved. Raises like `write_default_state` (an unreadable config is never replaced)."""
+    try:
+        data = json.loads(_read_config_text(config_path()))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        data = None  # unreadable now: the locked read below raises, so the caller tries again
+    if data is not None and not _should_save_auto_default_off(data):
+        return False  # the common case, read without the lock or the config module
+    from probe.sdk.config import (  # restructure-guard-ok: released hooks run this copy against older CLIs
+        _config_lock,
+        _load_json_file,
+        _save_json_file,
+        _write_target,
+    )
+
+    target = _write_target(config_path())
+    with _config_lock(target, _resolved=True):
+        data = _load_json_file(target, strict=True, migrate=True)
+        if not _should_save_auto_default_off(data):
+            return False
+        defaults = data[DEFAULTS_KEY]
+        defaults[STATE_DEFAULT_KEY] = STATE_OFF
+        defaults[TRACKING_DEFAULT_KEY] = "off"
+        defaults.pop(DEFAULT_SET_BY_KEY, None)
+        _stamp_default_rule(defaults)
+        _save_json_file(target, data, private=True, _resolved=True)
+    return True
+
+
+def _should_save_auto_default_off(data: object) -> bool:
+    """An auto machine whose stored default records, written by an older Probe (never by this one)."""
+    defaults = data.get(DEFAULTS_KEY) if isinstance(data, dict) else None
+    if not isinstance(defaults, dict) or DEFAULT_RULE_KEY in defaults:
+        return False
+    return is_auto_machine(data) and _stored_state(defaults) in RECORDING_STATES
 
 
 def default_set_by(config: "dict | None" = None) -> "dict | None":

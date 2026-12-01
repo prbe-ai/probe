@@ -14,7 +14,8 @@ in the tap itself, read by its own drains in every process:
     the switch      read as `probe.sdk.session_marker` reads it (`switch`):
                     the session's `<sid>.state`, its legacy files (never
                     `off`), `PROBE_SESSION_STATE`, `PROBE_SESSION_TRACKING`,
-                    the machine's `defaults` in the Probe config, `full`.
+                    the machine's `defaults` in the Probe config, else
+                    `off` on an auto machine and `full` on a manual one.
                     FAILS CLOSED: a file that is there and cannot be read
                     now reads `off`
     the gap file    `<state>/sessions/<sid>.gaps`, the service's documented
@@ -229,7 +230,7 @@ def _ladder(sid: str, sessions: Path, config: Path) -> str:
     except FileNotFoundError:
         data = {}
     except ValueError:
-        data = {}  # what the file says: a typo never stops recording (session_marker)
+        data = {}  # what the file says: read as nothing stored (session_marker)
     except OSError:
         return OFF  # there, and cannot be read now: fail closed
     defaults = data.get("defaults") if isinstance(data, dict) else None
@@ -239,7 +240,13 @@ def _ladder(sid: str, sessions: Path, config: Path) -> str:
             stored = _legacy(defaults.get("session_tracking"))
         if stored is not None:
             return stored
-    return "full"
+    return OFF if _is_auto(defaults) else "full"
+
+
+def _is_auto(defaults: object) -> bool:
+    """`session_marker.is_auto_machine`: auto unless the config stores a control other than `auto`."""
+    control = defaults.get("session_control") if isinstance(defaults, dict) else None
+    return control is None or (isinstance(control, str) and control.strip().lower() == "auto")
 
 
 def switch(sid: object) -> str:
