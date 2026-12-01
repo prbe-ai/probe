@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.714.0
+
+- **The daemon's writer reads a short receipt after `probe run set` and `probe run move`.** It sees the run's id,
+  slug, name, status and where it sits (~250 characters) instead of the whole printed run (~10K); the logbook,
+  the branch check and piped filters still get all of it.
+- **The daemon's reader can take a plain-text reply as an ask's answer.** When the server turns
+  `x-probe-reader-text` on (or `PROBE_READER_TEXT=on`), a reply in prose answers the ask in one round instead of
+  being sent back for JSON. Background turns still drop prose. Off until the server sends it.
+- **The compaction summary is asked on the conversation the model already cached.** The summary call sends the
+  writer's last request as it was (instructions, tools and messages), then the summary ask, so it reads almost
+  all of it from cache instead of a fresh pasted copy; if that call fails, the text summary runs as before. Only
+  on a GPT writer: Claude drops its cache when the call stops tools, so a Claude-served conversation (a refusal
+  fallback included) keeps the text summary. Each
+  summary call is now a line in the session's trace with its cost, and counts in the run's token totals.
+- **Stuck writes send themselves again.** Writes the server refused (dead letters) no longer wait for `probe outbox retry`: the Probe service re-sends each one by itself, in every outbox on the computer (a distributed job's per-rank ones included), at once after every update and then on a backoff from 15 minutes up to once a day. Each try is a single attempt, so it never holds up newer writes, and a write refused again is not reported as a new loss. `probe outbox status` says how many are waiting and when the next goes.
+
 ## 0.713.0
 
 ### Fixed
