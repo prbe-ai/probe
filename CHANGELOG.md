@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.709.0
+
+- **`probe compute` reads the job queue, idle GPUs, GPU-hours, a node's history and a run's GPUs.** Five new
+  commands, each with `--json`: `queue` (what waits, and whether each scheduler's reader is current, so an empty
+  list is never read as empty when Probe cannot tell), `idle` (idle alerts and what Probe does when a machine goes
+  idle), `usage` (GPU-hours, utilization and an estimated cost per cluster), `history NODE` (each metric's last,
+  min, mean and max) and `run RUN` (each GPU the run used). The daemon and every chat state may run them. The SDK
+  adds the six reads behind them and `summarize_series`.
+- **The `compute-setup` skill is shorter and also reads the fleet.** It points at the register page, `probe compute
+  --help` and the job queue rules, and no longer carries an offline copy of the steps.
+- **A Harbor job warns when it scores a run's own save away from that save's step.** With
+  `--pk model_ref=checkpoint:$RUN@step$N` on the training run, a missing or different `--pk step` filed the eval at
+  another step, where `probe checkpoint best` never ranks the save; the job now names the step to pass.
+- **The `instrument-code` skill keeps the comparison case.** Only a base model or a comparison across runs gets
+  an eval run of its own.
+
 ## 0.708.0
 
 - **The `instrument-code` skill names the right Harbor score key.** A Harbor job writes `.../mean` only when
