@@ -2,8 +2,7 @@
 
 What to paste for each trainer Probe has an adapter for. Each records the trainer's metrics AND every attempt
 (a rollout, a trajectory) as a **sample**: task and scenario, reward and parts, the weights that made it, the
-step that trained on it, and `passed`, `failed` (graded below full reward) or `error` (never graded). Read your
-framework's section, then run CHECK THE CAPTURE on a two-step run before the long one.
+step that trained on it, and its result. Read your framework's section, then run CHECK THE CAPTURE on a two-step run before the long one.
 
 | framework | install where it trains | the door |
 |---|---|---|
@@ -81,8 +80,7 @@ python -m probe.connectors.miles.launch train_async.py <your Miles args> --save 
 - **Upstream args are frozen** (pydantic, no extra fields): there is no `--use-probe` flag, and never
   `setattr(args, ...)` in your script or a hook. The backend runs in every process the launcher registered
   it in; `PROBE_MILES=off` keeps it off. The hooks' own settings are Miles flags:
-  `--probe-sample-metrics '{"agent/turns": "metadata.turns"}'` (extra per-sample numbers) and
-  `--probe-reward-max 1.0` (the reward a sample passes at).
+  `--probe-sample-metrics '{"agent/turns": "metadata.turns"}'` (extra per-sample numbers).
 - **Each hook slot takes one function.** A job already using one calls Probe's from its own, with the same
   arguments (`probe.connectors.miles.log_samples(rollout_id, args, samples, rollout_extra_metrics,
   rollout_time)` returns False, so Miles still logs).
@@ -245,9 +243,8 @@ probe trial add $RUN jobs/<job>          # a job already run (it can also declar
 ```
 
 - One sample per attempt, retries kept (the earlier one reads `superseded`); a multi-step trial is one
-  sample per step. A reward Harbor marks invalid is no reward (`dropped(invalid_reward)`). An agent timeout
-  the verifier still graded reads `failed`; a verifier that never ran reads `error`. Files upload after
-  Harbor's own secret scrub.
+  sample per step. A reward Harbor marks invalid is no reward (`dropped(invalid_reward)`). A verifier that
+  never ran reads `error`. Files upload after Harbor's own secret scrub.
 - **Why it failed.** When the task's checker can tell, have it write one line to `verifier/reason.txt` beside
   `reward.txt`: a short category (`tests failed`, `no patch`, `wrong output format`), not the error message. A
   Harbor job's sample carries it as its failure reason, a Miles run's Harbor trials too (SkyRL's not yet).
@@ -269,14 +266,14 @@ settings across rollouts.
 
 ```python
 run = probe.init(project="gsm-posttrain", config=cfg)
-run.samples.plan(expected_steps=steps, reward_max=1.0)          # 1.0 = a passing reward
+run.samples.plan(expected_steps=steps)
 for step in range(steps):
     rollouts = generate(policy, step)                           # made by the weights of version `step`
     run.samples.log([{"key": f"train:{step}:{i}", "task_key": r.task_id, "scenario": r.scenario,
                       "prompt": r.prompt, "label": r.answer, "name": r.name, "description": r.description,
                       "group_key": f"train:{step}:{r.group}", "split": "train", "scheduled_step": step,
                       "generated_by": [{"model": {"kind": "policy", "version": step}}],
-                      "response": r.text, "reward": r.reward} for i, r in enumerate(rollouts)])
+                      "response": r.text, "reward": r.reward, "passed": r.solved} for i, r in enumerate(rollouts)])
     run.samples.log([{"key": f"train:{step}:{i}", "consumed_step": step, "consumed_version": step}
                      for i in range(len(rollouts))], role="trainer")
     update(policy, rollouts)
@@ -291,7 +288,8 @@ On a two-step run, before the long one:
 
 - `probe episodes capture`: yes, or no with the reasons.
 - `probe episodes stats` by step: its mean reward must equal the trainer's own mean raw score per step (TRL logs a
-  window's mean at its last step; SkyRL step-wise counts each trajectory once, by its last step).
+  window's mean at its last step; SkyRL step-wise counts each trajectory once, by its last step). By result: every
+  graded rollout reads passed or failed; `-` means no check and no pass mark.
 - `probe episodes branches` of error and failed branches: what broke (`probe episodes logs` for one branch's log,
   `probe episodes branch` for its `failure_reason`); `probe episodes stats` of errors by host, engine, worker or
   error reason: where they come from.
@@ -333,7 +331,7 @@ Every adapter also writes each rollout as a LIVE sample, from start to end:
 - An ask a framework cannot do safely is refused at once, with why; one no running producer took reads `expired`.
   The live list can show an end a few seconds late, so an ask on a try that just ended is refused (`the sample
   already ended`): pick a newer one.
-- A sample that ends `ungraded` ended cleanly; a judge grades it later.
+- A sample that ends `ungraded` ended cleanly.
 
 | framework | live samples | watch | cancel | retry |
 |---|---|---|---|---|
@@ -357,7 +355,7 @@ async def rollout(model, scenario) -> art.Trajectory:
 ```
 
 Each call is one live sample until it returns, and its trajectory names it. A rollout that sends no progress for
-10 min reads hung. It ends graded by the reward it set, else `ungraded`; a raise ends it `error` and still reaches
+10 min reads hung. It ends passed or failed by its reward against the pass mark, else `ungraded`; a raise ends it `error` and still reaches
 your gather.
 
 ## LIVE IN YOUR OWN HARNESS: THE PROXY:
@@ -370,7 +368,7 @@ your process, forwards every call to the real server byte for byte and records t
 run.samples.attempt_start(key, task_key=task.id, scheduled_step=step, host=socket.gethostname())
 url = run.samples.live_url(key, upstream="http://router:30000/v1")   # any OpenAI or Anthropic API root
 result = run_agent(task, base_url=url)                               # the agent's client calls url, not upstream
-run.samples.attempt_end(key, "passed" if result.reward >= 1.0 else "failed")
+run.samples.attempt_end(key, task.outcome(result))                   # "passed", "failed" or "ungraded"
 ```
 
 - It never breaks training: it never waits on Probe's server; `live_url` returns `upstream` itself when the proxy is

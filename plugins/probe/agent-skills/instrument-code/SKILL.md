@@ -147,8 +147,11 @@ file): the order (both for one run, check parity, then remove W&B) and the call 
 ## RL TRAINERS AND HARBOR:
 
 Each records the trainer's metrics and every attempt (rollout, trajectory) as a SAMPLE: task, scenario, reward,
-the weights that made it, the step that trained on it, passed / failed / error. Before launching, read your
-framework's section of `instrument-code/rl-frameworks.md` (beside this file).
+the weights that made it, the step that trained on it, and its result. Pass/fail is never guessed: send each
+rollout's own check as `passed` (verl's boolean `acc` and Harbor's test counts already do), or set the run's pass
+mark, the reward a rollout passes at, with `PROBE_PASS_MARK=<mark>` in the job's environment: 1.0 only when the
+grader's success is 1, else the task's own threshold or the researcher's. With neither, rollouts have no pass/fail.
+Before launching, read your framework's section of `instrument-code/rl-frameworks.md` (beside this file).
 
 | framework | the door |
 |---|---|

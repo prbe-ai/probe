@@ -305,8 +305,8 @@ An RL run's attempts (rollouts, trajectories) are SAMPLES, recorded by the
 trainer's adapter (`instrument-code`). Each has a task and its scenario (the
 outside values it was posed under: `scenario.set`, `scenario.as_of`), a reward
 and its parts, the weights that made it, the step that trained on it, and a
-result: `passed` (reward at or above the full reward), `failed` (graded below
-it), `error` (never graded: an engine abort, a sandbox, a verifier, a timeout).
+result: `passed`, `failed`, `error` (never graded: an engine abort, a sandbox,
+a verifier, a timeout) or none (no check and no pass mark).
 Means leave `error` samples out and count them beside. By default a read counts
 what the model trained on, at the step that trained on it; it can add dropped
 groups, read eval passes, or group by the step that generated them.
@@ -315,7 +315,7 @@ groups, read eval passes, or group by the step that generated them.
 |---|---|
 | did every branch arrive (yes or no, with reasons) | `probe episodes capture RUN` |
 | mean reward per step | `probe episodes stats RUN --by step --measure mean_reward,count` (also `min`, `max`, `pass_rate`) |
-| the misses at a step on one scenario | `probe episodes branches RUN --step N --reward 0 --where scenario.set=P2` |
+| the misses at a step on one scenario | `probe episodes branches RUN --step N --result failed --where scenario.set=P2` |
 | one task at step 0 beside the best checkpoint | `probe episodes compare --task T --at RUN@step:0 --at "RUN@checkpoint:best(eval/val)"` |
 | pass rate per template over steps; groups with no reward variance | `probe episodes stats RUN --by step,scenario.template --measure pass_rate`; `--measure zero_variance_share` |
 | did async staleness hurt | `probe episodes stats RUN --by staleness_max --measure mean_reward,count` |

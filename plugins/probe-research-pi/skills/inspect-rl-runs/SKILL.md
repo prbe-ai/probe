@@ -56,6 +56,8 @@ two examples (episode, branch, turn, text) for any sign you report; none: say "n
 - Numbers look off: read `capture` first. A missing rollout is not a failing one.
 - Ungraded is not graded zero: a rollout the grader never scored (provider or environment error) has no grade,
   whatever reward the row shows. Count it apart and say so.
+- No pass/fail is not failed: the rollout has no check and no pass mark; `verdict` says which and how to set one.
+  Never pick a mark yourself: ask the researcher.
 - Cut off is not wrong: a stop at the token or turn limit is a length problem; when the grader still ran, say both.
 - A tool error is not a failed test: a tool call that errored and was recovered from is not the cause, and an
   environment error that ended the rollout means the tests never ran. Keep tool errors, tests and grade apart.
