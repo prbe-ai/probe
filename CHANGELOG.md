@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.703.0
+
+- **Recorders send the grader's own check, and a run states its pass mark once.** `run.samples.score(..., passed=)` and generator parts carry `passed`, only as a real bool (a number such as `1.0` is left out with one warning, never read as a check); verl sends its boolean `acc` and Harbor its verifier's test counts as `passed` (a numeric `acc` or reward stays a score, and test counts are never a reward). `PROBE_PASS_MARK=<mark>` in a job's environment is the run's pass mark for every adapter: it only fills a run that has no mark yet, so a `reward_max` in code wins across processes, and a lost write is sent again. A run that sends rewards with neither gets one warning (none when a task states its own mark) and reads "No pass/fail", never a guessed 1.0. Live rollouts, Miles' included, end passed or failed by the same rule (the adapter's mark, else the one the code sent, else `PROBE_PASS_MARK`), else `ungraded`; a check or a judged reward wins over an error. A Harbor job joining a run by id sends its `--pk reward_max` too. `probe run edit RUN set_pass_mark --mark X --reason "…"` sets a finished run's mark and `--clear` removes it (its dry run counts passed and failed before and after; leaving both out, or a `--key`/`--from-step`-style scope, is refused), and `probe episodes verdict` names that fix when the server says a scored rollout has no check and no mark.
+
 ## 0.702.0
 
 - No user-facing changes.
