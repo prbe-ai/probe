@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.699.0
+
+- **Probe records a cloud preemption notice (GCP, AWS, Azure) on your run before the machine is reclaimed.**
+  On a Spot or preemptible VM, a run opened with `probe.init()`, `Client.run()` or `Client.attach_run()` reads
+  the cloud's notice, starts sending your queued writes at once and notes the notice on the run, so the run says
+  why it stopped even when the training process is then killed without a SIGTERM (a trainer started with
+  `docker exec`). The run stays open, and stderr says per run whether the notice was noted.
+  `PROBE_PREEMPT_NOTICE=0` turns it off.
+
 ## 0.698.0
 
 - **A run can keep its config file and link the inputs it names.** `probe.init(config_file="run.yaml", config_inputs={"inputs.datasets.*": "train", "inputs.model": "init"})` (or `PROBE_CONFIG_FILE` / `PROBE_CONFIG_INPUTS`, or `probe exec --config-file PATH --config-input PATH=ROLE`) reads a YAML, JSON or TOML file into the run's config (`config=` keys win), keeps its text on the run with secrets scrubbed, and links each named config value as one of the run's inputs in the background. What could not be linked, and why, is listed by `probe run check`. `probe run config RUN` prints the run's effective config with what it ran with (code, packages, GPUs, seeds, inputs and how firmly each is pinned); `--file` prints the kept file and `--diff OTHER` compares two runs. `probe run reproduce --materialize` also writes `probe-run.yaml`, never over an existing one.
