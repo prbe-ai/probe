@@ -1242,7 +1242,9 @@ WRITE_GROUPS = frozenset(
         "version",
         # The data catalog (data-catalog C5): `source add`, `dataset add|use`
         # and `checkpoint use` record; `list`, `show` and `download` read.
+        # `eval register` records an eval version as `source add` does (D3).
         "source",
+        "eval",
         "dataset",
         "checkpoint",
         # A project's or experiment's summary and its Metrics-center visuals,
