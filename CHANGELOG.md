@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.708.0
+
+- **The `instrument-code` skill names the right Harbor score key.** A Harbor job writes `.../mean` only when
+  its verifier returns one reward; with several it writes one key per reward name. The skill now says so, so
+  `probe checkpoint best --metric` gets a key the job actually wrote.
+
 ## 0.707.0
 
 - MCP: `entity` reads `refs` sent as a JSON list in a string (`'["run:x"]'`) instead of refusing it as "refs must be a LIST".
