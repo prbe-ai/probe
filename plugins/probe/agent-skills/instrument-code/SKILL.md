@@ -262,8 +262,9 @@ it wrote:
 
 An eval of ONE run (its checkpoint scored, its outputs graded later) goes on THAT run at the checkpoint's step,
 never a new run: new rollouts as eval samples (Harbor: `rl-frameworks.md`, HARBOR), a grade as a derived
-metric. Only a base model, which no Probe run trained, gets its own run. Derived keeps the grader on record and
-works on a finished run. The grading script logs on the graded run's id (not `probe.init()`, which opens a new run):
+metric. Only a base model (no Probe run trained it) or a comparison across runs (below) gets its own run.
+Derived keeps the grader on record and works on a finished run. The grading script logs on the graded run's id
+(not `probe.init()`, which opens a new run):
 
     with probe.Client() as client:
         run = probe.Run(client, client.get_run(RUN_ID))
