@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.702.0
+
+- No user-facing changes.
+
 ## 0.701.0
 
 - **Agents name a run's config inputs once, in the team's launcher.** When a run's config names its datasets, model or checkpoint, the instrument-code skill has the agent pass the config file and name those lines with their roles once (`config_inputs`), in the team's submit command when there is one, never an output path, and check `probe run check` on the first run for a line that named nothing.
