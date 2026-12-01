@@ -1774,7 +1774,8 @@ DAEMON_PROFILE_ALLOWED = frozenset(
      "access-group list", "notes sync", "agent-rules refresh", "draft edit",
      "file preview", "feedback flush", "feedback install", "capy sync", "capy disconnect", "session owed", "session home show",
      "pin add", "pin list", "pin rm", "client check",
-     "compute nodes", "compute node", "compute clusters",
+     "compute nodes", "compute node", "compute clusters", "compute queue", "compute idle", "compute usage",
+     "compute history", "compute run",
      # EXPERIMENT (research-os compute_messages.py): the guarded last step a Probe compute
      # directive allows -- frees a GPU held by a job of THIS session, nothing else.
      "compute job stop", "compute job show", "compute job save", "compute reply"}
@@ -2548,7 +2549,8 @@ def grants_auto(args: "list[str]") -> "str | None":
 #: run, run with no flag; what changes the team's machines or their enrollment credentials runs with
 #: `--directed` (the person said yes to it), outside an inline chat. The daemon's own process never
 #: runs any of it: those commands are SETUP in its command rules (`command_rules.OWNERS`).
-COMPUTE_READS = frozenset({"compute nodes", "compute node", "compute clusters", "compute enroll-token list"})
+COMPUTE_READS = frozenset({"compute nodes", "compute node", "compute clusters", "compute queue", "compute idle",
+                           "compute usage", "compute history", "compute run", "compute enroll-token list"})
 COMPUTE_CHANGES = frozenset(
     {"compute connect", "compute disconnect", "compute enroll-token create", "compute enroll-token revoke"})
 #: ...and the change whose `--dry-run`, or no `--target`, only detects targets and prints each plan.
