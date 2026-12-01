@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.707.0
+
+- MCP: `entity` reads `refs` sent as a JSON list in a string (`'["run:x"]'`) instead of refusing it as "refs must be a LIST".
+
 ## 0.706.0
 
 - **The public README names the hosted MCP server.** github.com/prbe-ai/probe now shows its address
