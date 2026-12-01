@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.700.0
+
+- **`probe.eval()` and `probe eval register`.** Register an eval version (harness repo, commit and path, prompt hash, dataset, scorer) and record that the run used it; `run.use_eval("eval:math500@3")` records a use of one already registered.
+- `probe run config` names how each input was linked as stored (`declared`, `observed_call`, `human`, `inferred`) instead of calling every link that did not come from the config file `agent`.
+
 ## 0.699.0
 
 - **Probe records a cloud preemption notice (GCP, AWS, Azure) on your run before the machine is reclaimed.**
