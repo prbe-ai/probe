@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.696.0
+
+Run.log_dataset accepts a display_name, and the SDK and Harbor record known relative dataset file paths separately from artifact identifiers.
+- **Read a task’s pass rate across steps.** `Client.get_episode_task_history` returns the passed and failed episode counts at each captured step, with optional evidence snapshot selection.
+- **Agents read why an RL rollout failed, one turn at a time.** The MCP tool `episodes` gains `failures` (why one step's rollouts failed: `run`, `step`, `split`) and `verdict` (why a branch's rollout passed or failed, read from the branch that carries its grade: `branch`); `branch` takes `turns="a-b"` to read those turns whole, and `episode` now answers an outline, every message cut to 300 characters (`text`, 0 for whole). The CLI twins are `probe episodes failures RUN --step N`, `probe episodes verdict BRANCH`, `probe episodes branch BRANCH --turns a-b` and `probe episodes episode ... --text N`; the daemon profile may run `failures` and `verdict`.
+- **`failures` says which of a reason's zeros are scores.** Each reason in the MCP `episodes` view `failures`, `probe episodes failures` (a `BY_GRADE` column) and the SDK's `StepFailures` carries `by_grade`: its rollouts by grade status (graded, or ungraded with a placeholder 0) and stop reason.
+- **Agents can explain an RL run.** A new `inspect-rl-runs` skill teaches Claude Code, Codex, pi and the daemon
+  profile how to answer why a rollout failed, what is failing at a step, whether a run is learning, and whether it
+  shows reward hacking or collapse, reading episodes, rollouts, branches and turns in the Episodes tab's words.
+  Its `reference.md` maps each read to the MCP `episodes` view, the `probe episodes` command and the SDK method.
+- **An RL run shows one reward curve, the trainer's own.** Harbor trials captured through the Miles export no longer each log a `reward` run metric: that drew a jumpy 0/1 curve beside the trainer's real reward, and Miles' samples already hold each attempt's score. `probe trial add` keeps its `reward` metric (there it is the only score). The instrument-code skill now says an RL run's pinned train reward is the trainer's mean raw score per step, never a normalized, advantage or KL-adjusted one.
+
 ## 0.695.0
 
 - **Keep wrapped stage criteria.** `probe plan save` includes all lines of a “Done when” paragraph.
