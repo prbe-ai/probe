@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.706.0
+
+- **The public README names the hosted MCP server.** github.com/prbe-ai/probe now shows its address
+  (`https://mcp.research.prbe.ai/mcp`), the `claude mcp add` line and a link to the tool list on docs.prbe.ai,
+  and the PyPI summary says the MCP server is hosted.
+- **Every MCP list argument takes one value.** A bare string sent where a tool takes a list of strings (`browse tags`, `search search_in`, `entity refs`, `metrics by`/`run_ids`/`keys`, `query_sql tables`, `events kinds`) is read as a one-item list, and the tool schemas say so. `"null"`, `"true"` and `"123"` stay strings; `browse latest_metrics` (a list or `true`) is unchanged.
+
 ## 0.705.0
 
 - **Auto mode starts non-ML chats off.** On a machine where the agent sets each chat's switch (auto), new chats
