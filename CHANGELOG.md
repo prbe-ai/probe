@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.697.0
+
+- **Projects no longer link as "part of" another; a phase of a bigger effort is an experiment.** `probe project create --part-of` (and `--parent`, `--reason`), `probe project list --part-of`, `probe project reference add --part-of`, `probe project move --parent/--top-level` and `probe edge add --relation part_of` between two projects now print one line saying what to do instead and exit 1, before anything is sent: create the phase with `probe experiment create`, and link separate work that drew on another project with `probe project reference add --reason`. The SDK drops `part_of` / `parent_project_id` / `part_of_reason` from `create_project`, `part_of` from `list_projects`, `parent_project_id` from `update_project`, and `get_project_subtree` / `projects.get_subtree`; `add_project_reference` and `add_edge` raise `ValueError` for `part_of` between projects. The MCP project card drops `part_of` / `parts`, and `browse` drops its `subprojects` list and `subprojects_cursor`. The track-work skill and the rules block teach the experiment.
+
 ## 0.696.0
 
 Run.log_dataset accepts a display_name, and the SDK and Harbor record known relative dataset file paths separately from artifact identifiers.
