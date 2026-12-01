@@ -290,7 +290,8 @@ run.samples.plan(final_step=steps - 1, is_closed=True)
 On a two-step run, before the long one:
 
 - `probe episodes capture`: yes, or no with the reasons.
-- `probe episodes stats` by step: its mean reward must equal the trainer's own per step.
+- `probe episodes stats` by step: its mean reward must equal the trainer's own mean raw score per step (TRL logs a
+  window's mean at its last step; SkyRL step-wise counts each trajectory once, by its last step).
 - `probe episodes branches` of error and failed branches: what broke (`probe episodes logs` for one branch's log,
   `probe episodes branch` for its `failure_reason`); `probe episodes stats` of errors by host, engine, worker or
   error reason: where they come from.

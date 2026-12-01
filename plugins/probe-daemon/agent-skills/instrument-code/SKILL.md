@@ -49,6 +49,9 @@ script logs for these, in this order, with `run_type` (`[kind:]key` each, at mos
 - `rl`: train reward, eval reward, entropy, error rate
 - `general`: loss, eval loss, reward, kl
 
+An RL run's train reward is the trainer's mean raw score per step, never a normalized, advantage or
+KL-adjusted reward.
+
 ```python
 run = probe.init(project="folding", run_type="sft",
                  key_metrics=["train/loss", "train/grad_norm", "train/learning_rate", "eval/loss"])
