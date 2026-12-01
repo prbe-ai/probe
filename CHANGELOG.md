@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.711.0
+
+- **`entity view=metrics` names a run's key metrics and its trainer's reward.** The first page adds `key_metrics` (the run page's pinned top cards, `[]` when none) and, on an RL run, `reward_curves`: the trainer's reward key and the look-alike curves the run logged (Miles `rollout/rewards`, verl `critic/rewards/mean`, ...), each with its title and what it means, in the run's own spelling. A bare `reward` is never presented as the trainer's reward: any other logged key ending in `/reward` (or bare `reward`) is listed under the trainer as `other_rewards`, marked "not this trainer's score".
+- **The metrics view reads only the bundle's metric part** (`include=metrics`): on runs with sessions and spans the whole bundle took about 850 ms longer. On a large run whose page is cut into pieces, the first piece now carries `key_metrics` and `reward_curves`.
+- **The MCP `compute` tool's `usage` view pages its hourly buckets.** Seven days of hours no longer get cut mid-answer: every page keeps the team totals, each cluster's cost and the cost basis, and `cursor` reads the next buckets. The `compute-setup` skill now says to call a queue with no current reader unseen, never empty.
+
 ## 0.710.0
 
 - **MCP: a `compute` tool reads the team's GPUs.** Clusters, nodes, each GPU and who is on it, a node's metric history (summarized, at most 60 points per metric), the job queue with each reader's freshness, idle alerts, GPU-hours and estimated cost, and which GPUs a run used. Read-only; long lists page by `token_budget` and `cursor`.
