@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.712.0
+
+- **Agents reading GPUs over MCP start from clusters and keep usage totals whole.** The `compute` tool says to start with `clusters` and that `nodes` leaves out retired machines, so an empty node list no longer reads as "nothing registered". A paged answer's `page` names the list it cuts (`"list": "series"`), and the `usage` text says totals and each cluster's cost are whole on every page.
+- **Probe's daemon knows every Probe skill.** The agents that record your session and audit the team note now list every skill a coding agent gets (not `probe`, the chat's switch); the ones that answer `probe ask` and run read tasks list the dashboard assistant's (`inspect-rl-runs`), so an RL question through `probe ask` follows the RL guide. Every daemon agent can open any Probe skill. The daemon still cannot run a command that is the researcher's (`probe pane push`, the probe switch), and such a refusal can no longer be overridden, bypass mode included.
+
 ## 0.711.0
 
 - **`entity view=metrics` names a run's key metrics and its trainer's reward.** The first page adds `key_metrics` (the run page's pinned top cards, `[]` when none) and, on an RL run, `reward_curves`: the trainer's reward key and the look-alike curves the run logged (Miles `rollout/rewards`, verl `critic/rewards/mean`, ...), each with its title and what it means, in the run's own spelling. A bare `reward` is never presented as the trainer's reward: any other logged key ending in `/reward` (or bare `reward`) is listed under the trainer as `other_rewards`, marked "not this trainer's score".
