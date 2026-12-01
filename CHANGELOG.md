@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.710.0
+
+- **MCP: a `compute` tool reads the team's GPUs.** Clusters, nodes, each GPU and who is on it, a node's metric history (summarized, at most 60 points per metric), the job queue with each reader's freshness, idle alerts, GPU-hours and estimated cost, and which GPUs a run used. Read-only; long lists page by `token_budget` and `cursor`.
+- **Pass marks no longer deadlock a trainer, and a failed flush no longer skips them at close.** A `plan()` called from inside the samples passed to `run.samples.log()` no longer deadlocks against another thread's "no pass mark" warning. A run's close sends a mark it still owes after journaling every producer's held rollouts, and still sends it when that flush fails. Rewards that went out before a batch failed part-way still get the env's pass mark at close; rewards that never went out owe none. Miles never prints a bad `--probe-reward-max` or `--probe-sample-metrics` value: the parser's refusal names only the flag, and the non-finite warning shows only a number.
+- **A run's metric and coordinate lists come back whole, however many pages they take.** `client.run_series`
+  and `client.list_run_coordinates` (and `probe run series`, `probe coordinates`, resume and the W&B parity
+  check that use them) follow the server's `X-Next-Cursor` to the last page; `run_series_page` and
+  `run_coordinates_page` read one page (`run_series_page(kind=...)` keeps one kind), and `run_series(search=...)` keeps
+  keys containing a word. The MCP `metrics`
+  entity view reads at most 10,000 series: past that `all_keys_partial` is true and `view_options.search` finds
+  a key by name; the `handoff` view (with the run's total, `catalog_series_count`) and `metrics`
+  mode=coordinates say when their list was cut.
+
 ## 0.709.0
 
 - **`probe compute` reads the job queue, idle GPUs, GPU-hours, a node's history and a run's GPUs.** Five new
