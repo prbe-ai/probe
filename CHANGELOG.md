@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.705.0
+
+- **Auto mode starts non-ML chats off.** On a machine where the agent sets each chat's switch (auto), new chats
+  start `off` when no default was chosen, so the agent turns on only ML chats instead of turning every other chat
+  off. An `on` that an older Probe's Recommended install wrote between 2026-11-06 and 2026-11-21, and that nobody
+  chose, is moved to `off` once by the Probe service. A chosen `on` (including one picked at install), a manual
+  machine's default and open chats are left as they are.
+- **A checkpoint's eval records on the run that trained it.** The `instrument-code` skill now says an eval of
+  one run's checkpoint goes on that run at the checkpoint's step (Harbor: `--pk run=$RUN --pk step=$N
+  --pk model_ref=checkpoint:$RUN@step$N`), not on a new run; only a base model gets an eval run of its own. A
+  Harbor job that names a save of the run it joined no longer records that save as the run's own input.
+- **`probe checkpoint list` prints each step as a ref takes it.** `4000`, not `4,000`, so a copied step names
+  the save in `checkpoint:<run>@step<N>` and `--pk step=N`.
+
 ## 0.704.0
 
 - **A pass mark in code always wins.** A `run.samples.plan(reward_max=X)` whose write was lost or raised now goes again with the next write, or when the run closes, even after `PROBE_PASS_MARK` was sent. A newer mark from another thread always lands after an older one's resend. `plan(reward_max=None)` no longer stops the env's mark from going. The mark goes after the rollouts it judges, so a nearly full outbox loses the mark (and resends it), never the rollouts.
