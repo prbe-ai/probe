@@ -1307,6 +1307,8 @@ READ_VERBS = frozenset(
         "team",
         "check",
         "reproduce",
+        # `probe run config` prints a run's effective config (`--file` the kept file).
+        "config",
         # `probe notes checkout` pulls a note into a local file; the edit lands
         # later through `push`. `audit-advisory` prints the note-size nudge the
         # `note_audit` hook shows.
@@ -1800,7 +1802,7 @@ _SETS_BY_ARGUMENT = "workspace limit"
 #: capture of a run before its long launch); `episodes export` writes, so it stays out.
 #: `samples ...`: the group's old name, hidden one release.
 DAEMON_PROFILE_RUN_READS = frozenset(
-    {"run get", "run series", "run metrics", "run inputs", "run upstream", "run reproduce", "run edits",
+    {"run get", "run series", "run metrics", "run inputs", "run upstream", "run reproduce", "run config", "run edits",
      "run commands", "run logs", "get",
      "bundle", "events", "metrics wide", "metrics plot", "metrics export", "metrics grouped",
      "span list", "span get", "artifact tree", "artifact versions",
