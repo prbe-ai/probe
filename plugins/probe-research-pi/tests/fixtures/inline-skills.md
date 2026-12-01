@@ -73,7 +73,7 @@ Create them first (an experiment only when runs share one question), each with a
 | `general` | anything else |
 | `experiment` | one question (`--question`) under one of the above; holds runs; its answer is its conclusion |
 
-- Projects are flat. A phase of a bigger effort is its own project, created as part of the bigger one with a reason (`probe project create`). Related work or an existing project: `probe project reference add`, with a reason. A repo: `probe project code attach`.
+- Projects are flat. A phase of a bigger effort is an experiment in that project; it inherits the project's access. Separate work that drew on another project is its own project, linked to it with `probe project reference add`, with a reason. A repo: `probe project code attach`.
 - No question: a project-direct run. `probe experiment freeze` pins an experiment's runs.
 - No headline metric yet? Choose one from the code and runs, set it and its goal (higher or lower is better) with `probe project set`, and tell the researcher in one line.
 - A project's description comes from its summary's first line.
