@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.694.0
+
+- A dead letter the outbox worker has not counted yet is never pushed out of `dead_letters.json` by newer ones, so the Data-loss alert always counts it.
+- **Trials are gone: read a run's rollouts as spans.** `probe trial list|get|set` now exit 1 and name the span read to use instead (`probe span list RUN --type rollout`, `probe span get <id>`: a trial id is its rollout span id); the Harbor capture verbs (`probe trial stage|add|reconcile|export|drain|watch|expand`) are unchanged. The SDK drops `Client.list_run_trials`, `get_trial` and `update_trial`, `client.runs.list_trials` / `get_trial`, and the `TrialOut`, `TrialListOut` and `TrialPatch` models: use `get_span` and `run_spans(..., span_type="rollout")`. The MCP `trials` view, the trial card and the trial trajectory are removed; an old `trial:<id>` ref answers 410 naming the span read. The MCP `trajectory` view takes `view_options={"rollout": "<rollout span id>"}` for one rollout's whole tree (its turns and their tool calls), and `run_spans` takes `rollout=` for the same read.
+
 ## 0.693.0
 
 - **A job with its own run token no longer files other runs' crash reports.** On a machine where each job runs under `probe exec` with a per-run token, every `probe.init()` queued a crash report for each earlier crashed job's run with the new job's token; the server refused each one (404) and it showed up as lost data. A per-run token's process now never queues or sends a write for another run: the crash report waits for that run's own next attempt (dropped after 3 tries, as before), writes queued by an older Probe are set aside without a network call, and a `run.log` for another run is said once on stderr and counted as refused, never raised into training code.
