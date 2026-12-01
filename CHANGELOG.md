@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.695.0
+
+- **Keep wrapped stage criteria.** `probe plan save` includes all lines of a “Done when” paragraph.
+
 ## 0.694.0
 
 - A dead letter the outbox worker has not counted yet is never pushed out of `dead_letters.json` by newer ones, so the Data-loss alert always counts it.
