@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.701.0
+
+- **Agents name a run's config inputs once, in the team's launcher.** When a run's config names its datasets, model or checkpoint, the instrument-code skill has the agent pass the config file and name those lines with their roles once (`config_inputs`), in the team's submit command when there is one, never an output path, and check `probe run check` on the first run for a line that named nothing.
+
 ## 0.700.0
 
 - **`probe.eval()` and `probe eval register`.** Register an eval version (harness repo, commit and path, prompt hash, dataset, scorer) and record that the run used it; `run.use_eval("eval:math500@3")` records a use of one already registered.
