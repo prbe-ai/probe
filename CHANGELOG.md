@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.713.0
+
+### Fixed
+
+- **`entity view=metrics` keeps the trainer's reward block and the top cards when you search.** A first page with `search` now also reads the run bundle, so `reward_curves` (the trainer's score key, what it measures and its look-alikes) and `key_metrics` come from the whole catalog, while the rows are still the search's. The block's `other_rewards` keeps only the keys the search found, so a run with hundreds of per-task `.../reward` keys still answers a one-row search in one page. Before, agents that searched "reward" got neither block and could not say what the score measures.
+
 ## 0.712.0
 
 - **Agents reading GPUs over MCP start from clusters and keep usage totals whole.** The `compute` tool says to start with `clusters` and that `nodes` leaves out retired machines, so an empty node list no longer reads as "nothing registered". A paged answer's `page` names the list it cuts (`"list": "series"`), and the `usage` text says totals and each cluster's cost are whole on every page.
