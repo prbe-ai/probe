@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.698.0
+
+- **A run can keep its config file and link the inputs it names.** `probe.init(config_file="run.yaml", config_inputs={"inputs.datasets.*": "train", "inputs.model": "init"})` (or `PROBE_CONFIG_FILE` / `PROBE_CONFIG_INPUTS`, or `probe exec --config-file PATH --config-input PATH=ROLE`) reads a YAML, JSON or TOML file into the run's config (`config=` keys win), keeps its text on the run with secrets scrubbed, and links each named config value as one of the run's inputs in the background. What could not be linked, and why, is listed by `probe run check`. `probe run config RUN` prints the run's effective config with what it ran with (code, packages, GPUs, seeds, inputs and how firmly each is pinned); `--file` prints the kept file and `--diff OTHER` compares two runs. `probe run reproduce --materialize` also writes `probe-run.yaml`, never over an existing one.
+
 ## 0.697.0
 
 - **Projects no longer link as "part of" another; a phase of a bigger effort is an experiment.** `probe project create --part-of` (and `--parent`, `--reason`), `probe project list --part-of`, `probe project reference add --part-of`, `probe project move --parent/--top-level` and `probe edge add --relation part_of` between two projects now print one line saying what to do instead and exit 1, before anything is sent: create the phase with `probe experiment create`, and link separate work that drew on another project with `probe project reference add --reason`. The SDK drops `part_of` / `parent_project_id` / `part_of_reason` from `create_project`, `part_of` from `list_projects`, `parent_project_id` from `update_project`, and `get_project_subtree` / `projects.get_subtree`; `add_project_reference` and `add_edge` raise `ValueError` for `part_of` between projects. The MCP project card drops `part_of` / `parts`, and `browse` drops its `subprojects` list and `subprojects_cursor`. The track-work skill and the rules block teach the experiment.
