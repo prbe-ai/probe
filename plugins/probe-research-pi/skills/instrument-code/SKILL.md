@@ -388,6 +388,15 @@ sha256); the server links each to the run that WROTE those bytes. Its edges:
 - Where the Probe daemon records, `probe edge`, `dataset use` and `checkpoint use` are refused: send the link or
   fix to its writer: `probe ask --writer`
 
+A config that names the run's inputs (dataset, model, checkpoint or eval refs, bucket paths): name those lines
+ONCE as `config_inputs`, path to role (`{"inputs.datasets.*": "train", "inputs.model": "init"}`; `*` is any key
+at one level; roles train, validation, test, eval, init, tokenizer, other), and pass the file as `config_file`.
+Both go in the team's launcher when it has one (`probe exec` takes them, `--help`; or set `PROBE_CONFIG_FILE` and
+`PROBE_CONFIG_INPUTS`, a JSON map, and forward them to the job like `PROBE_RUN_ID`, for its `probe.init`), else
+in `probe.init`. Never an output (result, summary, archive paths). On the first run, `probe run config RUN` lists
+each linked input; a line that did not link is under `unresolved_inputs`, with why (`no_match`: the path named
+nothing), and `probe run check` flags it.
+
 ## RELAUNCHING A RUN:
 
 Reusing an `external_id` conflicts with the incumbent; `on_conflict` says what the relaunch MEANS:
