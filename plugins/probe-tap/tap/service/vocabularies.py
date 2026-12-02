@@ -208,12 +208,8 @@ class Action:
 
     CONFIGURE = "configure"
     RECORDER = "recorder"
-    #: Sign this computer in: one browser approval (`device_prompt`, cancellable), no install.
-    LOGIN = "login"
     LOGOUT = "logout"
-    UNINSTALL = "uninstall"
     UPDATE = "update"
-    SESSION_DEFAULT = "session_default"
     #: `{"workspace": <id|slug|name> | null, "team_items": "show"|"hide"}`: limit what
     #: Probe on this computer reads to one workspace (null: the whole team). Its
     #: `result` row's `actual` is `probe workspace limit --json`'s object.
@@ -221,25 +217,16 @@ class Action:
     #: `{"state": "on"|"off", "agents": [<agent>] | null}`: session transcripts on or
     #: off (`probe capture`); a `result` row per agent, `actual` its `transcript_state`.
     CAPTURE = "capture"
-    #: `probe doctor` (never `--fix`): one `result` row, `actual` `{"output", "truncated"}`.
-    DOCTOR = "doctor"
-    #: `{"app_version": <str> | null}`: `probe doctor --bundle --send --json`'s object as the `result` row's `actual`.
-    DEBUG_LOG = "debug_log"
 
 
 ACTIONS = frozenset(
     {
         Action.CONFIGURE,
         Action.RECORDER,
-        Action.LOGIN,
         Action.LOGOUT,
-        Action.UNINSTALL,
         Action.UPDATE,
-        Action.SESSION_DEFAULT,
         Action.WORKSPACE_LIMIT,
         Action.CAPTURE,
-        Action.DOCTOR,
-        Action.DEBUG_LOG,
     }
 )
 
