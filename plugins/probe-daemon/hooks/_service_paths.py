@@ -3,7 +3,7 @@
 ONE service per user per MACHINE, and its identity is a place on disk: the
 default state dir under `$HOME`, keyed by this machine,
 `~/.local/state/probe/service/<machine key>/` (plan D8). Deliberately NOT
-`$XDG_STATE_HOME`: every client (an agent's hook, the desktop app, a terminal)
+`$XDG_STATE_HOME`: every client (an agent's hook, pi, a terminal)
 carries its own environment, and two clients that disagreed about
 `XDG_STATE_HOME` would start two services and each see half the sessions
 (plan X2). `HOME` and the machine are the two things they all agree on.
@@ -13,13 +13,11 @@ one folder for all of them gave one node a service and left the others'
 sessions out of its sight. The key is a hash of the OS's own machine id
 (Linux `/etc/machine-id`, macOS's hardware UUID), never the hostname, which
 changes on a Mac with its network; the hostname only when neither exists.
-The desktop app computes the same key (prbe-ai/desktop `src-tauri/src/service.rs`;
-pi reaches the service through the tap's copy of this file): change both together.
+pi reaches the service through the tap's copy of this file (`tap service socket`).
 
-Two files stay in the shared folder above the machine's (`root_dir`), because
-what they describe is the install, not the machine: `runtime.json` (the CLI's
-interpreter) and `app-update.json` (the desktop app's report, written at a
-path the app fixed before this key existed). `legacy_socket_path` and
+One file stays in the shared folder above the machine's (`root_dir`), because
+what it describes is the install, not the machine: `runtime.json` (the CLI's
+interpreter). `legacy_socket_path` and
 `legacy_lock_path` are where clients from before the key look: the service
 serves there too while it can take that folder's lock (`server.py`), so a
 session started before an update keeps reaching it.
@@ -85,8 +83,6 @@ ACTIONS_DIRNAME = "actions"
 BARRIER_NAME = "update.barrier"
 #: The updater's own record: when it last checked, what came of it.
 UPDATE_STATE_NAME = "update.json"
-#: Written by the desktop app's `--background-update` run (prbe-ai/desktop #11).
-APP_UPDATE_NAME = "app-update.json"
 #: Set on every `probe` this service starts itself (`children.cli_argv`, with
 #: `children.cli_env`): such a command acts on no staff request of its own (the
 #: service's timer does, `probe.service.chores`). The service is the updater, and
@@ -383,10 +379,6 @@ def hook_queue_dir() -> Path:
 
 def update_state_path() -> Path:
     return service_dir() / UPDATE_STATE_NAME
-
-
-def app_update_path() -> Path:
-    return root_dir() / APP_UPDATE_NAME
 
 
 def uninstall_dir() -> Path:

@@ -41,7 +41,7 @@ class ServerMessage:
         return self.message_id is not None
 
     def to_fields(self) -> dict:
-        """The typed keys as JSON values (`--json` errors, the Mac app's envelope), unset ones left out."""
+        """The typed keys as JSON values (`--json` errors), unset ones left out."""
         fields = {"code": self.code, "message_id": self.message_id, "action": self.action.value,
                   "severity": self.severity.value, "min_version": self.min_version, "docs_url": self.docs_url}
         return {key: value for key, value in fields.items() if value is not None}

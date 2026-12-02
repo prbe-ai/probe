@@ -184,12 +184,6 @@ from .vocabularies import (
     ACTIONS as ACTIONS,
 )
 from .vocabularies import (
-    APP_RESULT_TIMEOUT_S as APP_RESULT_TIMEOUT_S,
-)
-from .vocabularies import (
-    APP_RESULTS as APP_RESULTS,
-)
-from .vocabularies import (
     BACKGROUND_REFUSALS as BACKGROUND_REFUSALS,
 )
 from .vocabularies import (
@@ -202,16 +196,10 @@ from .vocabularies import (
     CLIENTS as CLIENTS,
 )
 from .vocabularies import (
-    DESKTOP_READS as DESKTOP_READS,
-)
-from .vocabularies import (
     HARNESS_RECEIPT_FIELDS as HARNESS_RECEIPT_FIELDS,
 )
 from .vocabularies import (
     MAILBOX_PARTS as MAILBOX_PARTS,
-)
-from .vocabularies import (
-    MAX_APP_ERROR as MAX_APP_ERROR,
 )
 from .vocabularies import (
     MAX_SUBSCRIBE_SESSIONS as MAX_SUBSCRIBE_SESSIONS,
@@ -221,9 +209,6 @@ from .vocabularies import (
 )
 from .vocabularies import (
     NOTES_MODES as NOTES_MODES,
-)
-from .vocabularies import (
-    ORIGIN_DESKTOP as ORIGIN_DESKTOP,
 )
 from .vocabularies import (
     RECEIPT_FIELDS as RECEIPT_FIELDS,
@@ -250,18 +235,6 @@ from .vocabularies import (
     ActionState as ActionState,
 )
 from .vocabularies import (
-    AppCheckReason as AppCheckReason,
-)
-from .vocabularies import (
-    AppReportIgnored as AppReportIgnored,
-)
-from .vocabularies import (
-    AppResult as AppResult,
-)
-from .vocabularies import (
-    AppStepOutcome as AppStepOutcome,
-)
-from .vocabularies import (
     BackgroundRefusal as BackgroundRefusal,
 )
 from .vocabularies import (
@@ -284,9 +257,6 @@ from .vocabularies import (
 )
 from .vocabularies import (
     DeferReason as DeferReason,
-)
-from .vocabularies import (
-    DesktopOp as DesktopOp,
 )
 from .vocabularies import (
     EndReason as EndReason,
@@ -326,15 +296,6 @@ from .vocabularies import (
 )
 from .vocabularies import (
     WorkerState as WorkerState,
-)
-from .vocabularies import (
-    _optional_version as _optional_version,
-)
-from .vocabularies import (
-    need_app_check as need_app_check,
-)
-from .vocabularies import (
-    need_app_result as need_app_result,
 )
 from .wire import (
     API_VERSION as API_VERSION,

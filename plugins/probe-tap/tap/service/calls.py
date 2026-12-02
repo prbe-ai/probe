@@ -197,8 +197,8 @@ def queue_hook(
 
 def locations() -> dict:
     """Where this machine's service keeps its files, for a client that speaks
-    API v1 itself and must not work out the machine key again (the desktop
-    app, pi's tool guard): `socket` (connect here first), `legacy_socket`
+    API v1 itself and must not work out the machine key again (pi's
+    tool guard): `socket` (connect here first), `legacy_socket`
     (then here: a service from before the machine key), `service_dir`,
     `root_dir`, `runtime` (the CLI's interpreter, `runtime.json`) and
     `machine_key`. All absolute; nothing is created."""

@@ -1,11 +1,9 @@
-"""the closed vocabularies requests and events carry: sessions, topics, mailbox, jobs, desktop ops, update steps and app results."""
+"""the closed vocabularies requests and events carry: sessions, topics, mailbox, jobs and update steps."""
 
 from __future__ import annotations
 
 import enum
 from enum import IntEnum
-
-from .wire import invalid_params
 
 
 class _StrEnum(str, enum.Enum):  # noqa: UP042 -- enum.StrEnum is 3.11+, the tap runs on older pythons
@@ -14,54 +12,6 @@ class _StrEnum(str, enum.Enum):  # noqa: UP042 -- enum.StrEnum is 3.11+, the tap
     __str__ = str.__str__
     __format__ = str.__format__
 
-
-class DesktopOp:
-    """`desktop.request`'s `request.op`: the ops of `probe desktop request
-    --json` (`probe.cli.desktop.FIELDS`; tests/test_service_desktop_request.py
-    holds the two equal)."""
-
-    JOBS = "jobs"
-    JOB = "job"
-    DISCOVER_SESSIONS = "discover_sessions"
-    PREVIEW_BACKFILL = "preview_backfill"
-    START_BACKFILL = "start_backfill"
-    RESUME_JOB = "resume_job"
-    CANCEL_JOB = "cancel_job"
-    DELIVERY = "delivery"
-    PROFILE = "profile"
-    ANALYTICS_POLICY = "analytics_policy"
-    SET_CAPTURE = "set_capture"
-    ONBOARDING_COMPLETE = "onboarding_complete"
-    #: Every workspace on the team (`{id, name, slug, kind}`), fetched WITHOUT this
-    #: computer's workspace limit, and that limit: the Settings picker's list.
-    WORKSPACES = "workspaces"
-    COMPUTER_WORKSPACE = "computer_workspace"
-    SET_COMPUTER_WORKSPACE = "set_computer_workspace"
-    CREATE_COMPUTER_WORKSPACE = "create_computer_workspace"
-    SETUP_OPTIONS = "setup_options"
-    SET_SETUP_OPTION = "set_setup_option"
-
-
-#: The ops that change nothing a stopped child could leave half-written (a
-#: review's preview file is written atomically), as the app's own `mutating()`
-#: says. Any other op, one added later included, is a change: never killed at
-#: its deadline.
-DESKTOP_READS = frozenset(
-    {
-        DesktopOp.JOBS,
-        DesktopOp.JOB,
-        DesktopOp.DISCOVER_SESSIONS,
-        DesktopOp.PREVIEW_BACKFILL,
-        DesktopOp.DELIVERY,
-        DesktopOp.PROFILE,
-        DesktopOp.ANALYTICS_POLICY,
-        DesktopOp.WORKSPACES,
-        DesktopOp.COMPUTER_WORKSPACE,
-        DesktopOp.SETUP_OPTIONS,
-    }
-)
-#: `action.run`'s and `desktop.request`'s `origin`: a person asked, in the app.
-ORIGIN_DESKTOP = "desktop"
 
 #: `session.list`'s `sessions[].receipts` (plan D29; `receipts.py`): what the
 #: server has taken of the session's transcript and what waits, and `scope`,
@@ -102,17 +52,6 @@ class Cap:
     #: an older CLI hands a wizard action only to a service that says it. Since
     #: service-only D2 a fenced caller's action runs (outside its fence).
     ACTION_SANDBOX = "action.sandbox"
-    #: The service decides when the desktop app checks for its update and
-    #: never launches the app to do it: `update.check_now` with `app` answers
-    #: `app: {due, reason}`, an open app subscribed to `app.check` is sent
-    #: one when a cycle wants it, and `update.app_result` records what the
-    #: app's own updater did. An older service launched a hidden copy of the
-    #: app instead (`--background-update`) and knows none of these.
-    UPDATE_APP = "update.app"
-    #: The service reads settings.json and makes it true (plan app-never-waits): an app that sees this
-    #: writes a setting to the file and never waits on an action for it. An older service would leave
-    #: the file unread, so the app sends today's `action.run` instead.
-    SETTINGS_KEEPER = "settings.keeper"
     #: `hooks.run {routes: "service"}` v1 (`service/hooks/proxy/DESIGN.md`): the
     #: service runs a frozen hook shim's events from its own copy of Probe's
     #: routes, and drains the shim's queue files. A migration to the shim checks
@@ -140,7 +79,7 @@ class Cap:
 
 
 CAPS = frozenset({
-    Cap.ACTION_SANDBOX, Cap.UPDATE_APP, Cap.SETTINGS_KEEPER, Cap.HOOKS_PROXY, Cap.HOOKS_PROXY_V2,
+    Cap.ACTION_SANDBOX, Cap.HOOKS_PROXY, Cap.HOOKS_PROXY_V2,
     Cap.OUTBOX_JOURNAL, Cap.SDK_RELAY, Cap.SDK_RELAY_STREAM, Cap.MESSAGE_PARTIAL,
 })
 #: What a delivery service (the SDK's own, `probe.sdk.delivery.service`) serves: the SDK's parts only.
@@ -241,7 +180,6 @@ class CheckTrigger:
     """What asked for an update cycle (`update.check_now`'s `trigger`, and what
     the updater records)."""
 
-    APP = "app"  # the desktop app (its launch check)
     CLI = "cli"  # the CLI on its own: the every-command check, a run's end
     SESSION = "session"  # a coding agent's session start (the plugin hook, pi)
     SCHEDULE = "schedule"  # the service's own 6-hourly check
@@ -254,7 +192,6 @@ class CheckTrigger:
 
 CHECK_TRIGGERS = frozenset(
     {
-        CheckTrigger.APP,
         CheckTrigger.CLI,
         CheckTrigger.SESSION,
         CheckTrigger.SCHEDULE,
@@ -281,9 +218,8 @@ REPORT_TRIGGERS = frozenset(
 )
 
 #: A cycle's trigger as the server's report names it, until the server learns
-#: `app`, `schedule` and `keeper`: all automatic and tied to no agent session.
+#: `schedule` and `keeper`: both automatic and tied to no agent session.
 REPORT_FOR_CHECK = {
-    CheckTrigger.APP: ReportTrigger.CLI,
     CheckTrigger.CLI: ReportTrigger.CLI,
     CheckTrigger.SESSION: ReportTrigger.SESSION_START,
     CheckTrigger.SCHEDULE: ReportTrigger.CLI,
@@ -326,10 +262,6 @@ class UpdateStep:
     #: `python -m probe.core.run update`: the CLI's uv tool env (CLI, daemon,
     #: SDK) and every coding agent's plugins and pi's package, in one run.
     CLI_AND_PLUGINS = "cli_and_plugins"
-    #: The desktop app: the service decides when, and the open app's own
-    #: signed updater checks and installs (`app.check`, `update.app_result`).
-    #: The service never launches the app.
-    APP = "app"
     #: The service's own code: a new CLI version means a restart.
     SELF = "self"
 
@@ -340,100 +272,6 @@ class StepState:
     FAILED = "failed"
     SKIPPED = "skipped"
     DEFERRED = "deferred"
-    #: The `app` step is in the open app's hands: its own updater checks, and
-    #: the app reports `update.app_result`. No report within
-    #: `APP_RESULT_TIMEOUT_S` reads as failed.
-    DELEGATED = "delegated"
-    #: The app reported `ready`: a newer app is downloaded and verified and
-    #: installs when the app quits. No timeout; one final report (`updated`
-    #: or `failed`) closes it, or the app's next launch check does.
-    READY = "ready"
-
-
-#: A delegated app check with no `update.app_result` this long after it was
-#: handed over reads as failed, and the next ask is due again. The app's own
-#: bound (prbe-ai/desktop `background_update.rs`): a 10-minute check and
-#: install, a minute more for an install under way, and a margin.
-APP_RESULT_TIMEOUT_S = 12 * 60
-
-
-class AppCheckReason:
-    """`update.check_now`'s `app.reason` and `update.status`'s `app.reason`:
-    why the app's update check is due now, or not."""
-
-    #: Due: no app check was ever handed over on this machine.
-    NEVER_CHECKED = "never_checked"
-    #: Due: the last one was handed over at least CHECK_EVERY_S (6 h) ago.
-    INTERVAL_PASSED = "interval_passed"
-    #: Due: the last one failed, never reported within APP_RESULT_TIMEOUT_S,
-    #: or lost the app connection it was sent to before a report.
-    LAST_FAILED = "last_failed"
-    #: Due: the app asked with `force` (a person's "Check for updates"),
-    #: which passes over the interval and the automatic-updates setting but
-    #: never over a check already in the app's hands (`in_progress`).
-    FORCED = "forced"
-    #: Not due: one was handed over less than CHECK_EVERY_S ago and did not fail.
-    CHECKED_RECENTLY = "checked_recently"
-    #: Not due: one is in the app's hands now (no result yet, not timed out),
-    #: or a downloaded update waits for the app to quit (`ready`).
-    IN_PROGRESS = "in_progress"
-    #: Not due: automatic updates are off (`autoupdate.json`).
-    AUTO_UPDATE_OFF = "auto_update_off"
-
-
-class AppResult:
-    """`update.app_result`'s `result`: what the app's own updater did."""
-
-    UPDATED = "updated"  # a newer app was installed (it runs after a restart)
-    CURRENT = "current"  # the installed app is the newest
-    FAILED = "failed"  # the check or the install failed (`error` says why)
-    #: A newer app (`version_after`) is downloaded and verified and installs
-    #: when the app quits. Not the check's end: the same check then takes one
-    #: final `updated` or `failed` (same `cycle_id`), and no second check is
-    #: handed over while it waits.
-    READY = "ready"
-
-
-APP_RESULTS = frozenset({AppResult.UPDATED, AppResult.CURRENT, AppResult.FAILED, AppResult.READY})
-
-
-class AppReportIgnored:
-    """`update.app_result`'s `reason` when it answers `recorded: false`: the
-    report changed nothing (the app need not send it again)."""
-
-    #: Its `cycle_id` names an earlier check than the one in the app's hands
-    #: now: it never settles (or ends) the current one.
-    STALE = "stale"
-    #: The check it answers already has the app's report (after `ready`:
-    #: anything but one final `updated` or `failed`).
-    DUPLICATE = "duplicate"
-
-
-class AppStepOutcome:
-    """A cycle's `app` step `outcome` (`update.step`, `update.done`'s `steps.app`)
-    while it is delegated or skipped. Once the app reports (or its delegation
-    times out) the step is `done` or `failed` and its outcome is the AppResult
-    word: `updated`, `current` or `failed`."""
-
-    #: Delegated: `app.check` was sent to the open app.
-    APP_CHECK_SENT = "app_check_sent"
-    #: Delegated: the app already has this check (its launch `update.check_now`
-    #: handed it over, or an earlier `app.check` that has not reported yet).
-    ALREADY_DELEGATED = "already_delegated"
-    #: Skipped: no Probe app is connected. Nothing is launched; the app's
-    #: next launch is due.
-    APP_CLOSED = "app_closed"
-    #: Skipped: no Probe app is connected and none is installed.
-    NOT_INSTALLED = "not_installed"
-    #: Skipped: a Probe app is connected but did not subscribe to `app.check`
-    #: (an older build, which checks for its own update at its launch).
-    APP_NOT_LISTENING = "app_not_listening"
-    #: Skipped: the app checked less than CHECK_EVERY_S ago.
-    CHECKED_RECENTLY = "checked_recently"
-    #: Skipped: automatic updates were turned off while the cycle ran.
-    AUTO_UPDATE_OFF = "auto_update_off"
-    #: Skipped: a downloaded update (`ready`) waits for the app to quit.
-    READY_WAITING = "ready_waiting"
 
 
 class StopReason:
@@ -479,7 +317,6 @@ BACKGROUND_REFUSALS = frozenset(
 
 
 class Client:
-    APP = "app"
     TAP = "tap"
     PI = "pi"  # harness-literal-ok: an API v1 client kind (the contract), not a harness lookup
     CLI = "cli"
@@ -489,7 +326,7 @@ class Client:
     HOOK = "hook"
 
 
-CLIENTS = frozenset({Client.APP, Client.TAP, Client.PI, Client.CLI, Client.SDK, Client.HOOK})
+CLIENTS = frozenset({Client.TAP, Client.PI, Client.CLI, Client.SDK, Client.HOOK})
 
 
 class Mode:
@@ -639,17 +476,6 @@ class RefusedReason:
     UNINSTALLING = "uninstalling"
     #: A method this service's role does not run (a `delivery` service, plan T35).
     ROLE = "role"
-    #: `desktop.request`: no child could start (no CLI interpreter). Nothing ran.
-    CLI_UNAVAILABLE = "cli_unavailable"
-    #: `desktop.request`: as many requests as it takes at once are running or
-    #: waiting, or none got its turn within its deadline. Nothing ran.
-    TOO_MANY = "too_many"
-    #: `desktop.request`: no answer within the request's deadline. A read was
-    #: stopped (`data.killed: true`); a change goes on, and may still finish.
-    TIMED_OUT = "timed_out"
-    #: `desktop.request`: the child ended without a readable v1 envelope
-    #: (`data.exit_code`), or its answer is over one line (`data.too_large`).
-    NO_ANSWER = "no_answer"
 
 
 class BusyHolder:
@@ -657,9 +483,6 @@ class BusyHolder:
 
     ACTION = "action"
     UPDATE = "update"
-    #: A `desktop.request` change whose child still runs (`data.holder.changes`:
-    #: how many), also one its caller stopped waiting for.
-    DESKTOP = "desktop"
 
 
 class ShimExit(IntEnum):
@@ -693,56 +516,3 @@ class CommandStdio:
 
 
 COMMAND_STDIOS = frozenset({CommandStdio.FDS, CommandStdio.CAPTURE})
-
-
-#: `update.app_result`'s `error` is kept to this many characters.
-MAX_APP_ERROR = 500
-
-
-def _optional_version(value: object, key: str) -> str | None:
-    if value is None:
-        return None
-    if not isinstance(value, str) or not value or len(value) > 64:
-        raise invalid_params(f"{key} must be a version string of at most 64 characters, or null")
-    return value
-
-
-def need_app_check(params: dict, trigger: str) -> dict | None:
-    """`update.check_now`'s optional `app` (the desktop app's launch check):
-    `{version, force}`, or None when the caller sent none (an older app, the
-    CLI, a hook): then the answer has no `app` either. Only with trigger `app`."""
-    app = params.get("app")
-    if app is None:
-        return None
-    if not isinstance(app, dict):
-        raise invalid_params("app must be an object {version, force}")
-    if trigger != CheckTrigger.APP:
-        raise invalid_params("app is the desktop app's: only with trigger app")
-    force = app.get("force", False)
-    if not isinstance(force, bool):
-        raise invalid_params("app.force must be a boolean")
-    return {"version": _optional_version(app.get("version"), "app.version"), "force": force}
-
-
-def need_app_result(params: dict) -> dict:
-    """`update.app_result`: `result` (AppResult), and optional `version_before`,
-    `version_after`, `error` (kept to MAX_APP_ERROR characters) and
-    `cycle_id`: the `app.check`'s, or the launch check's `app.cycle_id`, which
-    names the check it answers. None (an older build sends none): the check in
-    the app's hands now."""
-    result = params.get("result")
-    if result not in APP_RESULTS:
-        raise invalid_params(f"result must be one of {sorted(APP_RESULTS)}")
-    error = params.get("error")
-    if error is not None and not isinstance(error, str):
-        raise invalid_params("error must be a string or null")
-    cycle_id = params.get("cycle_id")
-    if cycle_id is not None and (not isinstance(cycle_id, str) or not cycle_id or len(cycle_id) > 64):
-        raise invalid_params("cycle_id must be a string of at most 64 characters, or null")
-    return {
-        "result": result,
-        "version_before": _optional_version(params.get("version_before"), "version_before"),
-        "version_after": _optional_version(params.get("version_after"), "version_after"),
-        "error": error[:MAX_APP_ERROR] if error else None,
-        "cycle_id": cycle_id,
-    }

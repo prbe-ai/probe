@@ -5,9 +5,8 @@ from __future__ import annotations
 #: What a request may carry as its `context` (plan X2): the environment the
 #: action's (or `status.get`'s) child runs with, on top of the service's own
 #: clean one. Where Probe and the agents keep their files, and how the CLI,
-#: uv and what they run reach the network -- the desktop app's IMPORTED_ENV
-#: (prbe-ai/desktop `src-tauri/src/wizard.rs`), the variables a Finder-started
-#: app imports from the login shell. Never a credential by name: no token, no
+#: uv and what they run reach the network -- the variables a Finder-started
+#: process imports from the login shell. Never a credential by name: no token, no
 #: credentials, no PYTHONPATH. `PROBE_BASE_URL` and `base_url` both select only
 #: the endpoint, matching Finder's fixed imported environment. A name outside this set is
 #: refused, never dropped. The service also allows each coding agent's

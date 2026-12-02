@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None, *, client: str = Client.CLI, client_vers
     p_end.add_argument("--generation", type=int, required=True)
     sub.add_parser("status", help="service.status")
     # Where this machine's service listens, for a client that speaks API v1
-    # itself (pi's tool guard, `hooks.run`; the desktop app): the machine key
+    # itself (pi's tool guard, `hooks.run`): the machine key
     # needs the OS's machine id, which they would otherwise work out again.
     # `socket` first, then `legacy_socket`; the rest is `locations()`.
     sub.add_parser("socket", help="print this machine's service socket paths (JSON)")

@@ -1,8 +1,6 @@
 """Probe service API v1: the wire contract, pinned in code.
 
-The prose contract is `probe-service-api-v1.md` (shared with prbe-ai/desktop,
-which mirrors this module in `src-tauri/src/service.rs`); this module is its
-source of truth once merged. Unix stream socket, one JSON object per line
+This module is the contract's source of truth. Unix stream socket, one JSON object per line
 (UTF-8, `\\n`), JSON-RPC 2.0, first request on a connection `service.hello`.
 
 Stdlib only: the service's start path imports nothing heavier (plan S1, Q3).
@@ -88,7 +86,7 @@ class Method:
     #: refresh it, instead of spawning a refresher of its own.
     MANIFEST_REFRESH = "manifest.refresh"
     #: The service owns the reads mailbox and the approvals board (plan Q2):
-    #: a worker posts a message or a held question, a hook or the app claims
+    #: a worker posts a message or a held question, a hook claims
     #: messages and answers a held question. The files stay the store
     #: (`probe.shared.mailbox`), written with the same atomic operations, so a
     #: caller with no service writes and claims them itself beside it.
