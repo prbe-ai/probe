@@ -181,6 +181,7 @@ Three things, none of which travel on their own: the PACKAGE, the run id + epoch
 | Slurm | `sbatch --export=ALL,PROBE_TOKEN,PROBE_RUN_ID=...,PROBE_RUN_EPOCH=...` | the venv the job activates |
 | SkyPilot | `probe exec`, naming the project, around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install probe-research` |
 | Docker / k8s | `-e PROBE_TOKEN -e PROBE_RUN_ID=...` / `env:` on the pod | the image |
+| SSH host | connected by `probe compute connect --accept-env`: `probe exec --project <slug> --token-ttl <job length + margin> -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
 
 With them set (the token alone is enough), `probe.init(config=args)` joins the launcher's run. A `project` /
 `experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises; `question` is

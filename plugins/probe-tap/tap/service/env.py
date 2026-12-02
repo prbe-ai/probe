@@ -67,9 +67,12 @@ CONTEXT_ENV = frozenset(
 #: env table), which outrank the CLI config's stored ones and which a request's
 #: `context` never carries: a caller holding one does the work itself, since a
 #: child of the service would act with another credential (or none).
-#: `hooks/_service_call.py` keeps a copy (tests/test_service_cli_surfaces.py).
+#: `hooks/_service_call.py` keeps a copy (tests/test_service_cli_surfaces.py). PROBE_RUN_TOKEN (a run's token
+#: forwarded over ssh) travels by name like the rest; the child's SDK takes it only as a run token
+#: (`settings.read_env_token`).
 CREDENTIAL_ENV = frozenset(
-    {"PROBE_TOKEN", "PROBE_MCP_TOKEN", "PROBE_SERVICE_TOKEN", "PROBE_INGEST_TOKEN", "PROBE_HMAC_SECRET"}
+    {"PROBE_TOKEN", "PROBE_RUN_TOKEN", "PROBE_MCP_TOKEN", "PROBE_SERVICE_TOKEN", "PROBE_INGEST_TOKEN",
+     "PROBE_HMAC_SECRET"}
 )
 #: `base_url` reaches the child as this variable (`probe.sdk.settings.settings.resolve`).
 BASE_URL_ENV = "PROBE_BASE_URL"

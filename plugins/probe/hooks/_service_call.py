@@ -51,7 +51,8 @@ CONTEXT_ENV = (
 #: (`_telemetry_core.effective_token`, `probe.sdk.settings.settings.resolve`); a request
 #: never carries one, so with one set the hook does the work itself
 #: (`protocol.CREDENTIAL_ENV`, held equal by tests/test_service_cli_surfaces.py).
-CREDENTIAL_ENV = ("PROBE_TOKEN", "PROBE_MCP_TOKEN", "PROBE_SERVICE_TOKEN", "PROBE_INGEST_TOKEN", "PROBE_HMAC_SECRET")
+CREDENTIAL_ENV = ("PROBE_TOKEN", "PROBE_RUN_TOKEN", "PROBE_MCP_TOKEN", "PROBE_SERVICE_TOKEN", "PROBE_INGEST_TOKEN",
+                  "PROBE_HMAC_SECRET")
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
