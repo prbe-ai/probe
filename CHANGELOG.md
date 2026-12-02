@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.718.0
+
+- **Internal: probe-node reads the AMD process table from its own package.** The KFD reader moved out of the amd-smi backend into `internal/gpu/kfd/` so a second AMD reader can share it; no user-visible change.
+- **probe compute connect now finds AMD GPU nodes on Kubernetes, and probe-node's chart runs on them.**
+  AMD's labels and `amd.com/gpu` count as GPU nodes in the dry run and the machine list; a node with no AMD label
+  or in partition mode is named with what to do.
+  Upgrading the chart by hand: its default placement is now a node affinity instead of
+  `nodeSelector: nvidia.com/gpu.present=true`; values that replaced that selector or set their own node affinity
+  terms should read the note above `affinity` in `values.yaml`.
+- **Runs on AMD GPUs now record GPU use, memory, power and temperature, and link to their GPUs on the Compute page.** The SDK reads AMD GPUs from the kernel's files (no ROCm library needed), counts only the GPUs the process can open (a Kubernetes pod reports just its own), and applies `ROCR_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES` as PyTorch on ROCm does. The run's environment record lists AMD GPUs too.
+
+The job queue `probe compute connect --offer-queue` installs now starts: its Probe policy ships in the public package.
+- **A chat stuck because another program holds it now says which program.** When a chat cannot catch up because another recorder holds its lock, the service now looks once every 10 minutes at the programs that have the lock open. It records what kind each one is (this chat's own Probe watcher, another Probe process, the service itself, Codex, or something else), how long it has run, and the watcher's Probe version. That goes in the service log, in `probe doctor`'s recorder row and in the "Agent conversations stopped uploading" report. Only these fixed words and numbers leave the machine: never process ids, paths or command lines.
+
 ## 0.717.0
 
 - **Probe's package pages now call it an agent-native Weights & Biases alternative.** The PyPI summary, the `npx probe-research` launcher's npm description, the MCP Registry listing and the opening lines of the PyPI and mirror READMEs use the new wording. The launcher moves to 0.50.1 so npm picks up the new description.
