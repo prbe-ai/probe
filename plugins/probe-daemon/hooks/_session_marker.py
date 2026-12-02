@@ -2711,7 +2711,7 @@ CREDENTIAL_FLAGS = frozenset({"--token", "--ingest-token", "--hmac-secret", "--e
 #: The variable the CLI and the launcher read the server from first.
 BASE_URL_ENV = "PROBE_BASE_URL"
 #: Probe's own server, where a saved sign-in names none (`settings.DEFAULT_BASE_URL`).
-DEFAULT_SERVER = "https://api.research.prbe.ai"
+DEFAULT_SERVER = "https://api.prbe.ai"
 #: Probe's own server under every name (`settings.hosted.HOSTED_API_URLS`, restated: the hooks cannot import it).
 HOSTED_SERVERS = ("https://api.prbe.ai", "https://api.research.prbe.ai", "https://api.platform.prbe.ai")
 #: Probe's own server as a local state key hashes it (`settings.hosted.KEY_ORIGIN`, restated).

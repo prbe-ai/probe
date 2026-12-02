@@ -213,7 +213,7 @@ export const WOKE_PROMPT_S = 120;
 /** `mailbox.INBOX_ID_PREFIX`: an inbox message's id is this, then its server id's hex. */
 export const INBOX_ID_PREFIX = "s";
 /** `probe.sdk.settings.settings.DEFAULT_BASE_URL`. */
-export const DEFAULT_BASE_URL = "https://api.research.prbe.ai";
+export const DEFAULT_BASE_URL = "https://api.prbe.ai";
 
 export interface Message {
   id: string;

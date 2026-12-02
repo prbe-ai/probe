@@ -52,7 +52,7 @@ Use it when the MCP has to be wired by hand:
 - **Hosted HTTP:** add to the MCP config (`~/.claude.json` or a project
   `.mcp.json`):
   `{"mcpServers": {"probe": {"type": "http",
-  "url": "https://mcp.research.prbe.ai/mcp",
+  "url": "https://mcp.prbe.ai/mcp",
   "headersHelper": "<path to>/probe-mcp-headers"}}}`
   A client without `headersHelper` can use a static header, but then rotating
   the token means editing that file by hand.

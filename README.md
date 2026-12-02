@@ -25,13 +25,13 @@ Your coding agent can read your team's runs, metrics and notes through Probe's h
 server. It only reads.
 
 ```
-https://mcp.research.prbe.ai/mcp
+https://mcp.prbe.ai/mcp
 ```
 
 In Claude Code:
 
 ```bash
-claude mcp add --transport http probe https://mcp.research.prbe.ai/mcp
+claude mcp add --transport http probe https://mcp.prbe.ai/mcp
 ```
 
 Then run `/mcp` in Claude Code and sign in. The `probe@probe` plugin wires it in for you.

@@ -27,7 +27,7 @@ Every field you send and read is in ENDPOINTS below, generated from the server's
   `$XDG_CONFIG_HOME/probe/config.json`, else `~/.config/probe/config.json`. In it,
   `contexts[current_context].token` (`current_context` defaults to `default`); an older flat file
   holds `token` and `base_url` at the top.
-- Address: `PROBE_BASE_URL`, else that context's `base_url`, else `https://api.research.prbe.ai`.
+- Address: `PROBE_BASE_URL`, else that context's `base_url`, else `https://api.prbe.ai`.
   Send the token only over `https://` (plain `http://` only to localhost) and never across a redirect.
 - The stored token goes only to its own context's `base_url`: a different `PROBE_BASE_URL` needs
   `PROBE_TOKEN`. Prefer `PROBE_TOKEN` in anything deployed.

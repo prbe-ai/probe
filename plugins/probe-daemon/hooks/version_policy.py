@@ -100,7 +100,7 @@ TIMEOUT = _float_env("PROBE_VERSION_TIMEOUT", 3.0)
 # than TTL so an abandoned claim cannot suppress the next refresh cycle.
 REFRESH_CLAIM_SECONDS = 30
 
-DEFAULT_BASE = "https://api.research.prbe.ai"
+DEFAULT_BASE = "https://api.prbe.ai"
 MANIFEST_PATH = "/v1/client-version"
 
 #: The spawner's pid, handed to the detached refresher so it can release the

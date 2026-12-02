@@ -41,7 +41,7 @@ POSTHOG_HOST = os.environ.get("PROBE_TELEMETRY_HOST") or "https://us.i.posthog.c
 POSTHOG_KEY = "phc_pCSs24bQtPaxoJ59PaTtTpJDS3dfzymfZeY74XQQ956K"
 SEND_TIMEOUT = 3  # seconds; senders are detached/daemonized so this bounds nothing visible
 ME_CACHE_TTL = 24 * 3600
-DEFAULT_BASE = "https://api.research.prbe.ai"
+DEFAULT_BASE = "https://api.prbe.ai"
 
 def _harness_rows():
     """The harness registry's rows: the plugin hooks' copy beside this file
