@@ -98,9 +98,6 @@ class Method:
     #: The inbox messages pi's idle poller showed: the service tells Probe (`reads_hook.report_delivered`,
     #: from its own copy of the routes), so the extension makes no network call of its own.
     MAILBOX_DELIVERED = "mailbox.delivered"
-    #: The desktop app's management requests (`probe desktop request --json`'s
-    #: request in, its v1 envelope out), answered by a child of the service.
-    DESKTOP_REQUEST = "desktop.request"
     #: A training process's SDK hands the service its background work (plan
     #: Q5) instead of forking a detached process of its own: an outbox's
     #: drainer, this box's watcher (both run as the service's children, on the
@@ -188,7 +185,6 @@ METHODS = frozenset(
         Method.MAILBOX_CLAIM,
         Method.MAILBOX_ANSWER,
         Method.MAILBOX_DELIVERED,
-        Method.DESKTOP_REQUEST,
         Method.OUTBOX_DRAIN,
         Method.BOX_WATCH,
         Method.TELEMETRY_SEND,

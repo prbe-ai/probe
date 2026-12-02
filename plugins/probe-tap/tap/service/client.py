@@ -20,9 +20,6 @@ from .calls import (
     check_now as check_now,
 )
 from .calls import (
-    desktop_request as desktop_request,
-)
-from .calls import (
     drain_outbox as drain_outbox,
 )
 from .calls import (
@@ -78,9 +75,6 @@ from .env import (
 )
 from .env import (
     report_consent as report_consent,
-)
-from .service_api import (
-    DESKTOP_TIMEOUT_S as DESKTOP_TIMEOUT_S,
 )
 from .service_api import (
     HANDOFF_BUDGET_S as HANDOFF_BUDGET_S,

@@ -12,8 +12,6 @@
     finish_recorders()  recorders.finish: `probe capture off` for one agent
     hold_run() / release_run()  run.hold / run.release: a `probe exec`'s run
     refresh_manifest()  manifest.refresh: a stale release-manifest cache
-    desktop_request()   desktop.request: one of the desktop app's
-                management requests, answered as `probe desktop request`
     drain_outbox() / watch_box() / send_telemetry()  outbox.drain, box.watch,
                 telemetry.send: a training process's background work (plan
                 Q5), each within one short budget (`call_within`)
@@ -54,9 +52,6 @@ from .wire import API_VERSION, JSONRPC, MAX_LINE_BYTES, Method, encode, request
 
 #: Every socket operation's deadline (plan X6: the registrant's own 2 s).
 TIMEOUT_S = 2.0
-#: `desktop_request`'s socket deadline: the service's longest (a change, 120 s)
-#: and a little more, so its own `timed_out` answer arrives first.
-DESKTOP_TIMEOUT_S = 125.0
 #: What a training process waits for the service, at most, all told (connect,
 #: hello, the call; plan Q5): a hand-off never holds a training loop longer.
 HANDOFF_BUDGET_S = 0.25
