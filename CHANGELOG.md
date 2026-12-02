@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.715.0
+
+- **`probe compute connect` finds AMD GPU hosts over ssh.** The host check now tries `nvidia-smi`, then `amd-smi`,
+  then `rocm-smi` (also in `/opt/rocm/bin`), in one ssh round trip, so an AMD host is offered with its GPU count
+  ("8 GPUs (amd-smi)") instead of hidden as GPU-less. A host where only `rocm-smi` answers stays hidden and the dry
+  run says to install amd-smi (ROCm 6 or later); a Kubernetes cluster with only AMD GPU nodes stays hidden and the
+  dry run says Probe reads AMD GPUs only on ssh hosts for now. The `--json` rows add `gpu_tool` and `note` (and
+  `amd_gpu_nodes` for clusters).
+- **AMD GPUs show up.** probe-node now reads AMD Instinct GPUs (MI300, MI355X, ...) on machines with ROCm 6 or later: each GPU, its usage, memory, power and temperature, and which jobs are on it, sampled every 15 s. It counts a job only on the GPUs it actually uses, even where `amd-smi` itself lists every process on every GPU. `probe-node selftest` says which GPU reader it found and how long it took. A machine whose GPU list fails to read for a moment, even right after a restart, no longer reports its GPUs as gone. Host installs only for now; re-run the install command to upgrade an existing machine.
+
 ## 0.714.0
 
 - **The daemon's writer reads a short receipt after `probe run set` and `probe run move`.** It sees the run's id,
