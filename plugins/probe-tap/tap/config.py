@@ -99,6 +99,11 @@ CONFIG_API_BASE_URL_KEY = "api_base_url"
 ALLOWED_HOST_EXACT = "prbe.ai"
 ALLOWED_HOST_SUFFIX = ".prbe.ai"
 
+#: Every address of the hosted Probe API: one service under several names. Restates
+#: `probe.sdk.settings.hosted.HOSTED_API_URLS` (the tap cannot import probe);
+#: agent/tests/test_hosted_hosts_sync.py holds the two equal.
+HOSTED_SERVERS = ("https://api.prbe.ai", "https://api.research.prbe.ai", "https://api.platform.prbe.ai")
+
 
 def plugin_dir() -> Path:
     source = current_source()
@@ -487,9 +492,37 @@ def load_token() -> str | None:
         url = api_base_url()
     except APIBaseURLUnset:
         return None
-    if not isinstance(own_url, str) or url.rstrip("/") != own_url.strip().rstrip("/"):
+    if not isinstance(own_url, str) or not is_same_server(url, own_url):
         return None
     return tok.strip()
+
+
+def normalize_server(url: str | None) -> str:
+    """A server URL as two compare (`probe.sdk.settings.normalize_endpoint`, restated): no
+    trailing slash, scheme and host lower case, https's `:443` dropped."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    text = (url or "").strip().rstrip("/")
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return text
+    if not parts.scheme or not parts.netloc:
+        return text
+    userinfo, at, hostport = parts.netloc.rpartition("@")
+    hostport = hostport.lower()
+    if parts.scheme.lower() == "https" and hostport.endswith(":443"):
+        hostport = hostport[: -len(":443")]
+    return urlunsplit((parts.scheme.lower(), userinfo + at + hostport, parts.path.rstrip("/"),
+                       parts.query, parts.fragment))
+
+
+def is_same_server(first: str | None, second: str | None) -> bool:
+    """Do two server URLs name one service (`probe.sdk.settings.hosted.is_same_service`,
+    restated): equal as `normalize_server` spells them, or both the hosted API under any of
+    its names. Never across hosted and self-hosted, http and https."""
+    first, second = normalize_server(first), normalize_server(second)
+    return first == second or (first in HOSTED_SERVERS and second in HOSTED_SERVERS)
 
 
 def _read_own_token() -> str | None:

@@ -214,13 +214,13 @@ if __name__ == "__main__":
         print(manifest_dir())
 
 
-#: Probe's production MCP host; this device's own MCP is `PROBE_MCP_URL`.
-PRODUCTION_MCP_HOST = "mcp.research.prbe.ai"
+#: Probe's hosted MCP hosts (`probe.sdk.settings.hosted.HOSTED_MCP_URLS`); this device's own MCP is `PROBE_MCP_URL`.
+HOSTED_MCP_HOSTS = ("mcp.prbe.ai", "mcp.research.prbe.ai")
 
 
 def is_mcp_key_ours(identity, env=None) -> bool:
     """Is this hook's agent's MCP under `identity`'s key (Codex's config.toml `[mcp_servers.<key>]`) Probe's? A
-    bare `mcp__<key>__` tool is Probe's only then. With a table: its url on Probe's production MCP host or on
+    bare `mcp__<key>__` tool is Probe's only then. With a table: its url on a hosted Probe MCP host or on
     `PROBE_MCP_URL`'s. With none (an OAuth install declares its MCP in the plugin alone): Probe's tracking or
     daemon plugin is added from `identity`'s marketplace and that marketplace names `identity.repo`. Missing or
     unreadable: no. A line scan, not a TOML parser: the hooks run under a system python3 that may predate tomllib."""
@@ -243,7 +243,7 @@ def is_mcp_key_ours(identity, env=None) -> bool:
     if server is not None:
         url = re.search(r"""(?m)^[ \t]*url[ \t]*=[ \t]*["']([^"']+)["']""", server)
         host = urlparse(url.group(1)).netloc if url else ""
-        ours = {PRODUCTION_MCP_HOST, urlparse((values.get("PROBE_MCP_URL") or "").strip()).netloc} - {""}
+        ours = {*HOSTED_MCP_HOSTS, urlparse((values.get("PROBE_MCP_URL") or "").strip()).netloc} - {""}
         return bool(host) and host in ours
     added = any(table("plugins", identity.make_plugin_id(name)) is not None
                 for name in (identity.tracking_plugin, identity.daemon_plugin))

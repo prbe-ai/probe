@@ -126,6 +126,23 @@ def test_the_config_files_token_goes_only_to_its_own_base_url(monkeypatch) -> No
     assert cfg.load_token() == "file-token"
 
 
+@pytest.mark.parametrize(
+    ("in_force", "is_sent"),
+    [
+        ("https://api.prbe.ai", True),
+        ("https://API.platform.prbe.ai:443/", True),
+        ("http://api.research.prbe.ai", False),
+        ("https://probe.example.com", False),
+    ],
+)
+def test_the_config_files_token_goes_to_every_hosted_name_of_its_service(monkeypatch, in_force, is_sent) -> None:
+    """Plan prbe-hosts: a login saved at one hosted API name is good at every hosted name; never
+    across hosted and self-hosted, or http and https."""
+    _write_probe_config({"base_url": "https://api.research.prbe.ai", "ingest_token": "file-token"})
+    monkeypatch.setenv("PROBE_BASE_URL", in_force)
+    assert (cfg.load_token() == "file-token") is is_sent
+
+
 def test_missing_ingest_token_is_not_configured() -> None:
     """No env, no file → None. Callers treat None as a no-op state, never an
     error (the hook logs "no ingest token configured; skipping")."""

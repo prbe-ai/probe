@@ -2712,6 +2712,10 @@ CREDENTIAL_FLAGS = frozenset({"--token", "--ingest-token", "--hmac-secret", "--e
 BASE_URL_ENV = "PROBE_BASE_URL"
 #: Probe's own server, where a saved sign-in names none (`settings.DEFAULT_BASE_URL`).
 DEFAULT_SERVER = "https://api.research.prbe.ai"
+#: Probe's own server under every name (`settings.hosted.HOSTED_API_URLS`, restated: the hooks cannot import it).
+HOSTED_SERVERS = ("https://api.prbe.ai", "https://api.research.prbe.ai", "https://api.platform.prbe.ai")
+#: Probe's own server as a local state key hashes it (`settings.hosted.KEY_ORIGIN`, restated).
+KEY_SERVER = "https://api.research.prbe.ai"
 #: `PROBE_BASE_URL=<value>` written before a command on its line.
 _BASE_URL_ASSIGNMENT = re.compile(r"(?:^|[\s;&|(])" + BASE_URL_ENV + r"=(\"[^\"]*\"|'[^']*'|[^\s;&|)]*)")
 
@@ -2760,6 +2764,19 @@ def normalize_server(url: "str | None") -> str:
                        parts.fragment))
 
 
+def is_same_server(first: "str | None", second: "str | None") -> bool:
+    """Do two server URLs name one service (`settings.hosted.is_same_service`, restated): equal as
+    `normalize_server` spells them, or both Probe's own server under any of its names."""
+    first, second = normalize_server(first), normalize_server(second)
+    return first == second or (first in HOSTED_SERVERS and second in HOSTED_SERVERS)
+
+
+def get_key_server(url: "str | None") -> str:
+    """A server URL as a local state key hashes it (`settings.hosted.get_key_origin`, restated): Probe's own
+    server under any name as `KEY_SERVER`, anything else without its trailing slash."""
+    return KEY_SERVER if normalize_server(url) in HOSTED_SERVERS else (url or "").rstrip("/")
+
+
 def saved_server(config: "dict | None" = None) -> "str | None":
     """The server this computer is signed in to (the current account's, holding a
     key), normalized; None when no sign-in is saved. The key itself is never read out."""
@@ -2783,7 +2800,7 @@ def spelled_server_override(command: str, args: "list[str]") -> "str | None":
     values = [value for value in values if value]  # an empty one is no server (the CLI reads it as unset)
     saved = saved_server() if values else None
     for value in values:
-        if saved is not None and normalize_server(value) != saved:
+        if saved is not None and not is_same_server(value, saved):
             return SERVER_OVERRIDE_DENY.format(
                 matched=matched, what="at %s (`%s`)" % (show_server(value), BASE_URL_ENV), saved=show_server(saved))
     return None
@@ -4474,7 +4491,7 @@ def get_team_features_key(base_url: str, token: str) -> str:
     """An entry's key: the daemon's (`probe_api.fetch_team_features`), never the token itself."""
     import hashlib  # noqa: PLC0415 -- off the status line's path
 
-    return hashlib.sha256(f"{base_url.rstrip('/')}\0{token}".encode()).hexdigest()
+    return hashlib.sha256(f"{get_key_server(base_url)}\0{token}".encode()).hexdigest()
 
 
 def _load_team_features_file() -> dict:
