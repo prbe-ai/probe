@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.724.0
+
+- **A running Miles or Harbor eval try shows as eval in Episodes.** The live start of each try now names its split
+  (Miles from its own `evaluation` flag, a Harbor job's trials as eval), so it no longer reads train until its sample
+  lands; `run.samples.attempt_start(..., split=...)` sends it for other producers. Needs a server that accepts it.
+- **The daemon's shell commands run in a kernel jail on macOS too.** Each command starts under Seatbelt
+  (`sandbox-exec -f` with a profile written for that command, based on Codex's): it reads only its folders, the
+  OS's own files and the programs, writes only its scratch folder and its granted files, and has no network.
+  Unlike on Linux, a command can still read other processes' command lines. `probe doctor` says
+  "Daemon jail: on (Seatbelt)", or why it is off.
+- **The daemon's `probe` commands run in the Linux kernel jail too.** On a host whose jail is on, the daemon runs
+  the CLI itself inside Landlock and seccomp instead of handing the command to the Probe service: it reads only
+  the session's folders and files and the files the command sends (each as the daemon checked it; another file
+  or a link swapped in afterwards is refused), plus a copy of Probe's settings with every stored key taken out
+  and the device files; it writes only its scratch folder, its lane's note folders, the owed ledger and Probe's
+  outbox; it may open internet sockets but no local socket, so it never reaches or starts the Probe service
+  (`PROBE_SERVICE_START=never`). The writer's `probe feedback send` is held by the daemon itself, as the
+  reader's was. A refusal gets a one-line hint, and the tool line records `jail` and `jail_hint`. A researcher's
+  yes on the approvals board, and a host with no jail, run the command as before. Every jailed command (shell
+  commands too) is refused a datagram `socketpair`. A command whose output outgrew the reader no longer leaves
+  its pipe open after it is stopped.
+
 ## 0.723.0
 
 - **The daemon's shell commands run in a Linux kernel jail.** Landlock and seccomp are applied to each
