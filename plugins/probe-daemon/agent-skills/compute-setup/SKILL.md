@@ -12,7 +12,7 @@ A web-fetch summary is not the page. For a job queue, follow the same page.
 ## Read the fleet
 
 `probe compute --help` (or the `compute` tool where there is no shell) lists the reads: `nodes`, `node`, `clusters`,
-`queue`, `idle`, `usage`, `history` and `run`. There is no `jobs` read: a machine's jobs show under `compute node <id>`
+`queue`, `idle`, `usage`, `history` and `run`. There is no `jobs` read: a machine's jobs show under `compute node <hostname>`
 (each GPU's processes and their runs), a run's machines and GPUs under `compute run <id>`. They and the connect dry run
 work whatever the Probe switch says.
 Without a current, complete reader, say Probe can't see the queue; never call it empty.
