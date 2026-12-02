@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.717.0
+
+- **Probe's package pages now call it an agent-native Weights & Biases alternative.** The PyPI summary, the `npx probe-research` launcher's npm description, the MCP Registry listing and the opening lines of the PyPI and mirror READMEs use the new wording. The launcher moves to 0.50.1 so npm picks up the new description.
+
 ## 0.716.0
 
 - **The daemon's writer no longer re-handles a request it already answered.** With lean history its own replies are not kept, so after answering a request it could not do (a run that does not exist), every later run saw the request again with no reply, tried it again and recorded nothing new. Each run now starts with the requests handled since the last one: what the writer said to each, or why it failed.
