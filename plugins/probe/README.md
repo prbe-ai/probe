@@ -51,7 +51,7 @@ plugin is added to the central prbe-ai marketplace, the install becomes `probe-r
   manifest field to declare this, so `claude --version` is the check. (Live rotation
   without a restart additionally wants ≥ 2.1.193, which is implied by the above.)
 - **MCP server** (`.mcp.json`): defaults to the hosted endpoint
-  `https://mcp.research.prbe.ai/mcp` (read-only). `bin/probe-mcp-headers` supplies the
+  `https://mcp.prbe.ai/mcp` (read-only). `bin/probe-mcp-headers` supplies the
   Authorization header at connect time from the `mcp_token` the Probe wizard stores
   (Claude Code strips an exported `PROBE_MCP_TOKEN` from the helper), so no shell
   profile is involved and a dock-launched Claude Code works. With no token it sends a

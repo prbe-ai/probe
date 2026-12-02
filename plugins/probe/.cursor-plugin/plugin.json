@@ -19,7 +19,7 @@
   "rules": "./rules/",
   "mcpServers": {
     "probe": {
-      "url": "https://mcp.research.prbe.ai/mcp"
+      "url": "https://mcp.prbe.ai/mcp"
     }
   },
   "hooks": {}

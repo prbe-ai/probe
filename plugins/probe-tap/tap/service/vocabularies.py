@@ -28,6 +28,7 @@ RECEIPT_FIELDS = (
     "retrying",
     "offline",
     "scope",
+    "source_gone",
 )
 #: `scope`: the journal's backend (its base URL's host, `:port` when named)
 #: and customer id.

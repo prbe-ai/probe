@@ -572,6 +572,7 @@ def test_the_waiting_lines_are_the_ones_the_service_and_the_server_read():
     assert hosted.WAITING_INGESTION_OFF == "Probe ingestion is off"
     assert hosted.WAITING_DELETED == "deleted at the customer's request"
     assert hosted.WAITING_OFF_HERE == "Probe is off for it by its own check"
+    assert hosted.WAITING_REWRITTEN == "its transcript changed after Probe read it"
     controls = hosted.Controls()
     assert controls.waiting is None
     controls.set_waiting({"text": hosted.WAITING_INGESTION_OFF, "other": None})

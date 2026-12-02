@@ -47,6 +47,10 @@ WAITING_LOCAL = "cannot use its local storage"  # this machine's journal, or the
 WAITING_INGESTION_OFF = "Probe ingestion is off"
 WAITING_DELETED = "deleted at the customer's request"
 WAITING_OFF_HERE = "Probe is off for it by its own check"  # the service's row may not say `off`
+#: Its own transcript changed after Probe read it (`SourceRewritten`): it keeps the claim and sends
+#: nothing; `facts` says how (`Journal.get_rewrite_facts`). The loop keeps running, so the chat keeps
+#: its registration and `probe ask`; the service carries it in its `capture_stalled` report.
+WAITING_REWRITTEN = "its transcript changed after Probe read it"
 
 
 @dataclass
@@ -71,8 +75,8 @@ class Controls:
     #: (`record` numbers it on its first call; a retried call keeps it).
     generation: int | None = None
     #: Why the loop holds no claim, while it holds none for a reason it can name:
-    #: `{"text": a WAITING_* line, "other": the chat its transcript names (a UUID) or None}`.
-    #: None otherwise (it holds the claim, or it ended).
+    #: `{"text": a WAITING_* line, "other": the chat its transcript names (a UUID) or None}`, and
+    #: `facts` with WAITING_REWRITTEN. None otherwise (it holds the claim, or it ended).
     waiting: dict | None = None
 
     def claim(self, folder: str | None) -> None:

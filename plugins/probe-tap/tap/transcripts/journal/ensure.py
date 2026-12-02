@@ -19,15 +19,61 @@ SNAPSHOT_FREE_RESERVE_BYTES = 100 * 1024 * 1024
 #: (an account switch, fixes-1107b T7): `[[from, to], ...]`. `stage` reads lines starting in them past as
 #: nothing, as it does an off stretch, so they stay in that team.
 CARRIED_GAPS_STATE = "carried_gaps"
+#: `get_rewrite_facts`' `failure`: the file ends before what was sent or staged, or its bytes differ.
+REWRITE_SHORTER = "shorter"
+REWRITE_CHANGED = "changed"
 
 
 class EnsureMixin:
     """Part of Journal: its methods run with `self` the Journal; compose() folds them into Journal."""
 
-    def _validate_source(self, state: dict, path: Path):
+    def _get_checked_range(self, state: dict) -> tuple[int, str]:
+        """`(end, prefix hash)` the session's file must still hold: its staged batch's when one
+        waits, else its acknowledged cursor's."""
         body = self.pending(state["session_id"])
-        end = json.loads(body)["source_byte_end"] if body else state["source_byte_end"]
-        expected = json.loads(body)["prefix_sha256"] if body else state["prefix_sha256"]
+        if body:
+            payload = json.loads(body)
+            return payload["source_byte_end"], payload["prefix_sha256"]
+        return state["source_byte_end"], state["prefix_sha256"]
+
+    def is_same_source(self, session_id: str, path: Path) -> bool:
+        """Does `path` still hold what this journal sent or staged of the session (`_validate_source`)?
+        False when it differs, is shorter or cannot be read, or the journal has no row for it."""
+        state = self.get(session_id)
+        if state is None:
+            return False
+        try:
+            self._validate_source(state, path)
+        except Exception:  # noqa: BLE001 -- any refusal or failed read: not the same file
+            return False
+        return True
+
+    def get_rewrite_facts(self, session_id: str, path: Path) -> dict:
+        """Why `_validate_source` refuses `path` (`SourceRewritten`), in plain numbers, never a path:
+        `failure` (REWRITE_SHORTER when the file ends before the checked end, else REWRITE_CHANGED),
+        `acked_end` (the server's cursor here), `checked_end` (the staged end when a batch waits),
+        `size` (None: unreadable) and `same_path` (the journal's saved file is `path`). Never raises."""
+        state = self.get(session_id) or {}
+        try:
+            checked = int(self._get_checked_range(state)[0])
+        except Exception:  # noqa: BLE001 -- no row, or a pending batch that does not read
+            checked = None
+        try:
+            size = os.stat(path).st_size
+        except (OSError, TypeError, ValueError):
+            size = None
+        acked = state.get("source_byte_end")
+        is_shorter = size is not None and checked is not None and size < checked
+        return {
+            "failure": REWRITE_SHORTER if is_shorter else REWRITE_CHANGED,
+            "acked_end": acked if type(acked) is int else None,
+            "checked_end": checked,
+            "size": size,
+            "same_path": state.get("path") == str(path),
+        }
+
+    def _validate_source(self, state: dict, path: Path):
+        end, expected = self._get_checked_range(state)
         try:
             actual = prefix_hash(path, end)
         except ReconciliationRequired as exc:  # shorter than what was already sent

@@ -139,3 +139,64 @@ def test_the_journal_names_a_rewrite_as_its_own_refusal(daemon, server, tmp_path
         assert len(server.posts(sid)) == 1
     finally:
         journal.close()
+
+
+def test_its_own_rewritten_chat_tells_the_service_and_the_loop_keeps_running(
+    daemon, server, monkeypatch
+) -> None:
+    """12-02 plan T2: hosted, its own chat rewritten used to go silent (one line in the tap log,
+    which no report carries). It now says so to the service, with how, and keeps running, so the
+    chat keeps its registration and `probe ask`; still nothing is re-uploaded."""
+    from tap import hosted
+
+    config, storage = daemon
+    published: list = []
+    config.waiting = published.append
+    sleeps = []
+
+    def sleep(_seconds):
+        sleeps.append(_seconds)
+        if len(sleeps) == 1:
+            _rewrite_protocol_version(config.transcript_path)
+        if len(sleeps) >= 6:
+            tapmain._shutdown_requested = True
+
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    assert len(sleeps) >= 6, "the loop ran on after the rewrite"
+    said = [reason for reason in published if reason and reason["text"] == hosted.WAITING_REWRITTEN]
+    assert len(said) == 1
+    size = config.transcript_path.stat().st_size
+    assert said[0]["facts"] == {"failure": "changed", "acked_end": size, "checked_end": size,
+                                "size": size, "same_path": True}
+    assert len(server.posts(config.session_id)) == 1
+
+
+def test_the_rewrite_facts_name_the_staged_end_and_a_shorter_file(daemon, server, tmp_path) -> None:
+    """With a batch staged and not sent, the bytes checked run to its end, not the server's
+    cursor; a file cut shorter says so. A copy of the original still holds what was staged
+    (`is_same_source`: the service tries such a file before it stops the chat)."""
+    config, _storage = daemon
+    from tap.transcripts.journal import Wire
+
+    wire = Wire(server.url, "synthetic-token", "kimi_code", timeout=5)
+    journal = Journal(server.url, CUSTOMER, "kimi_code")
+    try:
+        sid, path = config.session_id, config.transcript_path
+        journal.ensure(sid, path, wire.receipts(sid), historical=False, cwd=str(tmp_path))
+        journal.stage(sid, cwd=str(tmp_path))
+        staged = json.loads(journal.pending(sid))["source_byte_end"]
+        original = tmp_path / "copy.jsonl"
+        shutil.copyfile(path, original)
+        assert journal.is_same_source(sid, path) and journal.is_same_source(sid, original)
+        _rewrite_protocol_version(path)
+        assert not journal.is_same_source(sid, path) and journal.is_same_source(sid, original)
+        assert journal.get_rewrite_facts(sid, path) == {
+            "failure": "changed", "acked_end": 0, "checked_end": staged, "size": staged, "same_path": True}
+        path.write_bytes(path.read_bytes()[:100])
+        facts = journal.get_rewrite_facts(sid, path)
+        assert facts["failure"] == "shorter" and facts["size"] == 100 and facts["checked_end"] == staged
+        assert journal.get_rewrite_facts(sid, original)["same_path"] is False
+        assert not journal.is_same_source("no-such-chat", original)
+    finally:
+        journal.close()

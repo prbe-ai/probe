@@ -81,6 +81,7 @@ from tap.hosted import (
     WAITING_LOCAL,
     WAITING_OFF_HERE,
     WAITING_OTHER_CHAT,
+    WAITING_REWRITTEN,
     WAITING_SERVER,
 )
 from tap.outbox import HaltError
@@ -272,10 +273,16 @@ def _quiet_for(path: Path) -> float:
 
 def _resolve_codex_transcript(transcript_dir: Path, session_id: str) -> Path | None:
     """Find Codex's date-partitioned rollout for one session id."""
-    if not transcript_dir.is_dir():
-        return None
-    matches = sorted(transcript_dir.rglob(f"*{session_id}.jsonl"))
+    matches = _find_codex_transcripts(transcript_dir, session_id)
     return matches[0] if matches else None
+
+
+def _find_codex_transcripts(transcript_dir: Path, session_id: str) -> list[Path]:
+    """Every rollout for one session id, in name order (the Probe service tries each when the
+    first no longer holds what was sent: `capture_gate.find_matching_sources`)."""
+    if not transcript_dir.is_dir():
+        return []
+    return sorted(transcript_dir.rglob(f"*{session_id}.jsonl"))
 
 
 def _wait_for_codex_transcript(
@@ -533,14 +540,21 @@ def _settle_deleted(
 REWRITTEN_ERROR = "transcript rewritten in place; capture stopped, nothing re-uploaded"
 
 
-def _note_rewritten(journal: Journal | None, session_id: str, noted: set[str]) -> None:
+def _note_rewritten(
+    journal: Journal | None, session_id: str, noted: set[str], c: cfg.WatchConfig | None = None
+) -> None:
     """A transcript rewritten under its cursor (`SourceRewritten`): one line.
 
     The journal already refuses the session on every pass, so nothing is ever
     re-uploaded; what was missing was a reason anyone could read. Before this
     the refusal was logged as "retained for retry" on every tick, forever,
-    naming neither the file nor the rewrite.
+    naming neither the file nor the rewrite. The loop's own chat (`c`'s) also
+    tells the Probe service (WAITING_REWRITTEN, with the journal's facts) and the
+    loop keeps running, so the chat keeps its registration and `probe ask`
+    (12-02: it went silent). The one place the loop decides a rewritten chat stops.
     """
+    if c is not None and session_id == c.session_id:
+        _publish_waiting(c, WAITING_REWRITTEN, facts=_get_rewrite_facts(journal, session_id, c.transcript_path))
     if session_id in noted or journal is None:
         return
     noted.add(session_id)
@@ -559,6 +573,14 @@ def _note_rewritten(journal: Journal | None, session_id: str, noted: set[str]) -
         session_id,
         state.get("path"),
     )
+
+
+def _get_rewrite_facts(journal: Journal | None, session_id: str, path: Path) -> dict | None:
+    """`Journal.get_rewrite_facts`, or None when they cannot be read. Never raises (called from an `except`)."""
+    try:
+        return journal.get_rewrite_facts(session_id, path) if journal is not None else None
+    except Exception:  # noqa: BLE001 -- only the service's note is at stake
+        return None
 
 
 def _defer_conflict(journal: Journal, session_id: str, exc: ReconciliationRequired) -> None:
@@ -895,7 +917,7 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                     except SessionDeleted as exc:
                         _settle_deleted(journal, exc, deleted)
                     except SourceRewritten:
-                        _note_rewritten(journal, state["session_id"], rewritten)
+                        _note_rewritten(journal, state["session_id"], rewritten, c)
                     except SourceMissing:
                         pass  # said once (journal/missing_source.py)
                     except (DeliveryPending, ReconciliationRequired, OSError, sqlite3.Error) as exc:
@@ -956,7 +978,7 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
             except SessionDeleted as exc:
                 _settle_deleted(journal, exc, deleted, c.transcript_path)
             except SourceRewritten:
-                _note_rewritten(journal, c.session_id, rewritten)
+                _note_rewritten(journal, c.session_id, rewritten, c)
             except (DeliveryPending, ReconciliationRequired, OSError, sqlite3.Error) as exc:
                 log.warning("capture pending; source and queue retained: %s", exc)
                 if not isinstance(exc, IdentityMismatch) and not _holds_claim(journal, c.session_id):
@@ -1103,14 +1125,19 @@ def _safe_detail(exc: BaseException) -> str:
     return said if isinstance(said, str) and said and said != str(exc) else type(exc).__name__
 
 
-def _publish_waiting(c: cfg.WatchConfig, text: str | None, other: str | None = None) -> None:
-    """Hosted: tell the Probe service why this loop holds no claim (None: it holds one, or
-    ends); its row's `last` says it. Never raises."""
+def _publish_waiting(
+    c: cfg.WatchConfig, text: str | None, other: str | None = None, facts: dict | None = None
+) -> None:
+    """Hosted: tell the Probe service why this loop holds no claim, or (WAITING_REWRITTEN, with
+    `facts`) sends nothing (None: it holds one, or ends); its row's `last` says it. Never raises."""
     waiting = getattr(c, "waiting", None)
     if waiting is None:
         return
+    reason = None if text is None else {"text": text, "other": other}
+    if reason is not None and facts is not None:
+        reason["facts"] = facts
     try:
-        waiting(None if text is None else {"text": text, "other": other})
+        waiting(reason)
     except Exception:  # noqa: BLE001 -- only the service's status line is at stake
         log.debug("could not publish why the recorder waits", exc_info=True)
 
