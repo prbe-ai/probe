@@ -561,14 +561,6 @@ class Topic:
     #: A held question of a watched session was filed, rewritten, answered or
     #: removed on the approvals board (plan Q2): `{sid, ids}`.
     APPROVALS_CHANGED = "approvals.changed"
-    #: An update cycle hands the open desktop app its update check:
-    #: `{cycle_id}`. The app runs its own updater (installing on quit, or
-    #: offering its "Restart to update" banner, never restarting under the
-    #: person) and reports `update.app_result` with that `cycle_id`. Sent to
-    #: ONE connection: the newest one whose `service.hello` said `client: app`
-    #: and that subscribed to it (`Cap.UPDATE_APP`). That connection owns the
-    #: check: closed before a report, the check is failed (due again).
-    APP_CHECK = "app.check"
 
 
 #: Every topic API v1 names. A subscription may name any of them.
@@ -585,7 +577,6 @@ TOPICS = frozenset(
         Topic.SERVICE_STOPPING,
         Topic.MAILBOX_CHANGED,
         Topic.APPROVALS_CHANGED,
-        Topic.APP_CHECK,
     }
 )
 

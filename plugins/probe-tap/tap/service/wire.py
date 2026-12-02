@@ -57,11 +57,6 @@ class Method:
     ACTION_CANCEL = "action.cancel"
     UPDATE_STATUS = "update.status"
     UPDATE_CHECK_NOW = "update.check_now"
-    #: The desktop app reports the update check the service handed it
-    #: (`update.check_now`'s `app`, or an `app.check` event): what its own
-    #: signed updater found and did. The service records it as the cycle's
-    #: `app` step; it never launches the app itself.
-    UPDATE_APP_RESULT = "update.app_result"
     #: A session's dispatcher asks for a warm host for its plugin folder (plan A0).
     HOOKS_HOST = "hooks.host"
     #: A harness with no hooks of its own (pi) has one hook event run for a
@@ -177,7 +172,6 @@ METHODS = frozenset(
         Method.ACTION_CANCEL,
         Method.UPDATE_STATUS,
         Method.UPDATE_CHECK_NOW,
-        Method.UPDATE_APP_RESULT,
         Method.HOOKS_HOST,
         Method.HOOKS_RUN,
         Method.HOOKS_QUEUE,
