@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.729.0
+
+- **`episodes` reads the Episodes tab's own lists.** `list` takes `filter`, `task`, `search` and `snapshot` (and refuses `order` beside them), and the new `step_tasks` view reads one step's task rows, ranked by `filter`, with `search`, `task_search` and `mixed_only`; the SDK's `list_episodes` takes `task_key`, `filter_id` and `search`.
+- **An AMD GPU has one name everywhere.** The SDK's run environment and the Kubernetes machine list now
+  say "AMD Instinct MI355X", as probe-node and amd-smi do, instead of the driver's "AMD Instinct MI355
+  OAM" or the raw label `AMD_Instinct_MI355_OAM`. The CLI and probe-node read the same device-id table
+  first, so the machine row no longer flips between two names.
+- **A late attach rejoins a run its cluster queue closed too early.** When a queued job finished
+  without calling Probe, the queue marks its run `completed`. If the job's code attaches after all
+  (a launcher whose child starts later, a slow first attach), the SDK now reopens that run and
+  keeps recording instead of stopping with a conflict. A run that attached and then finished still
+  refuses a second attach. Against a server too old to reopen, attach refuses a completed run as it
+  always did.
+- **Harbor episodes show why a turn failed.** A reply mini-swe-agent refused now reads "Reply rejected" on its turn,
+  and an agent that quit on its own error (`RepeatedFormatError`, `LimitsExceeded`) marks its last turn "Agent
+  stopped"; mini-swe-agent's own trajectory file is read before Harbor's copy, which drops those facts and every exit
+  code.
+- **Repairing an older Harbor trial reads the file its capture read**, so `probe trial expand --all` never swaps
+  Harbor's copy for mini-swe-agent's own file and renumbers the episode's turns.
+
 ## 0.728.0
 
 - **The PyPI page no longer mentions a self-hosted server.** The no-browser sign-in note now says `--base-url` sets the API address.
