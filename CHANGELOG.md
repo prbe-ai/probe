@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.722.0
+
+- No user-facing changes.
+
 ## 0.721.0
 
 - **probe compute connect runs probe-node privileged on AMD GPU clusters so jobs show on their GPUs, names AMD GPUs as amd-smi does in its plan, and says which label SkyPilot needs; `probe compute node` takes a hostname.**
