@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.723.0
+
+- **The daemon's shell commands run in a Linux kernel jail.** Landlock and seccomp are applied to each
+  command before it starts: it opens only what the session worked in (its Reach), the note folders, the
+  skills and the programs it needs; it writes only this session's checked-out notes, the team note, the
+  audit's draft folder and its scratch folder (also `TMPDIR`); it cannot open a network socket, reach
+  into another process's memory or open files, make a namespace, mount, load BPF, use perf or userfaultfd,
+  or touch kernel keyrings. File metadata (`stat`, `chmod`) and, below Landlock 6,
+  signals to the user's own processes are not confined. A command the jail refuses gets a one-line hint.
+  A researcher's yes on the approvals board runs that command outside the jail; Jev's yes and bypass mode
+  stay inside. The jail tests itself once per process (again after 5 minutes if the test could not run);
+  with no Landlock, or with `"daemon": {"jail": "off"}` in Probe's config, commands run as before, and
+  `probe doctor` says which ("Daemon jail: on (Landlock 4 + seccomp)" or "off: ..."). A `probe` started
+  inside the jail never starts the Probe service (`PROBE_SERVICE_START=never`).
+- **The CLI, plugins, launcher and probe-node accept Probe's new addresses, `api.prbe.ai` and `mcp.prbe.ai`.** Nothing changes yet: every default stays on today's addresses. A sign-in saved under one Probe address keeps working at the others, queued work still sends after a later release moves the default, dashboard links from `api.prbe.ai` open platform.prbe.ai, and an enrolled probe-node stays on the address it enrolled at when an upgrade changes its default (a new `probe-node enroll` still goes to `--base-url`, else the default, never to an older credential's server). A probe-node that re-enrolls on its own (a refused credential, changed labels) goes back to the server it reports to, and shows its held credential only to that server. `probe mcp tools|call` sends a saved MCP key only to its own Probe's MCP, and the transcript recorder (tap 0.10.86) accepts a sign-in saved at any Probe address.
+- **`probe service check-now --help` lists every trigger** it accepts (`cli`, `session`, `schedule`, `keeper`, `agent_closed`).
+
+**A chat that resumes while Probe is finishing it is kept recording, never closed, and a leftover link never blocks freeing a stuck chat.** If a chat comes back while its last upload after the end is running, that upload stops before it closes the chat, and the chat goes on recording. A link left where the stop request goes, which the chat's watcher cannot see, no longer counts as asking it to stop: the request is made again once the link is gone.
+
 ## 0.722.0
 
 - No user-facing changes.
