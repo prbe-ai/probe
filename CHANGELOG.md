@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.727.0
+
+- **Uploads send a keyed upload's key headers on every part.** A part of a large upload now carries the headers its grant names (`upload_headers`), as single-file uploads already did, so a team whose files are stored under its own key can upload over 64 MiB straight to storage. The headers' key values never appear in an error message or the transfer log.
+- **Download errors no longer show a working download link.** When an API download link fails, the error names the route (`/v1/downloads/<link>`) instead of printing the link's token.
+
 ## 0.726.0
 
 - **The daemon's jailed `probe` commands are held tighter.** A jailed `probe` command queues in an outbox of its
