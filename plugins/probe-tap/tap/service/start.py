@@ -199,6 +199,9 @@ def get_command_word(argv: list[str]) -> str | None:
 #: uninstall stopped halfway (its barrier LIVE, its owner gone): those two finish it, and run in
 #: the service like every `probe` (service-only A2). Nothing else starts.
 FINISHING_UNINSTALL_ENV = "PROBE_SERVICE_FINISHING_UNINSTALL"
+#: "never": this process starts no service, by any route (the daemon's jailed commands, D13). Inside a jail
+#: `/proc/self/status` is unreadable, so `_is_like_its_ancestors` alone would read it as unconfined.
+SERVICE_START_ENV = "PROBE_SERVICE_START"
 
 
 def uninstall_barrier() -> dict | None:
@@ -531,6 +534,8 @@ def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_un
     its folder) never starts one: its hello in the drop folder does (`_ensure_fenced`). `wait` > 0 waits that long
     for it to answer (`probe service start`); hooks and taps pass nothing and go on at once.
     `min_version`: an older service is stopped and a current one started (D15), else OLDER.
+    `PROBE_SERVICE_START=never` (SERVICE_START_ENV): nothing is spawned, activated or stopped: RUNNING when
+    one answers, else UNAVAILABLE.
     `replacing`: the `service.hello` answer of a running service that cannot serve this caller (it
     answered `-32601` to a method this release has). While the service on the socket is still that
     one (its `pid` and `started_at`), it is stopped and one started whatever any version says
@@ -552,6 +557,8 @@ def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_un
             return Ensured.UNINSTALLING
         is_finishing = True
     reached = _reach(0.5)
+    if os.environ.get(SERVICE_START_ENV) == "never":
+        return Ensured.RUNNING if reached == Ensured.RUNNING else Ensured.UNAVAILABLE  # never spawn or activate
     if reached == _FENCED:
         return _ensure_fenced(wait, min_version)
     spawn_args = {"sdk_python": sdk_python, "package_dir": package_dir, "starter_env": starter_env}
