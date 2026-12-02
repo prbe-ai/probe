@@ -1,7 +1,8 @@
 # Probe
 
-Experiment tracking for ML teams and the coding agents that run their experiments: Claude Code,
-Codex, Cursor, pi and Kimi Code. Keep working the way you do. From now on:
+Probe is an agent-native Weights & Biases alternative that helps AI researchers move faster. It
+works with the coding agents that run your experiments: Claude Code, Codex, Cursor, pi and Kimi
+Code. Keep working the way you do. From now on:
 
 - You'll always know how any result was made.
 - Your agent won't repeat what your team already tried.
