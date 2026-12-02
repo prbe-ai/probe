@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.726.0
+
+- **The daemon's jailed `probe` commands are held tighter.** A jailed `probe` command queues in an outbox of its
+  own, removed when it ends, never in this machine's outbox: nothing it writes can make a sender outside the jail
+  send a file the jail kept from it. A write it could not deliver is reported as not kept (check what landed, then run it again), and
+  `probe outbox ...` is not run inside the jail (the daemon answers `probe outbox status` itself). On Linux 6.7+
+  (Landlock 4) its TCP connects go only to the Probe server's port and 443 (any host; UDP is not limited) and it binds none; on older kernels any port,
+  as `probe doctor` now says. No grant of any jailed command follows a link: every granted path is resolved when
+  the command's grants are made, and one swapped for a link before it starts grants nothing.
+- **`npx probe-research` signs new people in at api.prbe.ai.** Launcher 0.51.0 publishes the launcher changes of
+  0.723.0 and 0.725.0 (they shipped without a launcher version, so npm kept 0.50.1): a first sign-in goes to
+  `api.prbe.ai`, a computer already signed in keeps its saved server, and every hosted name counts as the same
+  service. A sign-in, and every call on a computer pointed at `api.prbe.ai`, runs on CLI 0.723.0 or later, the first
+  release that knows the new names (an older one is updated first); a computer set up on another name keeps the CLI
+  it has.
+
 ## 0.725.0
 
 - **New installs talk to `api.prbe.ai`.** With no Probe address saved or set, the CLI, SDK, launcher (`npx probe-research`), the plugin hooks, the pi package and probe-node now send to `https://api.prbe.ai` instead of `https://api.research.prbe.ai`. A sign-in you already have keeps its saved address: nothing is rewritten, and the old address keeps working. probe-node keeps the host it enrolled at, and `node.sh pod` no longer passes its own `--base-url`, so `PROBE_BASE_URL`, else the enrolled host, else the default decides. `probe compute connect` from a CLI signed in at `api.research.prbe.ai` points the new nodes there, so an egress rule for the old name holds, and it still repairs a release it made before (one with no `baseURL`). A SkyPilot API server whose `PROBE_BASE_URL` names any address, a hosted name included, hands that address to its jobs and VM reporters. The launcher checks for a newer CLI at the saved account's address, not the default. The MCP Registry listing (1.0.3) names `https://mcp.prbe.ai/mcp`.
