@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.716.0
+
+- **The daemon's writer no longer re-handles a request it already answered.** With lean history its own replies are not kept, so after answering a request it could not do (a run that does not exist), every later run saw the request again with no reply, tried it again and recorded nothing new. Each run now starts with the requests handled since the last one: what the writer said to each, or why it failed.
+- **A chat that cannot catch up after Probe comes back on now says why.** When Probe is switched back on, the service skips what the chat wrote while off and uploads the rest. If that step keeps failing, the reason (another recorder holds the chat, its log file is missing, its log ends before the off stretch did, ...) now goes in the service log once, in `probe doctor`'s recorder row, and, after an hour, in the "Agent conversations stopped uploading" report. Before, it retried every few minutes and said nothing.
+
 ## 0.715.0
 
 - **`probe compute connect` finds AMD GPU hosts over ssh.** The host check now tries `nvidia-smi`, then `amd-smi`,
