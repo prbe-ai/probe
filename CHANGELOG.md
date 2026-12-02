@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.730.0
+
+- **Claude Code and Cursor read Probe at mcp.prbe.ai.** Their plugins' MCP address moves from
+  `mcp.research.prbe.ai` (still served, the same service), with no new sign-in on CLI 0.723.0 or later. A firewall
+  that allows only the old host must also allow `mcp.prbe.ai`. Codex and Kimi stay on the old name (their logins
+  are tied to the address); Pi stays so firewall rules naming only the old host keep working. The update notice now
+  asks for CLI 0.723.0 or later, the first release that knows the new names.
+- **A chat whose transcript changed after Probe read it stops retrying and says why.** Probe used to
+  try it again every 5 minutes forever and show it as recording. It now stops, its row says "its
+  transcript changed after Probe read it" (or "its transcript is gone"), the next start of Probe and a
+  resumed chat try it once more, and the hourly stalled report carries it. Before stopping, Probe
+  looks for another copy of a Codex chat's log that still matches and goes on from that one (tap 0.10.87).
+
 ## 0.729.0
 
 - **`episodes` reads the Episodes tab's own lists.** `list` takes `filter`, `task`, `search` and `snapshot` (and refuses `order` beside them), and the new `step_tasks` view reads one step's task rows, ranked by `filter`, with `search`, `task_search` and `mixed_only`; the SDK's `list_episodes` takes `task_key`, `filter_id` and `search`.
