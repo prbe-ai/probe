@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.725.0
+
+- **New installs talk to `api.prbe.ai`.** With no Probe address saved or set, the CLI, SDK, launcher (`npx probe-research`), the plugin hooks, the pi package and probe-node now send to `https://api.prbe.ai` instead of `https://api.research.prbe.ai`. A sign-in you already have keeps its saved address: nothing is rewritten, and the old address keeps working. probe-node keeps the host it enrolled at, and `node.sh pod` no longer passes its own `--base-url`, so `PROBE_BASE_URL`, else the enrolled host, else the default decides. `probe compute connect` from a CLI signed in at `api.research.prbe.ai` points the new nodes there, so an egress rule for the old name holds, and it still repairs a release it made before (one with no `baseURL`). A SkyPilot API server whose `PROBE_BASE_URL` names any address, a hosted name included, hands that address to its jobs and VM reporters. The launcher checks for a newer CLI at the saved account's address, not the default. The MCP Registry listing (1.0.3) names `https://mcp.prbe.ai/mcp`.
+- **The MCP address the CLI hands out is `mcp.prbe.ai`.** The wizard's manual MCP notes and `/probe-setup`'s hand-wired MCP config name `https://mcp.prbe.ai/mcp`. The daemon's own MCP and `probe mcp tools|call` pair with the saved API: `api.prbe.ai` reads from `mcp.prbe.ai`, and an account saved at `api.research.prbe.ai` (or `api.platform.prbe.ai`) keeps reading from `mcp.research.prbe.ai`. The pi package's MCP connection and the plugin manifests still name `mcp.research.prbe.ai` for now; both MCP addresses are one service and take the same key.
+
 ## 0.724.0
 
 - **A running Miles or Harbor eval try shows as eval in Episodes.** The live start of each try now names its split
