@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.728.0
+
+- **The PyPI page no longer mentions a self-hosted server.** The no-browser sign-in note now says `--base-url` sets the API address.
+- **A turn's failure detail is scrubbed and capped, and typed turns are scrubbed too.** The SDK runs `Turn.failure.detail` through the same secret scrubber as message text and tool errors, then cuts it to the 1,024 characters the server accepts, so a long diagnostic no longer costs the whole sample. A typed `Turn` (or a typed message or failure inside a dict turn) is turned into plain data first, so the scrubber reads every field of it, where before it passed through unscrubbed.
+
 ## 0.727.0
 
 - **Uploads send a keyed upload's key headers on every part.** A part of a large upload now carries the headers its grant names (`upload_headers`), as single-file uploads already did, so a team whose files are stored under its own key can upload over 64 MiB straight to storage. The headers' key values never appear in an error message or the transfer log.
