@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.720.0
+
+- **The Probe daemon now knows which chat it serves.** Its reader is told this chat's session id, so it no longer calls another chat by the same person "your own", and its own earlier messages show up in session search as "Probe message to the main agent", never as the session's work.
+- **The service's API no longer names the old desktop app.** API v1 retires the client `app`, the update trigger `app`, the caps `update.app` and `settings.keeper`, the step states `delegated` and `ready`, the busy holder `desktop`, the four `desktop.request` refusal reasons and the app's update-check words; an old desktop app's `service.hello` is refused as an unknown client. `probe service check-now --trigger` no longer offers `app`, and the unused `app-update.json` path is gone from the service, the tap and the hooks. Tap 0.10.85.
+- **Code capture keeps a typed-in password or API key out of the run's code, in `.py`, `.ts` and other source files too (#2000).** Source files had been checked only for keys with a vendor's shape (`sk-…`, `hf_…`), so `API_KEY = "a8f5…"`, `password: str = "…"` or a DSN password in a `.py` went up. They now get every rule, read as code: `(env.get(X) or "")`, `token: "str | None"`, `CREDENTIAL_NAMESPACE = "credential-v1"`, an elided `Bearer probe_node_...` in a docstring and `postgres:postgres@localhost` are still captured. Small files reached after the snapshot's 15 s scan budget also get every rule now (they had the vendor shapes only), so a renamed kubeconfig is withheld there too; a repo with thousands of small data files past that point takes about 1 ms more per file.
+
 ## 0.719.0
 
 - **probe-node reads AMD GPUs inside Kubernetes pods from the kernel's files, with no amd-smi needed.** A new reader takes busy %, VRAM, power, temperature, clock and each process's GPUs from `/sys`, with the same GPU ids and order as amd-smi; a host with amd-smi keeps using it.
