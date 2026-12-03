@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.734.0
+
+- The daemon can set where a chat's runs go again: `probe session home set` and `clear` failed every time inside the daemon's kernel jail, which never opens the sessions folder. Only the bare command (a project name, no other option) now runs outside the jail.
+- A Python script that crashes inside the jail on Ubuntu no longer gets the jail's hint for the system crash reporter's "Permission denied" warning about `/etc/apt`; the folder stays closed.
+- With no `probe` beside the daemon's Python, the daemon starts the CLI so it imports nothing from the command's folder.
+- A rewritten chat sent again no longer drops a turn finished in the minute before `/probe off`: each off stretch now keeps the line where its gap began, and lines up to it lose the one-minute pad (a line stamped while off still stays off; the pad stays as the fallback). `probe doctor` says such a chat is stopped and why it was not sent again (for example "the server keeps its earlier copy (keeps_history)"), and a tap no longer logs that another chat will never be re-uploaded (tap 0.10.91).
+
 ## 0.733.0
 
 - A chat whose transcript changed after Probe read it keeps its "stuck since" time across service restarts, so the hourly stalled-capture report names it on time; an ended one stops being retried once its own session state is pruned (halted 30 days and nothing of it written since).
