@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.756.0
+
+- **Installs beside Harbor 0.26.** `probe-research` now allows `mcp>=1.30,<3` and the `harbor` extra `harbor>=0.20,<0.27`, so `pip install 'probe-research[harbor]' harbor==0.26.0` resolves (0.749.0 refused it: Harbor 0.26 needs mcp 2.x). The MCP server, `probe mcp tools|call` and the daemon's reads run on either mcp major.
+
 ## 0.755.0
 
 - **SkyRL keeps every Harbor trial's files.** SkyRL now stages each trial folder and uploads it in the background, as
