@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.749.0
+
+- **A relaunch no longer doubles the sample steps the first attempt sent.** A resumed run drops sample parts (and seals) at or below its resume point, counted on `run.losses`; writes the server refuses because a newer attempt owns the run are counted there too.
+- A run on a throwaway disk (a container, a pod, Modal, a disposable machine) that closes with writes still queued no longer reads `crashed` with nothing said: whatever ended the wait (a time limit, an outage, a stall), its close is sent at once with `probe_finish.undelivered`, and `finish()` prints how many writes are lost with this machine. With no limit set, such a close waits at most 30 minutes while writes still move; your own `PROBE_FINISH_TIMEOUT_SEC` or `flush_timeout` wins. On a lasting disk, the "keeps sending" message now names `probe outbox drain` for a machine with no Probe service.
+- A run opened off the main thread now says once that a SIGTERM will end the process without closing it, instead of being reaped silently.
+- The Probe service now restarts sending for any outbox here whose writes nobody is sending (a worker that exited with writes queued, a crash, a reboot), checked every minute.
+- A run's saved log keeps its last 8 MiB on disk while it runs, so a process killed together with its log helper (an out-of-memory kill of the whole job, an eviction) still gets its ending, the traceback, into `run.log`.
+- **The daemon's jail works on Python 3.14.** Its self-test failed there (Python 3.14 reads part of its own library lazily, after the jail had closed it), so on Linux installs running 3.14 the daemon ran every command without the jail. The jail now sets up everything it needs before it closes.
+- `episodes` view=step_tasks says its summary's `mean_reward` averages the step's graded episodes, every split, and is never the trainer's reward: that is the trainer's logged reward curve, or view=stats `rows` only when their line says so.
+
 ## 0.748.0
 
 - **A sample batch holding a field the server does not know yet is sent again, not stored without it.** Against a server that declares `samples_resend_unknown`, the outbox asks for a 503 instead of a partial store on a batch's first 3 sends, then sends it as before. Older servers get the batch exactly as today. The SDK's sample contract copy now cuts oversized fields and strips fields outside a part's role instead of raising, as the server does, and reads capture reasons it does not know by leaving them out.
