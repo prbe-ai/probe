@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.750.0
+
+- verl keeps two more things when a job ends. The fully async rollouter's last validation pass, which verl runs after the rollouter stops generating, is recorded and then its session finishes, so the launcher waits for it to finish sending. verl's agent-loop and reward workers now join the run without waiting on the server: when the server is slow or down as many workers join at once, their writes are kept on disk and sent once it answers, instead of running unrecorded.
+
 ## 0.749.0
 
 - **A relaunch no longer doubles the sample steps the first attempt sent.** A resumed run drops sample parts (and seals) at or below its resume point, counted on `run.losses`; writes the server refuses because a newer attempt owns the run are counted there too.
