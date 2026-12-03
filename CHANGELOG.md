@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.754.0
+
+- **A rank worker's losses now reach the run.** A non-zero rank, a samples producer or a worker under a finalizing launcher sends no close of its own, so what it lost (dropped writes, per-sample metrics, samples) was said only on its own close line. Its close now posts those counts onto the run as a delivery report, once per count however often the close runs, and the close line says whether that post went.
+- **A live Codex chat named by its hook is recorded from the file Codex writes.** Codex's start hook names
+  the rollout it writes, and when Probe's saved file was another, the chat still stopped recording
+  (`wrong_file`, "its transcript changed after Probe read it"): the fix in tap 0.10.95 only covered rollouts
+  Probe found by searching the sessions folder. A recorder told its file now sends that same file again from
+  the start, with the server's copy kept and lines written while off left out, when Codex holds it open for
+  writing (or, when that cannot be seen, it was written after the saved one). It never switches to another
+  file; when its own file is not the live one it stops as before. Tap 0.10.96.
+
 ## 0.753.0
 
 - No user-facing changes.
