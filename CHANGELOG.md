@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.731.0
+
+- **A chat whose transcript changed after Probe read it is recorded again.** When the Probe server
+  takes it, Probe sends the changed chat again from its start as a fresh copy that replaces the old
+  one, leaving out every line written while Probe was off for it (Probe now keeps when each off
+  stretch began and ended). Where it cannot (an older server, Probe still off for the chat, another
+  computer's chat), the chat stays stopped as before and its row says why (tap 0.10.88).
+
 ## 0.730.0
 
 - **Claude Code and Cursor read Probe at mcp.prbe.ai.** Their plugins' MCP address moves from
