@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.761.0
+
+- **A Harbor trial the job's stop cancelled now ends naming its rerun.** A SIGTERM or Ctrl-C makes Harbor cancel the running trials, and `harbor jobs resume` reruns each under a new name. The plugin still sends such a trial's sample, turns and files at once but leaves its end to `probe trial drain`, which ends it `aborted` with `cancelled by the job's stop; rerun as <trial>` (or `...; not rerun yet (rerun it with: harbor jobs resume -p <job dir>)`), without needing its folder. Each later attempt is named as the rerun of at most one stopped attempt (killed mid-run or cancelled), in start order, across drains; a killed attempt with no rerun now says how to rerun it too. The job's stop note also counts trials still running or cancelled, so it names the drain whenever the drain has work.
+
 ## 0.760.0
 
 - **The MCP `episodes` tool opens either writing of a resumed step's episode.** A resumed run can write a step twice, and the step list shows a key written in both as two rows, each with `epoch_of`. `episodes` view=episode now takes `epoch_of` beside `episode` and opens that row's writing; without it, it reads the newest as before.
