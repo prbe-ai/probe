@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.758.0
+
+- **A daemon stopped by a full disk no longer reports a crash loop.** When the disk filled up, SQLite could fail
+  to open the session's store ("unable to open database file") instead of saying the disk was full, so the daemon
+  counted it as a crash, backed off as one, and after three sent a crash report. That error now counts as a full
+  disk when the daemon's state folder has under 16 MiB free: the daemon says the disk is full in its error log,
+  waits, and starts again once there is space, with no crash report.
+
 ## 0.757.0
 
 - **A live chat paused because its transcript changed is tried again each time its agent writes (tap 0.10.98).**
