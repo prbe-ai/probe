@@ -225,6 +225,8 @@ def test_its_own_rewritten_chat_is_sent_again_as_a_new_stream(daemon, server, mo
     assert restart["replaces_stream_id"] == first["stream_id"] != restart["stream_id"]
     assert restart["source_byte_start"] == 0 and restart["source_byte_end"] == config.transcript_path.stat().st_size
     assert published and not [r for r in published if r and r["text"] == hosted.WAITING_REWRITTEN]
+    # Sent again on a loop that never parked it (a halt an earlier loop saw): the service ends its age too.
+    assert {"text": None, "other": None, "facts": {hosted.RECORDED_AGAIN: True}} in published
 
 
 def _append_last_line(wire: Path) -> None:
@@ -462,3 +464,153 @@ def test_the_own_chat_is_parked_only_when_its_restart_cannot_be_tried_again(erro
     monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
     said = tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed"), is_stopping=False)
     assert said == (None if error == "moved" else "SourceRewritten")
+
+
+# -- a live chat parked with a reason a later write can change (prod 12-03, anthrogen 01a1465b) --------------
+
+
+def _since_now(tmp_path) -> float:
+    """This machine began timing off stretches now: every fixture line (10-05) is older than that."""
+    import time
+
+    since = time.time()
+    (tmp_path / "xdg-state" / "probe").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "xdg-state" / "probe" / "off-times-since").write_text(repr(since))
+    return since
+
+
+def _append_turn(wire: Path, text: str, at: float) -> None:
+    """The agent writes a new turn (`at`: its own time, epoch seconds)."""
+    line = json.loads(wire.read_bytes().splitlines()[5])  # a user message
+    line["message"]["content"][0]["text"] = text
+    line["time"] = int(at * 1000)
+    with wire.open("ab") as handle:
+        handle.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
+
+
+def _counted_restarts(monkeypatch, refuse=lambda: None) -> list:
+    """Every restart try of the loop's own chat, with what it answered; `refuse()` answers for it instead
+    when it returns a reason."""
+    real, said = tapmain._restart_own_chat, []
+
+    def restart(*args, **kwargs):
+        reason = refuse()
+        said.append(reason if reason is not None else real(*args, **kwargs))
+        return said[-1]
+
+    monkeypatch.setattr(tapmain, "_restart_own_chat", restart)
+    return said
+
+
+def _parked_run(monkeypatch, config, storage, steps: dict) -> None:
+    """The loop with each sleep's step (by count) run, to the last one."""
+    count = 0
+
+    def sleep(_seconds):
+        nonlocal count
+        count += 1
+        steps.get(count, lambda: None)()
+        if count >= max(steps):
+            tapmain._shutdown_requested = True
+
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    assert tapmain._run_durable_loop(config, storage) == 0
+
+
+def test_a_live_chat_parked_with_nothing_vouched_restarts_keeping_the_copy_once_a_new_turn_is_written(
+    daemon, server, monkeypatch, tmp_path
+) -> None:
+    """Every line of the rewritten file is older than `since`: parked (`nothing_vouched`), the server keeps its
+    copy. Before, it stayed parked until its loop restarted, so the researcher's next turn was never recorded.
+    Its next turn after `since` is a write: one more try, which keeps the server's copy and sends that turn only."""
+    import time
+
+    from tap import hosted
+
+    config, storage = daemon
+    server.restarts = True
+    server.accepts = {"restart_keeps_previous": True}
+    since = _since_now(tmp_path)
+    said = _counted_restarts(monkeypatch)
+    published: list = []
+    config.waiting = published.append
+    live: list = []  # what the service was told while its agent still ran
+    _parked_run(monkeypatch, config, storage, {
+        1: lambda: _rewrite_protocol_version(config.transcript_path),
+        3: lambda: _append_turn(config.transcript_path, "NEWTURN-ON", max(time.time(), since + 1)),
+        5: lambda: live.extend(published),
+        7: lambda: None,
+    })
+    assert said == ["nothing_vouched", None], said
+    assert [r for r in live if r and r["text"] == hosted.WAITING_REWRITTEN]
+    assert live[-1] == {"text": None, "other": None, "facts": {hosted.RECORDED_AGAIN: True}}, \
+        "the service's row waits no more, and the halt's age ends"
+    posts = server.posts(config.session_id)
+    first, restart = posts[0], posts[1]
+    assert restart["replaces_stream_id"] == first["stream_id"] and restart["keeps_previous"] is True
+    body = json.dumps(restart)
+    assert "NEWTURN-ON" in body and "hello-from-kimi" not in body, "only the turn after `since`"
+    assert posts[-1]["finalize"] is True and posts[-1]["stream_id"] == restart["stream_id"]
+
+
+def test_a_live_chat_parked_while_probe_was_off_restarts_once_on_and_written_again(
+    daemon, server, monkeypatch, tmp_path
+) -> None:
+    """Parked `gap_open` (Probe off at its try): the switch back on and a new turn is one more try."""
+    import time
+
+    config, storage = daemon
+    server.restarts = True
+    server.accepts = {"restart_keeps_previous": True}
+    since = _since_now(tmp_path)
+    off = [True]
+    said = _counted_restarts(monkeypatch, refuse=lambda: "gap_open" if off[0] else None)
+
+    def back_on() -> None:
+        off[0] = False
+        _append_turn(config.transcript_path, "NEWTURN-ON", max(time.time(), since + 1))
+
+    _parked_run(monkeypatch, config, storage, {
+        1: lambda: _rewrite_protocol_version(config.transcript_path), 4: back_on, 8: lambda: None})
+    assert said == ["gap_open", None], said
+    restart = server.posts(config.session_id)[1]
+    assert restart["keeps_previous"] is True and "NEWTURN-ON" in json.dumps(restart)
+
+
+@pytest.mark.parametrize("reason", ["nothing_vouched", "account_switch", "off_times_unreadable", "refused"])
+def test_a_parked_chat_is_tried_again_only_when_written_and_only_for_a_reason_a_write_can_change(
+    reason, daemon, server, monkeypatch, tmp_path
+) -> None:
+    """No write: no other try, however many passes (no timer, no loop). A write: one more try, for a reason a
+    write can change only; `account_switch`, `off_times_unreadable` and `refused` stay parked."""
+    config, storage = daemon
+    server.restarts = True
+    since = _since_now(tmp_path)
+    said = _counted_restarts(monkeypatch, refuse=lambda: reason)
+    _parked_run(monkeypatch, config, storage, {
+        1: lambda: _rewrite_protocol_version(config.transcript_path),
+        4: lambda: _append_turn(config.transcript_path, "NEWTURN-ON", since + 1),
+        8: lambda: None,
+    })
+    assert said == ([reason, reason] if reason == "nothing_vouched" else [reason]), said
+    assert len(server.posts(config.session_id)) == 1
+
+
+def test_a_line_older_than_since_written_to_a_parked_chat_is_tried_and_still_never_sent(
+    daemon, server, monkeypatch, tmp_path
+) -> None:
+    """A line Probe cannot vouch for (older than `since`) is a write, so one more try, which parks it again
+    (`nothing_vouched`): nothing is sent, and no try follows without another write."""
+    config, storage = daemon
+    server.restarts = True
+    server.accepts = {"restart_keeps_previous": True}
+    since = _since_now(tmp_path)
+    said = _counted_restarts(monkeypatch)
+    _parked_run(monkeypatch, config, storage, {
+        1: lambda: _rewrite_protocol_version(config.transcript_path),
+        3: lambda: _append_turn(config.transcript_path, "OLDTURN-OFF", since - 3600),
+        7: lambda: None,
+    })
+    assert said == ["nothing_vouched", "nothing_vouched"], said
+    posts = server.posts(config.session_id)
+    assert len(posts) == 1 and "OLDTURN-OFF" not in json.dumps(posts)

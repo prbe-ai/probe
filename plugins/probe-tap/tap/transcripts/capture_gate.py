@@ -160,10 +160,12 @@ def gap_file(sid: str, sessions: Path | None = None) -> Path:
     return (sessions_dir() if sessions is None else sessions) / f"{sid}{GAP_FILE_SUFFIX}"
 
 
-def _signature(path: Path) -> tuple | None:
+def get_file_signature(path: Path) -> tuple | None:
+    """How `path` looks to `stat` (mtime, size, inode), or None when it cannot be read: a file that looks
+    otherwise was written (or replaced) since. Never raises."""
     try:
         st = os.stat(path)
-    except OSError:
+    except (OSError, TypeError, ValueError):
         return None
     return (st.st_mtime_ns, st.st_size, st.st_ino)
 
@@ -260,7 +262,7 @@ def switch(sid: object) -> str:
         sessions, config = sessions_dir(), config_path()
         files = (sessions / f"{sid}.state", sessions / f"{sid}.tracking", sessions / f"{sid}.off")
         signature = (
-            *(_signature(f) if valid_session_id(sid) else None for f in files), _signature(config),
+            *(get_file_signature(f) if valid_session_id(sid) else None for f in files), get_file_signature(config),
             os.environ.get("PROBE_SESSION_STATE"), os.environ.get("PROBE_SESSION_TRACKING"),
         )
         key = (str(sessions), sid, str(config))

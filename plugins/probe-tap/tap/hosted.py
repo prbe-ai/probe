@@ -51,6 +51,9 @@ WAITING_OFF_HERE = "Probe is off for it by its own check"  # the service's row m
 #: nothing; `facts` says how (`Journal.get_rewrite_facts`). The loop keeps running, so the chat keeps
 #: its registration and `probe ask`; the service carries it in its `capture_stalled` report.
 WAITING_REWRITTEN = "its transcript changed after Probe read it"
+#: A `facts` key with no waiting text: its rewritten chat was sent again, so it records again. The service
+#: ends the halt's age then (a None alone also comes when the loop takes or lets go of its claim).
+RECORDED_AGAIN = "recorded_again"
 
 
 @dataclass

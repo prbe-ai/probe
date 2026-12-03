@@ -43,6 +43,10 @@ RESTART_NOTHING_VOUCHED = "nothing_vouched"  # every line would be read past: th
 #: cannot keep its copy under the new stream (no `accepts.restart_keeps_previous`): the new stream would
 #: hide what the server already has, so the server keeps it (12-02 plan T5, D2).
 RESTART_KEEPS_HISTORY = "keeps_history"
+#: Reasons a later write to the chat's file can change (a line after `since`, its gap closed, its file now the one
+#: its agent writes, a server that keeps copies now): a live chat parked so is tried once more each time its file
+#: is written after the parked try, never on a timer. The rest change with no write and stay parked.
+RESTART_ON_WRITE = frozenset({RESTART_NOTHING_VOUCHED, RESTART_GAP_OPEN, RESTART_WRONG_FILE, RESTART_KEEPS_HISTORY})
 #: Each reason in plain words, as `probe doctor`'s row for a stopped chat says it.
 RESTART_WORDS = {
     RESTART_NOT_OFFERED: "the server does not take a fresh copy yet",
