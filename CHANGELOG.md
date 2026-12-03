@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.738.0
+
+- `episodes` view `stats`: a default read's `population` now opens by telling the agent never to give it as the step's mean, and to read again with `include` ["all"] for that.
+
 ## 0.737.0
 
 - `episodes` view `stats` now says, when no split or outcome is asked (by `split`, `where` or `by`) and `include` has no `all`, that it counts only the train split's trained samples, not every episode of the step.
