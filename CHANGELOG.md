@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.743.0
+
+- No user-facing changes.
+
 ## 0.742.0
 
 - **Agents pin and unpin unasked, sparingly.** `probe pin add`, `probe pin rm` and `probe pane push --pin` no longer need `--directed` from an agent session: they are the agent's own writes in full, inline and daemon chats, and `read` and `off` still refuse them. Inside a run's script (`PROBE_RUN_ID` set) they are refused: pins are set from the command line, never from a run's script. The `probe pin` help and the `write-pane` skill now say to pin rarely, only what a person will look for first and the page does not show, and to unpin it once it stops mattering; the daemon's session-start text names the views the agent pins or unpins as the agent's.
