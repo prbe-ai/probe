@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.746.0
+
+- No user-facing changes.
+
 ## 0.745.0
 
 - **The daemon's reader and its read-only tasks can parse data with Python, but only inside the kernel jail.** `python3 -c '…'` and `python3 - <<'EOF'` now run there on Python 3.11+ with the standard library, no network, and writes only in the session's scratch folder. Each runs alone as one sealed process: it can't start another (no `subprocess`), signal or reprioritize one, or change a file's mode or times (so `shutil.copy` fails; `copyfile` works), and it's capped at 4 GiB of memory and 1 GiB per file. Code whose strings name a credential-shaped file (`.env`, `~/.ssh`, `id_rsa`…), or a file `cat` wouldn't read there (inside `.git` or another hidden folder, or a hard link), is refused before it runs; a name the code builds or finds while it runs is not checked. Without the Linux jail (an older kernel, the off switch, or macOS, whose Seatbelt jail can't seal a process this way) Python stays refused as before, and a `.py` file run by path stays refused everywhere.
