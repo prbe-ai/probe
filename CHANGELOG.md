@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.759.0
+
+- **`probe-research[harbor]` now allows Harbor 0.27.** The extra is `harbor>=0.20,<0.28`; Harbor 0.27.0 installs beside it and passes the connector contract check.
+- **A Harbor trial killed as it finished is no longer lost.** When `harbor run --plugin probe` was killed in the
+  moment a trial wrote its `result.json`, that trial never reached Probe and nothing named it (T18 round 2 lost 2 of
+  60). The plugin now keeps each attempt on disk from its start and marks it first thing at its end; `probe trial
+  drain <job>.probe-capture` treats the Harbor job folder as the truth and sends every trial the killed job did not
+  finish (its reward, turns, files and end). A trial killed before Harbor's secret scrub is named and sent with
+  `probe trial drain ... --scrub-env [--env-file FILE]`. An attempt killed mid-run is ended `aborted` ("killed
+  mid-run; rerun as <name>") instead of reading in flight forever.
+- **A paused Codex chat written while Probe tried it is tried again (tap 0.10.99).** When a live Codex chat's
+  transcript changed after Probe read it and its agent wrote to the chat's other rollout file while the Probe
+  service was trying to send it again, that write was taken as already seen: the chat stayed paused with no later
+  try, and was reported as stuck. The service now looks at every file of the chat before each try, so that write
+  brings one more try. The tap also no longer tells the service a chat records again when its retry was only put
+  off (nothing was sent), so a paused chat's age is kept.
+
 ## 0.758.0
 
 - **A daemon stopped by a full disk no longer reports a crash loop.** When the disk filled up, SQLite could fail
