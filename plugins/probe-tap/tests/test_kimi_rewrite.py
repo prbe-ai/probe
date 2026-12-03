@@ -463,7 +463,76 @@ def test_the_own_chat_is_parked_only_when_its_restart_cannot_be_tried_again(erro
     monkeypatch.setattr(tapmain.capture_gate, "verdict", lambda sid: SimpleNamespace(blocked=False, gaps=[]))
     monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
     said = tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed"), is_stopping=False)
-    assert said == (None if error == "moved" else "SourceRewritten")
+    assert said == (tapmain.RESTART_DEFERRED if error == "moved" else "SourceRewritten")
+
+
+def _own_restart(monkeypatch, *, saved="/own.jsonl", pending=None, restart_stream=lambda *a, **kw: None):
+    """The loop's own chat (`/own.jsonl`) for `_restart_own_chat`, its stream sent from `saved`, `pending`
+    staged; what the loop tells the Probe service is collected in its `published`."""
+    own = "own-chat"
+    journal = SimpleNamespace(get=lambda sid: {"path": saved}, restart_stream=restart_stream,
+                              pending=lambda sid: pending, update=lambda sid, **kw: None)
+    published: list = []
+    config = SimpleNamespace(session_id=own, transcript_path=Path("/own.jsonl"), cwd=Path("/"),
+                             waiting=published.append)
+    wire = SimpleNamespace(source="codex", receipts=lambda sid: {})
+    monkeypatch.setattr(tapmain.capture_gate, "verdict", lambda sid: SimpleNamespace(blocked=False, gaps=[]))
+    monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
+    monkeypatch.setattr(tapmain, "_is_live_file", lambda *a: True)
+    return own, journal, config, wire, published
+
+
+@pytest.mark.parametrize("why", ["put-off", "moved-while-judged"])
+def test_a_restart_put_off_or_judged_again_never_tells_the_service_it_records_again(why, monkeypatch) -> None:
+    """Review of #6585: a restart put off (its stream on another file, a batch from it staged) or judged again
+    (`ReconciliationRequired`) sends nothing, yet the loop told the service RECORDED_AGAIN, which ended the
+    halt's age an earlier loop's halt began: aged from scratch though nothing was sent. Neither says so now, and
+    neither parks the chat: it is judged again on the next pass, as before."""
+    from tap import hosted
+
+    def moved_while_judged(*a, **kw):
+        raise ReconciliationRequired("the file changed while it was read")
+
+    own, journal, config, wire, published = _own_restart(
+        monkeypatch, **({"saved": "/other.jsonl", "pending": {"batch": 1}} if why == "put-off"
+                        else {"restart_stream": moved_while_judged}))
+    rewritten = {own}
+    said = tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed"), is_stopping=False)
+    assert tapmain._update_parked(config, own, said, None, rewritten, ("nothing_vouched", None)) is None
+    assert rewritten == set(), "drained again, so its restart is judged again"
+    assert not [r for r in published if r and (r.get("facts") or {}).get(hosted.RECORDED_AGAIN)], published
+
+
+def test_a_restart_that_sends_tells_the_service_it_records_again(monkeypatch) -> None:
+    """The restart sent it: the service's row waits no more and its halt's age ends (RECORDED_AGAIN)."""
+    from tap import hosted
+
+    own, journal, config, wire, published = _own_restart(monkeypatch)
+    rewritten = {own}
+    said = tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed"), is_stopping=False)
+    assert said is None
+    assert tapmain._update_parked(config, own, said, None, rewritten, ("nothing_vouched", None)) is None
+    assert rewritten == set() and published == [{"text": None, "other": None, "facts": {hosted.RECORDED_AGAIN: True}}]
+
+
+def test_a_restart_another_process_sent_meanwhile_tells_the_service_it_records_again(monkeypatch) -> None:
+    """Review: judged again (`ReconciliationRequired`) because another process restarted it while this one judged
+    it: its stream is another now, so it is sent again and the service hears so (nothing later would say it)."""
+    from tap import hosted
+
+    rows = {"own-chat": {"path": "/own.jsonl", "stream_id": "old"}}
+
+    def restarted_meanwhile(*a, **kw):
+        rows["own-chat"] = {"path": "/own.jsonl", "stream_id": "new"}
+        raise ReconciliationRequired("the session moved while its restart was judged")
+
+    own, journal, config, wire, published = _own_restart(monkeypatch, restart_stream=restarted_meanwhile)
+    journal.get = lambda sid: rows.get(sid)
+    rewritten = {own}
+    said = tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed"), is_stopping=False)
+    assert said is None
+    tapmain._update_parked(config, own, said, None, rewritten, ("nothing_vouched", None))
+    assert published == [{"text": None, "other": None, "facts": {hosted.RECORDED_AGAIN: True}}]
 
 
 # -- a live chat parked with a reason a later write can change (prod 12-03, anthrogen 01a1465b) --------------
