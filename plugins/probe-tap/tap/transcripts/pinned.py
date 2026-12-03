@@ -9,16 +9,19 @@ swapped for a link, a FIFO (which would block the reader) or another file after 
 `TranscriptSwapped`, and the recorder stops (`tap.main`). Each holder releases only its own pin
 (`release_pin` with the token `hold_pin` gave): two recorders of one path (a resumed session beside
 its finishing recorder) never unpin each other; the newest pin held decides. A path no one pinned
-opens as before. Stdlib only, vendored into the tap (`make sync-tap-core`).
+opens as before. `hold_scoped_pin` pins a path for one thread's block only (a check of a file no one
+pinned): every other thread reads it as before. Stdlib only, vendored into the tap (`make sync-tap-core`).
 """
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import os
 import re
 import stat
 import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO
 
@@ -37,6 +40,8 @@ _FLAGS = (os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK",
 #: path -> {token: identity}, oldest first: each holder's own pin (`hold_pin`).
 _pins: dict[str, dict[object, tuple[int, int]]] = {}
 _lock = threading.Lock()
+#: path -> identity, this thread's only (`hold_scoped_pin`): checked before `_pins`.
+_scoped = threading.local()
 
 
 class TranscriptSwapped(Exception):  # noqa: N818 -- the event, as the recorder logs it
@@ -78,8 +83,27 @@ def release_pin(path: Path | str, token: object) -> None:
             del _pins[str(path)]
 
 
+@contextlib.contextmanager
+def hold_scoped_pin(path: Path | str, identity: tuple[int, int]) -> Iterator[None]:
+    """Pin `path` to `identity` while the block runs, for this thread only: another thread reading the same
+    path (a recorder beside this check) is never refused for it."""
+    pins = _scoped.__dict__.setdefault("pins", {})
+    key, before = str(path), pins.get(str(path))
+    pins[key] = identity
+    try:
+        yield
+    finally:
+        if before is None:
+            pins.pop(key, None)
+        else:
+            pins[key] = before
+
+
 def get_pin(path: Path | str) -> tuple[int, int] | None:
-    """The identity `path` is pinned to (the newest pin held), or None."""
+    """The identity `path` is pinned to (this thread's scoped pin, else the newest pin held), or None."""
+    scoped = getattr(_scoped, "pins", None)
+    if scoped and str(path) in scoped:
+        return scoped[str(path)]
     with _lock:
         held = _pins.get(str(path))
         return list(held.values())[-1] if held else None

@@ -165,14 +165,98 @@ def test_a_chat_whose_live_rollout_cannot_be_told_still_parks_as_wrong_file(chat
     assert _parked(chat.published)[-1]["facts"]["restart"] == RESTART_WRONG_FILE
 
 
-def test_a_named_file_is_never_swapped_for_the_file_its_agent_writes(chat, monkeypatch):
-    """A loop told its file (`--transcript`, a fenced caller's) reads only that one: parked as before."""
-    _write(chat.first, ("on-1 edited", BASE), ("on-3", BASE + 200))
+def _named(chat, path: Path) -> cfg.WatchConfig:
+    """The loop as `tap watch --transcript <path>` starts it (Codex's hook names the rollout it writes): no folder."""
+    return dataclasses.replace(chat.config, transcript_path=path, transcript_dir=None)
+
+
+def test_a_named_live_file_is_sent_again_from_itself_with_the_servers_copy_kept(chat, monkeypatch):
+    """Smoke rw6 (real Codex 0.169.0): its hook passed `--transcript` with the rollout it writes, the journal's
+    file was another, and the loop parked as `wrong_file` though it already read the right file."""
+    _write(chat.first, ("on-1 edited", BASE), ("on-2", BASE + 100), ("on-3", BASE + 200))
     _held(monkeypatch, chat.first)
-    named = dataclasses.replace(chat.config, transcript_dir=None)
-    _run_ticks(monkeypatch, named, chat.storage, ticks=3)
+    _run_ticks(monkeypatch, _named(chat, chat.first), chat.storage, ticks=3)
+    restart = next(p for p in chat.server.posts(SID) if p.get("replaces_stream_id"))
+    assert restart["replaces_stream_id"] == chat.old and restart["keeps_previous"] is True
+    assert restart["source_byte_start"] == 0 and restart["source_byte_end"] == chat.first.stat().st_size
+    assert "on-3" in _texts(restart) and not _parked(chat.published)
+
+
+def test_a_named_file_its_agent_does_not_write_still_parks_as_wrong_file(chat, monkeypatch):
+    """Never swapped: the journal's file is the one held for writing, so the loop's own is not sent again."""
+    _write(chat.first, ("on-1 edited", BASE), ("on-3", BASE + 200))
+    _held(monkeypatch, chat.second)
+    _run_ticks(monkeypatch, _named(chat, chat.first), chat.storage, ticks=3)
     assert [p["batch_seq"] for p in chat.server.posts(SID)] == [0]
     assert _parked(chat.published)[-1]["facts"]["restart"] == RESTART_WRONG_FILE
+
+
+def test_a_named_loop_on_the_journals_own_file_goes_on_without_a_restart(chat, monkeypatch):
+    _write(chat.first, ("stale copy", BASE))
+    with chat.second.open("ab") as handle:
+        handle.write(_line("on-3", BASE + 200))
+    _held(monkeypatch, chat.first)  # even another file held changes nothing: its own is the journal's
+    _run_ticks(monkeypatch, _named(chat, chat.second), chat.storage, ticks=3)
+    posts = chat.server.posts(SID)
+    assert not [p for p in posts if p.get("replaces_stream_id")] and {p["stream_id"] for p in posts} == {chat.old}
+    assert any("on-3" in _texts(p) for p in posts[1:]) and not _parked(chat.published)
+
+
+@pytest.mark.parametrize("written_later", [True, False])
+def test_without_lsof_a_named_file_is_live_only_when_written_after_the_journals(chat, monkeypatch, written_later):
+    _write(chat.first, ("on-1 edited", BASE), ("on-2", BASE + 100), ("on-3", BASE + 200))
+    _age(chat.second if written_later else chat.first, 600)
+    real_run = tapmain.subprocess.run
+
+    def run(args, *rest, **kwargs):
+        if args[0] == "lsof":
+            raise FileNotFoundError("lsof")
+        return real_run(args, *rest, **kwargs)
+
+    monkeypatch.setattr(tapmain.subprocess, "run", run)
+    _run_ticks(monkeypatch, _named(chat, chat.first), chat.storage, ticks=3)
+    restarts = [p for p in chat.server.posts(SID) if p.get("replaces_stream_id")]
+    if written_later:
+        assert restarts[0]["keeps_previous"] is True and "on-3" in _texts(restarts[0]) and not _parked(chat.published)
+    else:
+        assert not restarts and _parked(chat.published)[-1]["facts"]["restart"] == RESTART_WRONG_FILE
+
+
+def test_a_fenced_callers_pinned_live_file_is_sent_again_from_itself(chat, monkeypatch):
+    """One rule for every named file: a fenced caller's, pinned to the file the service accepted, restarts from
+    that file (read through its pin) when it is the live one."""
+    from tap.transcripts import pinned
+
+    _write(chat.first, ("on-1 edited", BASE), ("on-2", BASE + 100), ("on-3", BASE + 200))
+    _held(monkeypatch, chat.first)
+    info = os.stat(chat.first)
+    token = pinned.hold_pin(chat.first, (info.st_dev, info.st_ino))
+    try:
+        _run_ticks(monkeypatch, _named(chat, chat.first), chat.storage, ticks=3)
+    finally:
+        pinned.release_pin(chat.first, token)
+    restart = next(p for p in chat.server.posts(SID) if p.get("replaces_stream_id"))
+    assert restart["keeps_previous"] is True and "on-3" in _texts(restart) and not _parked(chat.published)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs")
+def test_a_candidate_swapped_for_a_fifo_after_its_check_is_never_read(tmp_path, monkeypatch):
+    """The journal's other file is judged too, and a sandboxed caller can write it: one swapped for a FIFO
+    between `lstat` and the read is no candidate, and never blocks the loop."""
+    import threading
+
+    one, fifo = tmp_path / f"a-{SID}.jsonl", tmp_path / f"b-{SID}.jsonl"
+    _write(one, ("on-1", BASE))
+    os.mkfifo(fifo)
+    real_lstat = os.lstat
+    monkeypatch.setattr(tapmain.os, "lstat", lambda p, *a, **k: real_lstat(one if Path(p) == fifo else p, *a, **k))
+    _held(monkeypatch, None)
+    found: list = []
+    worker = threading.Thread(target=lambda: found.append(tapmain._find_live_transcript([fifo, one], "claude_code",
+                                                                                         SID)), daemon=True)
+    worker.start()
+    worker.join(5)
+    assert not worker.is_alive() and found == [one]
 
 
 def test_the_journals_file_going_live_mid_run_parks_the_loop_reading_another(chat, monkeypatch):
@@ -312,3 +396,22 @@ def test_the_file_another_process_writes_is_the_live_one_though_another_was_writ
             holder.kill()
             holder.wait()
     assert tapmain._find_live_transcript([held, newer], "claude_code", SID) == newer  # none held: written last
+
+
+def test_a_scoped_pin_holds_for_its_own_thread_only(tmp_path):
+    """The check of a candidate never refuses another recorder reading the same file (one resumed beside it)."""
+    import threading
+
+    from tap.transcripts import pinned
+
+    path = tmp_path / f"a-{SID}.jsonl"
+    _write(path, ("on-1", BASE))
+    seen: list = []
+    with pinned.hold_scoped_pin(path, (0, 0)):
+        assert pinned.get_pin(path) == (0, 0)
+        worker = threading.Thread(target=lambda: seen.append(pinned.get_pin(path)))
+        worker.start()
+        worker.join(5)
+        with pytest.raises(pinned.TranscriptSwapped):
+            pinned.open_transcript(path)
+    assert seen == [None] and pinned.get_pin(path) is None

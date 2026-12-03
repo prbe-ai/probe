@@ -301,9 +301,9 @@ def _find_live_transcript(paths: list[Path], source: str, session_id: str) -> Pa
         try:
             info = os.lstat(path)
             if stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) not in files:
-                validate_identity(path, source, session_id)
+                _validate_pinned(path, (info.st_dev, info.st_ino), source, session_id)
                 files[(info.st_dev, info.st_ino)] = path
-        except Exception:  # noqa: BLE001 -- gone, unreadable or another chat's: not a candidate
+        except Exception:  # noqa: BLE001 -- gone, swapped, unreadable or another chat's: not a candidate
             continue
     pool = list(files.values())
     if len(pool) > 1:
@@ -312,6 +312,17 @@ def _find_live_transcript(paths: list[Path], source: str, session_id: str) -> Pa
         return pool[0] if pool else None
     written = sorted(((_get_mtime_ns(path), path) for path in pool), reverse=True)
     return written[0][1] if written[0][0] > written[1][0] else None
+
+
+def _validate_pinned(path: Path, identity: tuple[int, int], source: str, session_id: str) -> None:
+    """`validate_identity` on the file `lstat` saw: read pinned to it for this thread only (`pinned.hold_scoped_pin`),
+    so a file swapped since for a link, a FIFO (which would block the loop) or another file raises, not read,
+    and no other reader of the path is refused for it. A path pinned already (a fenced caller's) keeps its pin."""
+    if pinned.get_pin(path) is not None:
+        validate_identity(path, source, session_id)
+        return
+    with pinned.hold_scoped_pin(path, identity):
+        validate_identity(path, source, session_id)
 
 
 def _list_other_writers(path: Path) -> set[int]:
@@ -670,7 +681,7 @@ def _restart_own_chat(
         moved = bool(saved) and Path(saved) != path
         if moved and not _is_live_file(c, Path(saved), wire.source):
             # Its stream was sent from another file (R8 moved it there, a copy, a gone file) and this loop's is
-            # not the one its agent writes, or that cannot be told (a named file: its caller chose it).
+            # not the one its agent writes, or that cannot be told: parked, never swapped for another file.
             return RESTART_WRONG_FILE
         gate = capture_gate.verdict(session_id)
         if gate.blocked:
@@ -705,10 +716,10 @@ def _restart_own_chat(
 
 
 def _is_live_file(c: cfg.WatchConfig, saved: Path, source: str) -> bool:
-    """Whether the loop's file, not `saved` (its stream's), is the one its agent writes: only a folder loop's
-    (a Codex rollout, picked so at its start: `_wait_for_codex_transcript`). Never raises."""
-    if getattr(c, "transcript_dir", None) is None:
-        return False
+    """Whether the loop's file, not `saved` (its stream's), is the one its agent writes (`_find_live_transcript`),
+    however the loop got it: picked in a folder (`_wait_for_codex_transcript`) or named (`--transcript`: Codex's
+    hook names the rollout it writes; a fenced caller's is pinned to the file the service accepted). Only ever
+    judges the loop's own file against `saved`: a restart reads the loop's file, never another. Never raises."""
     try:
         return _find_live_transcript([c.transcript_path, saved], source, c.session_id) == c.transcript_path
     except Exception:  # noqa: BLE001 -- cannot be told: parked as before
