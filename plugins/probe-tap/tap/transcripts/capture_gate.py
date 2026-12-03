@@ -81,6 +81,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+from . import off_times
+
 try:
     import fcntl
 except ImportError:  # Windows: `_lock`
@@ -488,16 +490,21 @@ def write_gaps(sid: str, gaps, transcript: object = None, sessions: Path | None 
             os.unlink(tmp)
 
 
-def _update(sid: str, change: Callable[[list], list], transcript: object) -> list[list] | None:
+def _update(sid: str, change: Callable[[list], list], transcript: object,
+            times: list[dict] | None = None) -> list[list] | None:
     """One read-modify-write of the session's gap file under its lock. A file
     that does not read counts as WHOLE (so a change keeps it covering every
     line before it); one that cannot be read now is left alone. The gaps
-    the file holds after it, or None when it could not be done now."""
+    the file holds after it, or None when it could not be done now. `times`:
+    the off times of what it opens or closes (`off_times.save_off_time`'s
+    arguments), saved first under the same lock."""
     try:
         with locked(sid):
             current = read_gaps_raw(sid)
             if current is None:
                 return None
+            for timed in times or ():
+                off_times.save_off_time(sid, transcript=transcript, **timed)  # not kept: a restart cannot vouch for it
             changed = normalized(change(current))
             if changed == current:
                 return current
@@ -508,12 +515,12 @@ def _update(sid: str, change: Callable[[list], list], transcript: object) -> lis
 
 def record_off(sid: str, mark: int, transcript: object = None) -> list[list] | None:
     """The session reads `off`: a gap opens at `mark` unless one is open."""
-    return _update(sid, lambda gaps: opened(gaps, mark), transcript)
+    return _update(sid, lambda gaps: opened(gaps, mark), transcript, [{"off_at": time.time(), "mark": mark}])
 
 
 def record_on(sid: str, mark: int, transcript: object = None) -> list[list] | None:
     """The session reads on again: its open gap closes at `mark`."""
-    return _update(sid, lambda gaps: closed(gaps, mark), transcript)
+    return _update(sid, lambda gaps: closed(gaps, mark), transcript, [{"on_at": time.time()}])
 
 
 # -- the drains ---------------------------------------------------------------------
@@ -660,6 +667,10 @@ class Recorder:
         #: Seen on at this mark while the gap file still holds an open stretch
         #: (another writer's, or one this recorder wrote): closed there once written.
         self.close_at: int | None = None
+        #: When `on_mark` was read (epoch seconds): where a stretch opening there starts in time.
+        self.on_seen_at = 0.0
+        #: The off times of the stretches it opened or closed, saved with its next write (`off_times`).
+        self.times: list[dict] = []
 
     def _mark(self) -> int | None:
         try:
@@ -682,25 +693,33 @@ class Recorder:
         closed: a line written on in that moment is lost, never one written
         off sent). Seen on: the open stretch closes at the transcript's mark now."""
         try:
+            seen_at = time.time()  # before the switch is read: on at this moment, when it reads on
             if is_off(self.sid):
                 self.off = True
                 self.close_at = None  # seen off again: nothing written while it was on closes now
                 on_file = read_gaps_raw(self.sid)
                 if not is_open(self.held) and not (on_file is not None and is_open(on_file)):
                     self.held = opened(self.held, self.on_mark or 0)
+                    # Off since it was last seen on; at a first look, since ever (0).
+                    self.times.append({"off_at": self.on_seen_at if self.on_mark is not None else 0.0,
+                                       "mark": self.on_mark or 0})
                 self._write("off")
                 return True
             mark = self._mark()
             self.off = False
             if mark is None:
                 return self.blocked()  # cannot tell where: an open stretch stays open
-            if is_open(self.held):
+            closing = is_open(self.held)
+            if closing:
                 self.held = closed(self.held, mark)
             on_file = read_gaps_raw(self.sid)
             if on_file is None or is_open(on_file):
+                closing = closing or self.close_at is None
                 self.close_at = mark
+            if closing:
+                self.times.append({"on_at": time.time()})
             self._write("on")
-            self.on_mark = mark
+            self.on_mark, self.on_seen_at = mark, seen_at
             return self.blocked()
         except Exception as exc:  # noqa: BLE001 -- never into capture; the drains still read the switch
             self.log(f"capture gate: session {self.sid}'s switch not looked at ({type(exc).__name__}: {exc})")
@@ -720,7 +739,8 @@ class Recorder:
             out = normalized(list(gaps) + held)
             return closed(out, close_at) if close_at is not None else out
 
-        result = _update(self.sid, change, self.transcript)
+        result = _update(self.sid, change, self.transcript, self.times)
+        self.times = []  # tried once: one not kept leaves its gap untimed, which a restart does not vouch for
         if result is None:
             self._publish()
             if not self._failing:

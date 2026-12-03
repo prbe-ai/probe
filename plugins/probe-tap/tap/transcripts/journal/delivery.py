@@ -154,6 +154,11 @@ class DeliveryMixin:
             ):
                 raise ProtocolRestarted(message, PROTOCOL_FRAGMENTS)
             self.update(session_id, error=message)
+            if code == 409 and "replaces_stream_id" in json.loads(body):
+                # The server would not take the restart (`restart_stream`): the chat stays halted, and its
+                # batch is not sent again until the next restart (`ensure` refuses it till then).
+                self.refuse_restart(session_id, body)
+                raise RestartRefused(RESTART_REFUSED, message)
             if code in (409, 422):
                 raise ReconciliationRequired(
                     message, safe_message=_request_failure(wire, code), status_code=code,
@@ -272,6 +277,7 @@ class DeliveryMixin:
 from .errors import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     DeliveryPending,
     ReconciliationRequired,
+    RestartRefused,
     SessionDeleted,
     _request_failure,
     _retryable_status,
@@ -279,6 +285,7 @@ from .errors import (  # noqa: E402 -- pieces need each other; the front door lo
 )
 from .integrity import _MAX_SCRUB_PASSES, _require_safe_pending  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .media.target import log  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .restart.restart import RESTART_REFUSED  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .reconcile import _RECEIPT_RANGE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .stream_protocol import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     PROTOCOL_FRAGMENTS,

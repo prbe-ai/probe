@@ -1,0 +1,189 @@
+"""send a rewritten chat again from its first byte, as a new stream that replaces the server's (12-02 plan T5)."""
+
+from __future__ import annotations
+import time
+import uuid
+from pathlib import Path
+
+from ... import capture_gate, off_times
+
+#: A session's state while its stream is (or was last) restarted: `{"replaces": the server's stream id it
+#: replaces, "seq": the restart batch's batch_seq, "skipped": the off-time byte ranges it read past,
+#: "vouch": what `stage` judges each timed line by again (`off_times.get_vouch`), "refused": the server's 409}`.
+RESTART_STATE = "restart"
+#: Why a rewritten chat stays parked (`RestartRefused.reason`), as the doctor row shows it.
+RESTART_NOT_OFFERED = "not_offered"  # the server's receipts do not say `accepts.restart`
+RESTART_NO_STREAM = "no_stream"  # the server or this journal holds nothing of it to replace
+RESTART_GAP_OPEN = "gap_open"  # Probe is off for it now
+RESTART_ACCOUNT_SWITCH = "account_switch"  # lines it sent another team are byte ranges of the old file
+RESTART_UNTIMED = "off_times_unreadable"  # its `.offtimes` is there and does not read
+RESTART_WRONG_FILE = "wrong_file"  # another file of it is there too (R8): which one is the chat is not known
+RESTART_REFUSED = "refused"  # the server's 409 for the restart batch (another device's session, ...)
+RESTART_NOTHING_VOUCHED = "nothing_vouched"  # every line would be read past: the server keeps what it has
+
+
+class RestartMixin:
+    """Part of Journal: its methods run with `self` the Journal; compose() folds them into Journal."""
+
+    def restart_stream(
+        self,
+        session_id: str,
+        path: Path,
+        remote: dict,
+        *,
+        gaps: list,
+        cwd: str,
+        should_finalize: bool = False,
+        should_send_images: bool = False,
+    ) -> bytes | None:
+        """The session's file changed under what was sent (`SourceRewritten`): send it whole again as a new
+        stream naming the server's (`replaces_stream_id`, its first batch only). Every line Probe cannot
+        vouch was written while on is read past (`off_times.find_off_ranges`). The new identity and its
+        first batch are saved in one transaction, so a retry after a crash sends that same batch. Returns
+        it (None: nothing to send yet). RestartRefused (`RESTART_*`) when it cannot be done: parked."""
+        accepts = remote.get("accepts")
+        if not (isinstance(accepts, dict) and accepts.get("restart") is True):
+            raise RestartRefused(RESTART_NOT_OFFERED)
+        stream = remote.get("stream")
+        state = self.get(session_id)
+        if (remote.get("state") != "ready" or not isinstance(stream, dict) or not stream.get("stream_id")
+                or type(stream.get("last_seq")) is not int or state is None):
+            raise RestartRefused(RESTART_NO_STREAM)
+        # The gap file too: a verdict that stood down (an older service gates) carries none of its gaps.
+        gaps = capture_gate.normalized([*gaps, *capture_gate.read_gaps(session_id)])
+        if capture_gate.is_open(gaps) or capture_gate.is_off(session_id):
+            raise RestartRefused(RESTART_GAP_OPEN)
+        if state.get("deleted"):
+            raise SessionDeleted(session_id, newly=False)
+        previous = state.get(RESTART_STATE) if isinstance(state.get(RESTART_STATE), dict) else {}
+        carried = capture_gate.normalized(state.get(CARRIED_GAPS_STATE) or [])
+        if (carried and carried != capture_gate.normalized(previous.get("skipped") or [])) or \
+                self._load_other_team_ends(session_id):
+            # Lines of it went to another team on this computer: as the old file's bytes, not this one's.
+            raise RestartRefused(RESTART_ACCOUNT_SWITCH)
+        since, stretches = _load_vouched_times(session_id, gaps)
+        size = path.stat().st_size
+        scanned = prefix_hash(path, size)
+        skipped = off_times.find_off_ranges(path, stretches, since)
+        if size and capture_gate.normalized(skipped) == [[0, size]]:
+            raise RestartRefused(RESTART_NOTHING_VOUCHED)
+        with self.transaction():
+            state = self.get(session_id)
+            if state is None:
+                raise RestartRefused(RESTART_NO_STREAM)
+            self.conn.execute("DELETE FROM pending WHERE session_id=?", (session_id,))
+            self._drop_media(session_id)
+            for key in (
+                "snapshot_path", "historical_end", "historical_hash", "historical_complete", "conflict_wait",
+                "rebased_at", "pending_digest", CALL_MODELS_STATE, SOURCE_GONE_AT, SOURCE_GONE_NOTE,
+            ):
+                state.pop(key, None)
+            protocol, send_events = negotiate(remote)
+            state.update(
+                stream_id=str(uuid.uuid4()),
+                last_seq=stream["last_seq"],
+                source_byte_end=0,
+                source_line_end=0,
+                event_end=0,
+                prefix_sha256=EMPTY_HASH,
+                finalized=False,
+                path=str(path),
+                protocol_version=protocol,
+                send_events=send_events,
+                digest_state="not_requested",
+                error=None,
+            )
+            # Read past by every tap that knows carried ranges (fixes-1107b T7), an older one too.
+            state[CARRIED_GAPS_STATE] = skipped
+            state[RESTART_STATE] = {"replaces": stream["stream_id"], "seq": stream["last_seq"] + 1,
+                                    "skipped": skipped, "vouch": off_times.get_vouch(since, stretches),
+                                    "stale": gaps}
+            _record_terms(state, remote)
+            self._save(state)
+            body = self.stage(session_id, cwd=cwd, finalize=should_finalize, pasted_images=should_send_images)
+            if prefix_hash(path, size) != scanned:
+                # Changed again while it was read: its ranges may name other lines (rolled back, tried again).
+                raise ReconciliationRequired("the transcript changed while its restart was read")
+            return body
+
+
+    def refuse_restart(self, session_id: str, body: bytes) -> None:
+        """The server answered the restart batch `body` 409: drop it and say so in its restart state, so
+        `ensure` refuses the session (no batch is sent on every pass) until `restart_stream` runs again."""
+        with self.transaction():
+            state = self.get(session_id)
+            restart = state.get(RESTART_STATE) if state is not None else None
+            if not isinstance(restart, dict) or self.pending(session_id) != body:
+                return
+            restart["refused"] = True
+            self._save(state)
+            self.conn.execute("DELETE FROM pending WHERE session_id=?", (session_id,))
+            self._drop_media(session_id)
+
+
+def is_restart_waiting(state: dict, stream: dict | None) -> bool:
+    """Is the server's `stream` the one this session's restart replaces, its restart batch not taken yet?"""
+    restart = state.get(RESTART_STATE)
+    return (
+        isinstance(restart, dict) and isinstance(stream, dict)
+        and stream.get("stream_id") == restart.get("replaces") != state.get("stream_id")
+        and stream.get("last_seq") == state.get("last_seq") and restart.get("seq") == state.get("last_seq", -2) + 1
+    )
+
+
+def is_restart_refused(state: dict) -> bool:
+    """Is its next batch a restart batch the server refused (`refuse_restart`)? Then none is staged."""
+    restart = state.get(RESTART_STATE)
+    return isinstance(restart, dict) and bool(restart.get("refused")) and \
+        restart.get("seq") == state.get("last_seq", -2) + 1
+
+
+def get_stale_gaps(state: dict) -> list:
+    """The gaps a restart read past by their times: the old file's bytes, never this one's."""
+    restart = state.get(RESTART_STATE)
+    stale = restart.get("stale") if isinstance(restart, dict) else None
+    return stale if isinstance(stale, list) else []
+
+
+def get_restart_vouch(state: dict) -> dict | None:
+    """What a restarted stream's timed lines are judged by again as they are staged (`off_times.is_time_off`)."""
+    restart = state.get(RESTART_STATE)
+    vouch = restart.get("vouch") if isinstance(restart, dict) else None
+    return vouch if isinstance(vouch, dict) else None
+
+
+def add_replaced_stream(state: dict, body: dict) -> None:
+    """A restarted stream's first batch names the stream it replaces; no later one may (the engine's 409)."""
+    restart = state.get(RESTART_STATE)
+    if isinstance(restart, dict) and restart.get("seq") == body["batch_seq"] and restart.get("replaces"):
+        body["replaces_stream_id"] = restart["replaces"]
+
+
+def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list]:
+    """`(since, stretches)` of the session's `.offtimes`, under its gap-file lock. A gap it never timed
+    (an older writer's, or a time not kept) moves `since` to now; a stretch still open there (closed by
+    a writer that did not time it) closes now. Saved, so a later restart vouches no further; used as
+    computed even when the save fails."""
+    with capture_gate.locked(session_id):
+        try:
+            record = off_times.load_off_times(session_id)
+        except (OSError, ValueError) as exc:
+            raise RestartRefused(RESTART_UNTIMED) from exc
+        now = time.time()
+        marks = set(record["marks"]) if record else set()
+        is_untimed = any(gap[0] not in marks for gap in capture_gate.normalized(gaps))
+        stretches = [list(s) for s in record["stretches"]] if record else []
+        is_open = bool(stretches) and stretches[-1][1] is None
+        since = now if is_untimed else float(record["since"]) if record else off_times.save_off_times_start()
+        if is_open:
+            stretches[-1][1] = now
+        if record is None or is_untimed or is_open:
+            off_times.save_off_time(session_id, since=since, on_at=now if is_open else None)
+        return since, stretches
+
+from ..ensure import CARRIED_GAPS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..errors import ReconciliationRequired, RestartRefused, SessionDeleted  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..harness import CALL_MODELS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..integrity import EMPTY_HASH, prefix_hash  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..missing_source import SOURCE_GONE_AT, SOURCE_GONE_NOTE  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..stream_protocol import _record_terms, negotiate  # noqa: E402 -- pieces need each other; the front door loads this one first

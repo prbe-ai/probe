@@ -66,6 +66,7 @@ from .ensure import EnsureMixin
 from .media.media import MediaUploadMixin
 from .missing_source import MissingSourceMixin
 from .reconcile import ReconcileMixin
+from .restart.restart import RestartMixin
 from .stage import StageMixin
 from .stream_protocols.fragments import FragmentBuilderMixin, _FRAGMENT_SESSIONS
 #: Beside a journal: the destination its folder's name is the hash of
@@ -84,6 +85,7 @@ class Journal(
     DeliveryMixin,
     ReconcileMixin,
     MissingSourceMixin,
+    RestartMixin,
 ):
     def __init__(
         self,

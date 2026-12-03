@@ -65,6 +65,10 @@ class Server:
         #: stream's protocol-2 batch 0 gets 409 `protocol 2 retired`.
         self.retire_protocol2 = False
         self.streams: dict[str, int] = {}  # session id -> the protocol it is pinned to
+        #: The engine with restarts (prbe-knowledge #719): receipts name each session's stream and
+        #: `accepts.restart`; a batch under another stream_id is taken only as its restart.
+        self.restarts = False
+        self.stream_rows: dict[str, dict] = {}
         server = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -87,6 +91,8 @@ class Server:
                 if sid in server.deleted and server.receipts_410:
                     return self._answer(410, _deleted_body(sid))
                 state = "deleted" if sid in server.deleted else "absent"
+                row = server.stream_rows.get(sid) if server.restarts else None
+                state = "ready" if row and state == "absent" else state
                 answer = dict(
                     protocol_version=2,
                     customer_id=CUSTOMER,
@@ -98,6 +104,10 @@ class Server:
                 )
                 if server.accepts is not None:
                     answer["accepts"] = server.accepts
+                if row:
+                    answer["stream"] = dict(row)
+                    answer["protocol_version"] = server.streams[sid]
+                    answer["accepts"] = dict(answer.get("accepts") or {}, restart=True)
                 self._answer(200, answer)
 
             def do_POST(self):
@@ -112,6 +122,22 @@ class Server:
                 if "protocol_version" not in data:
                     return self._answer(202, {"status": "accepted"})
                 protocol = data["protocol_version"]
+                row = server.stream_rows.get(sid) if server.restarts else None
+                if row and row["stream_id"] != data["stream_id"] and not (
+                    data.get("replaces_stream_id") == row["stream_id"] and data["batch_seq"] == row["last_seq"] + 1
+                    and data["source_byte_start"] == 0
+                ):
+                    return self._answer(409, {"detail": "session owned by another stream; reconcile receipts first"})
+                if row and data.get("replaces_stream_id") and row["stream_id"] == data["stream_id"] \
+                        and (sid, data["batch_seq"]) not in server.accepted:
+                    return self._answer(409, {"detail": "only a new stream's first batch may replace a stream"})
+                if server.restarts:
+                    server.stream_rows[sid] = {
+                        "stream_id": data["stream_id"], "last_seq": data["batch_seq"],
+                        "source_byte_end": data["source_byte_end"], "source_line_end": data["source_line_end"],
+                        "event_end": data["event_end"], "prefix_sha256": data["prefix_sha256"],
+                        "finalized": bool(data.get("finalize")),
+                    }
                 if sid not in server.streams:
                     if protocol == 2 and server.retire_protocol2:
                         return self._answer(409, {"detail": "protocol 2 retired"})

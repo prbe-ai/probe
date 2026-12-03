@@ -27,6 +27,8 @@ _FIELDS = (
     "provenance",
     "snapshot_byte_end",
     "snapshot_sha256",
+    # Only a restarted stream's first batch (`Journal.restart_stream`); the engine digests it too.
+    "replaces_stream_id",
 )
 
 

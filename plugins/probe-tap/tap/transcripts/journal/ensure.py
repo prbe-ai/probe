@@ -283,6 +283,12 @@ class EnsureMixin:
                 # pasted images follow the server, batch by batch (the engine
                 # folds mixed versions); the protocol never does.
                 _record_terms(state, remote)
+                if is_restart_waiting(state, remote.get("stream")):
+                    if state[RESTART_STATE].get("refused"):
+                        # The server would not take it (`refuse_restart`): tried again by the next restart only.
+                        raise RestartRefused(RESTART_REFUSED, "the server would not take its restart")
+                    # Its restart batch is not taken yet (`restart_stream`): the server's stream is the one it replaces.
+                    remote = {**remote, "stream": None}
                 stream = remote.get("stream")
                 if stream and stream["stream_id"] != state["stream_id"]:
                     if not continue_server_stream or reconcile_body is not None:
@@ -509,6 +515,7 @@ def _load_sent_end(db_path: Path, session_id: str) -> tuple[int, str] | None:
 from .errors import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     DeliveryPending,
     ReconciliationRequired,
+    RestartRefused,
     SourceRewritten,
     _validate_history,
 )
@@ -523,3 +530,4 @@ from .stream_protocol import (  # noqa: E402 -- pieces need each other; the fron
 )
 from .stream_protocols.fragments import _FRAGMENT_SESSIONS  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .missing_source import SOURCE_GONE_AT, SOURCE_GONE_NOTE  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .restart.restart import RESTART_REFUSED, RESTART_STATE, is_restart_waiting  # noqa: E402 -- pieces need each other; the front door loads this one first

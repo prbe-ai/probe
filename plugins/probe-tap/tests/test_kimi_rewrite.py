@@ -168,7 +168,8 @@ def test_its_own_rewritten_chat_tells_the_service_and_the_loop_keeps_running(
     assert len(said) == 1
     size = config.transcript_path.stat().st_size
     assert said[0]["facts"] == {"failure": "changed", "acked_end": size, "checked_end": size,
-                                "size": size, "same_path": True}
+                                "size": size, "same_path": True,
+                                "restart": "not_offered"}  # a server before restarts (T5) parks it
     assert len(server.posts(config.session_id)) == 1
 
 
@@ -200,3 +201,27 @@ def test_the_rewrite_facts_name_the_staged_end_and_a_shorter_file(daemon, server
         assert not journal.is_same_source("no-such-chat", original)
     finally:
         journal.close()
+
+
+def test_its_own_rewritten_chat_is_sent_again_as_a_new_stream(daemon, server, monkeypatch, tmp_path) -> None:
+    """12-02 plan T5: on a server that takes restarts, the loop's own chat whose wire was rewritten is
+    sent again whole as a new stream naming the old one (first batch only), and nothing is parked."""
+    from tap import hosted
+
+    config, storage = daemon
+    server.restarts = True
+    # This machine timed its off stretches from before the fixture's lines (none were off).
+    (tmp_path / "xdg-state" / "probe").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "xdg-state" / "probe" / "off-times-since").write_text("0")
+    published = []
+    config.waiting = published.append
+    _run(monkeypatch, config, storage, ticks=6,
+         on_first_sleep=lambda: _rewrite_protocol_version(config.transcript_path))
+    posts = server.posts(config.session_id)
+    assert [p["batch_seq"] for p in posts] == [0, 1, 2]
+    first, restart, final = posts
+    # Its finalize at the loop's end goes on the new stream and names nothing (the engine's 409 if it did).
+    assert final["finalize"] is True and final["stream_id"] == restart["stream_id"] and "replaces_stream_id" not in final
+    assert restart["replaces_stream_id"] == first["stream_id"] != restart["stream_id"]
+    assert restart["source_byte_start"] == 0 and restart["source_byte_end"] == config.transcript_path.stat().st_size
+    assert published and not [r for r in published if r and r["text"] == hosted.WAITING_REWRITTEN]

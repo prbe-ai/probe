@@ -736,6 +736,11 @@ def is_live(state: dict | None) -> bool:
 #: A session's gap file (`probe.service.capture_gate`): the stretches of its
 #: transcript written while Probe was off, which are never to be uploaded.
 GAPS_SUFFIX = ".gaps"
+#: When a session was off, as times (`probe.foundation.transcripts.off_times`): what a rewritten chat
+#: sent again reads past, so it is kept while it says anything (`_should_keep_off_times`).
+OFF_TIMES_SUFFIX = ".offtimes"
+#: This machine's off-times start, beside the sessions folder (`off_times.OFF_TIMES_START_NAME`).
+OFF_TIMES_START_NAME = "off-times-since"
 #: What a kept session keeps: its gap file and its switch (what says it was off).
 KEPT_SUFFIXES = (GAPS_SUFFIX, ".state")
 #: A gap file that names no transcript (or does not read) goes after this long.
@@ -763,6 +768,32 @@ def _keeps_gaps(path: str, mtime: float, now: float) -> bool:
     return now - mtime < UNKNOWN_TRANSCRIPT_KEEP_SECONDS
 
 
+def _should_keep_off_times(path: str, start: float | None) -> bool:
+    """Does this off-times record still say something a restart of its chat must read past: a stretch, or
+    a `since` later than this machine's `start` (`OFF_TIMES_START_NAME`)? Then it is kept whatever its age,
+    and whether or not the file it names is there (a Codex rollout moves; the chat goes on in another). A
+    record that does not read, or a machine start that does not, keeps it too."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return True
+    stretches = data.get("stretches") if isinstance(data, dict) else None
+    since = data.get("since") if isinstance(data, dict) else None
+    if not isinstance(stretches, list) or stretches or start is None:
+        return True
+    return type(since) not in (int, float) or since > start
+
+
+def _read_off_times_start() -> float | None:
+    """This machine's off-times start (`off_times.save_off_times_start`), or None when it does not read."""
+    try:
+        with open(sessions_dir().parent / OFF_TIMES_START_NAME, encoding="utf-8") as handle:
+            return float(handle.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
 def prune(max_age_seconds: float = MAX_AGE_SECONDS) -> None:
     """Drop markers for sessions long finished. Never raises.
 
@@ -772,7 +803,9 @@ def prune(max_age_seconds: float = MAX_AGE_SECONDS) -> None:
 
     A session whose gap file still holds a gap (`_keeps_gaps`) keeps that file
     and its `.state` (what says it was off) whatever their age; its other
-    files go as any session's do. A gap file that is done with goes now. A
+    files go as any session's do. A gap file that is done with goes now. An
+    off-times record that still holds a stretch or a later `since`
+    (`_should_keep_off_times`) is kept whatever its age, and goes as any file does once it does not. A
     session that still lives (`_is_session_live`) keeps every file, whatever
     its age: a live session's `.state` is its switch, and its daemon stops
     60 s after the switch goes (Anthrogen 11-04: a 30-day-old session lost it).
@@ -784,6 +817,7 @@ def prune(max_age_seconds: float = MAX_AGE_SECONDS) -> None:
             entries = list(listing)
         kept: set[str] = set()
         live: dict[str, bool] = {}
+        start = _read_off_times_start()
         for entry in entries:
             if not entry.name.endswith(GAPS_SUFFIX):
                 continue
@@ -802,6 +836,8 @@ def prune(max_age_seconds: float = MAX_AGE_SECONDS) -> None:
                 if suffix is not None and entry.name[: -len(suffix)] in kept:
                     continue
                 if not entry.is_file() or entry.stat().st_mtime >= cutoff:
+                    continue
+                if entry.name.endswith(OFF_TIMES_SUFFIX) and _should_keep_off_times(entry.path, start):
                     continue
                 session_id = _get_session_id(entry.name)
                 if session_id not in live:

@@ -39,6 +39,15 @@ class SourceRewritten(ReconciliationRequired):
     """
 
 
+class RestartRefused(SourceRewritten):
+    """A rewritten chat that cannot be sent again as a new stream (`Journal.restart_stream`): it stays
+    parked as a `SourceRewritten` does. `reason` is one of `restart.RESTART_*`, for the doctor row."""
+
+    def __init__(self, reason: str, message: str | None = None, **kwargs):
+        super().__init__(message or f"the rewritten chat cannot be sent again: {reason}", **kwargs)
+        self.reason = reason
+
+
 class SourceMissing(ReconciliationRequired):
     """The session's own transcript file is gone (an import's deleted staging
     copy, an archived or deleted rollout). Nothing more can be read from it, so

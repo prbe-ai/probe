@@ -6,7 +6,7 @@ import json
 from contextlib import nullcontext, suppress
 from pathlib import Path
 
-from .. import capture_gate
+from .. import capture_gate, off_times
 from ..sanitizers.claude_code import call_models
 from ..transcripts import nesting_exceeds
 from ..pinned import open_transcript
@@ -57,9 +57,11 @@ class StageMixin:
             # Probe off: nothing new while the switch reads `off` (or an off
             # stretch is still open); the lines of its stretches go as nothing.
             gate = capture_gate.verdict(session_id)
-            if gate.blocked:
-                return None
-            skip = gate.gaps
+            if gate.blocked or is_restart_refused(state):
+                return None  # (or the server refused its restart: none is sent until the next one)
+            stale = get_stale_gaps(state)
+            # A restarted stream's older gaps are the old file's bytes: read past here by their times.
+            skip = [gap for gap in gate.gaps if gap not in stale] if stale else gate.gaps
             carried = capture_gate.normalized(state.get(CARRIED_GAPS_STATE) or [])
             if carried:
                 # An account switch: what this computer sent another team of this chat stays there.
@@ -170,6 +172,7 @@ class StageMixin:
                 if historic:
                     body["snapshot_byte_end"] = state["historical_end"]
                     body["snapshot_sha256"] = state["historical_hash"]
+                add_replaced_stream(state, body)
                 if module is None:
                     if not final:
                         body["events"] = events
@@ -250,6 +253,7 @@ class StageMixin:
     ):
         """Read the transcript from the cursor into this batch: its events, until the batch is full.
         Returns (end, event_no, lines, records) where the read stopped."""
+        vouch = get_restart_vouch(state)
         with call_models(models) if models is not None else nullcontext(), open_transcript(path) as handle:
             handle.seek(end)
             while True:
@@ -281,6 +285,11 @@ class StageMixin:
                                 "historical transcript has an incomplete trailing line"
                             )
                         break
+                    if not skipped and vouch is not None:
+                        # A restarted stream: a line whose own time says it may have been written while
+                        # off goes as nothing, wherever it now sits in the file (T5).
+                        moment = off_times.get_line_time(raw)
+                        skipped = moment is not None and off_times.is_time_off(moment, vouch)
                     line = None
                     try:
                         if skipped:
@@ -420,6 +429,7 @@ from .media.media import (  # noqa: E402 -- pieces need each other; the front do
     named_media,
     oversize_line_event,
 )
+from .restart.restart import add_replaced_stream, get_restart_vouch, get_stale_gaps, is_restart_refused  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .stream_protocol import _stream_fragment_version, _stream_protocol  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .stream_protocols.events import MAX_BODY_BYTES, MAX_SOLO_EVENT_BYTES  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .stream_protocols.fragments import (  # noqa: E402 -- pieces need each other; the front door loads this one first
