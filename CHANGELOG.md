@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.751.0
+
+- **Harbor trial rereads name their task and episode, to a server that takes them.** So a trial still shows if its generator part is lost. The SDK sends these fields only to a server declaring `samples_reread_task`; an older server gets the turns alone and accepts the batch.
+- **A live Codex chat with two transcript files is recorded from the one Codex writes.** When a chat had two
+  rollout files and Probe's saved one was not the file Codex was writing, the live chat stopped recording
+  ("its transcript changed after Probe read it", `wrong_file`) and nothing picked it up. Probe now reads the
+  file Codex holds open for writing (else the one written last, else the first by name as before) and, when
+  that is not the saved one, sends it again from the start with the server's copy kept and lines written
+  while off left out. A chat already stopped this way records again when its recorder next starts, e.g.
+  after this update. Tap 0.10.95.
+
 ## 0.750.0
 
 - verl keeps two more things when a job ends. The fully async rollouter's last validation pass, which verl runs after the rollouter stops generating, is recorded and then its session finishes, so the launcher waits for it to finish sending. verl's agent-loop and reward workers now join the run without waiting on the server: when the server is slow or down as many workers join at once, their writes are kept on disk and sent once it answers, instead of running unrecorded.
