@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.744.0
+
+- Harbor plugin: a killed or stopped `harbor run --plugin probe` job no longer loses its trials' turns and files. Each finished trial is saved beside the job folder (`<job dir>.probe-capture/`) right after Harbor's secret scrub, its turns are sent before any file, and the job's end waits up to `--pk upload_wait` seconds (default 30 min) for the rest. A SIGTERM or an unfinished wait prints how many trials are left and the one command that sends them: `probe trial drain <folder>`.
+- `probe trial drain` sends up to 4 trials at once (`--concurrency`), prints a line per trial, names any trial saved before Harbor's scrub (it sends none of it) and exits 2 when anything is left. A file the secret check refuses no longer holds its trial back.
+- `episodes` views `stats` and `tasks` now narrow to `task` (a task instance id from view=tasks) instead of silently answering for the whole run; a `task_key` there is refused naming the views that take one, and view `live` refuses `task`. A default `stats` read's three reads (`rows`, `rows_every_split`, `step_episode_means`) now describe one moment of a live run: the later two read at the snapshot `rows` saw, are read again once if the run moved on, and otherwise say so. `step_episode_means` reads only the steps the rows cover. The `population` line no longer calls `rows` the trainer's reward when an `include` adds outcomes the trainer did not train on, and names the Episodes tab's means only beside rows they are read for. The SDK's `get_sample_stats` takes `task`, `evidence_snapshot` and `should_pin_snapshot`, `list_sample_tasks` takes `task`, and `get_episode_rewards` takes `step_from` and `step_to`.
+- `episodes` views that answer for the whole run (`capture`, `weights`, `best_checkpoint`, `points`, `points_capture`) refuse a `task` instead of answering run-wide numbers as that task's.
+
 ## 0.743.0
 
 - No user-facing changes.
