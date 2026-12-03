@@ -114,6 +114,11 @@ from .restart.restart import (
     RestartMixin as RestartMixin,
     is_restart_waiting as is_restart_waiting,
     add_replaced_stream as add_replaced_stream,
+    get_restart_text as get_restart_text,
+    RESTART_WHOLE_TEXT as RESTART_WHOLE_TEXT,
+    KEEPS_PREVIOUS as KEEPS_PREVIOUS,
+    KEEPS_PREVIOUS_OFFER as KEEPS_PREVIOUS_OFFER,
+    RESTART_KEEPS_HISTORY as RESTART_KEEPS_HISTORY,
 )
 from .stage import MEDIA_SPOOL_CAP_BYTES as MEDIA_SPOOL_CAP_BYTES, StageMixin as StageMixin
 from .stream_protocol import (

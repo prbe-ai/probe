@@ -3,14 +3,19 @@
 from __future__ import annotations
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from ... import capture_gate, off_times
 
 #: A session's state while its stream is (or was last) restarted: `{"replaces": the server's stream id it
 #: replaces, "seq": the restart batch's batch_seq, "skipped": the off-time byte ranges it read past,
-#: "vouch": what `stage` judges each timed line by again (`off_times.get_vouch`), "refused": the server's 409}`.
+#: "vouch": what `stage` judges each timed line by again (`off_times.get_vouch`), "refused": the server's 409,
+#: "keeps_previous": the restart batch asks the server to keep its copy and add the new lines after it}`.
 RESTART_STATE = "restart"
+#: The restart batch's flag, and the receipts' `accepts` key that offers it (prbe-knowledge, 12-02 plan D2 = C).
+KEEPS_PREVIOUS = "keeps_previous"
+KEEPS_PREVIOUS_OFFER = "restart_keeps_previous"
 #: Why a rewritten chat stays parked (`RestartRefused.reason`), as the doctor row shows it.
 RESTART_NOT_OFFERED = "not_offered"  # the server's receipts do not say `accepts.restart`
 RESTART_NO_STREAM = "no_stream"  # the server or this journal holds nothing of it to replace
@@ -20,8 +25,9 @@ RESTART_UNTIMED = "off_times_unreadable"  # its `.offtimes` is there and does no
 RESTART_WRONG_FILE = "wrong_file"  # another file of it is there too (R8): which one is the chat is not known
 RESTART_REFUSED = "refused"  # the server's 409 for the restart batch (another device's session, ...)
 RESTART_NOTHING_VOUCHED = "nothing_vouched"  # every line would be read past: the server keeps what it has
-#: Lines from before Probe kept off times would be read past while the server holds a copy: the new stream
-#: would hide what the server already has, so the server keeps it (12-02 plan T5, D2).
+#: Lines from before Probe kept off times would be read past while the server holds a copy, and the server
+#: cannot keep its copy under the new stream (no `accepts.restart_keeps_previous`): the new stream would
+#: hide what the server already has, so the server keeps it (12-02 plan T5, D2).
 RESTART_KEEPS_HISTORY = "keeps_history"
 #: Each reason in plain words, as `probe doctor`'s row for a stopped chat says it.
 RESTART_WORDS = {
@@ -53,9 +59,11 @@ class RestartMixin:
     ) -> bytes | None:
         """The session's file changed under what was sent (`SourceRewritten`): send it whole again as a new
         stream naming the server's (`replaces_stream_id`, its first batch only). Every line Probe cannot
-        vouch was written while on is read past (`off_times.find_off_ranges`). The new identity and its
-        first batch are saved in one transaction, so a retry after a crash sends that same batch. Returns
-        it (None: nothing to send yet). RestartRefused (`RESTART_*`) when it cannot be done: parked."""
+        vouch was written while on is read past (`off_times.find_off_ranges`). A chat begun before Probe
+        timed it here asks the server to keep its copy and add the new lines after it (`keeps_previous`),
+        when the server offers that. The new identity and its first batch are saved in one transaction,
+        so a retry after a crash sends that same batch. Returns it (None: nothing to send yet).
+        RestartRefused (`RESTART_*`) when it cannot be done: parked."""
         accepts = remote.get("accepts")
         if not (isinstance(accepts, dict) and accepts.get("restart") is True):
             raise RestartRefused(RESTART_NOT_OFFERED)
@@ -84,7 +92,9 @@ class RestartMixin:
         skipped = off_times.find_off_ranges(path, stretches, since, anchor_ends)
         if size and capture_gate.normalized(skipped) == [[0, size]]:
             raise RestartRefused(RESTART_NOTHING_VOUCHED)
-        if skipped and int(stream.get("source_byte_end") or 0) > 0 and off_times.is_begun_before(path, since, size):
+        keeps_previous = bool(skipped) and int(stream.get("source_byte_end") or 0) > 0 and \
+            off_times.is_begun_before(path, since, size)
+        if keeps_previous and accepts.get(KEEPS_PREVIOUS_OFFER) is not True:
             # Lines from before `since` are read past: the engine would rebuild the chat without them (DESIGN.md, D2).
             raise RestartRefused(RESTART_KEEPS_HISTORY)
         with self.transaction():
@@ -118,6 +128,9 @@ class RestartMixin:
             state[RESTART_STATE] = {"replaces": stream["stream_id"], "seq": stream["last_seq"] + 1,
                                     "skipped": skipped, "vouch": off_times.get_vouch(since, stretches, anchor_ends),
                                     "stale": gaps}
+            if keeps_previous:
+                # The server keeps what it has and adds these lines after it (identical ones dropped).
+                state[RESTART_STATE][KEEPS_PREVIOUS] = True
             _record_terms(state, remote)
             self._save(state)
             body = self.stage(session_id, cwd=cwd, finalize=should_finalize, pasted_images=should_send_images)
@@ -173,10 +186,34 @@ def get_restart_vouch(state: dict) -> dict | None:
 
 
 def add_replaced_stream(state: dict, body: dict) -> None:
-    """A restarted stream's first batch names the stream it replaces; no later one may (the engine's 409)."""
+    """A restarted stream's first batch names the stream it replaces, and whether the server keeps its copy;
+    no later one may (the engine's 409)."""
     restart = state.get(RESTART_STATE)
     if isinstance(restart, dict) and restart.get("seq") == body["batch_seq"] and restart.get("replaces"):
         body["replaces_stream_id"] = restart["replaces"]
+        if restart.get(KEEPS_PREVIOUS) is True:
+            body[KEEPS_PREVIOUS] = True
+
+
+#: A whole restart's log line (`get_restart_text`), and the line when the journal cannot be read.
+RESTART_WHOLE_TEXT = "sent again whole as a new stream, its off times read past"
+
+
+def get_restart_text(state: dict) -> str:
+    """How its last restart sent the chat again, in plain words (the tap's and the service's log line)."""
+    restart = state.get(RESTART_STATE)
+    if not (isinstance(restart, dict) and restart.get(KEEPS_PREVIOUS) is True):
+        return RESTART_WHOLE_TEXT
+    vouch = restart.get("vouch")
+    since = vouch.get("since") if isinstance(vouch, dict) else None
+    when = "Probe began timing it here"
+    if isinstance(since, (int, float)) and not isinstance(since, bool):
+        try:
+            when = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        except (OverflowError, OSError, ValueError):
+            pass  # a time no clock names: said in words
+    return (f"sent again with the server's earlier copy kept; only the lines written since {when} are added, "
+            "its off times read past")
 
 
 def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list]:

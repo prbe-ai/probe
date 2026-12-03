@@ -99,7 +99,9 @@ from tap.transcripts.journal import (
     SessionDeleted,
     SourceMissing,
     SourceRewritten,
+    RESTART_WHOLE_TEXT,
     Wire,
+    get_restart_text,
     recoverable,
 )
 from tap.storage import FileOffset, Storage
@@ -626,9 +628,18 @@ def _restart_own_chat(
     except Exception as error:  # noqa: BLE001 -- parked as before; tried again by the next process
         log.warning("session %s: its rewritten transcript could not be sent again: %s", session_id, _safe_detail(error))
         return type(error).__name__
-    log.warning("session %s: its transcript changed after Probe read it; sent again whole as a new stream, "
-                "its off times read past", session_id)
+    log.warning("session %s: its transcript changed after Probe read it; %s", session_id,
+                _get_restart_text(journal, session_id))
     return None
+
+
+def _get_restart_text(journal: Journal, session_id: str) -> str:
+    """How the restart sent it again (`journal.get_restart_text`); the plain line when it cannot be read.
+    Never raises: the restart is already sent."""
+    try:
+        return get_restart_text(journal.get(session_id) or {})
+    except Exception:  # noqa: BLE001 -- only the log line is at stake
+        return RESTART_WHOLE_TEXT
 
 
 def _get_rewrite_facts(journal: Journal | None, session_id: str, path: Path) -> dict | None:

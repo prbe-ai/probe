@@ -285,3 +285,47 @@ def test_the_own_chat_says_why_after_another_loop_noted_its_rewrite(caplog) -> N
     lines = [r.getMessage() for r in caplog.records]
     assert len(lines) == 2 and lines[0].endswith("not sent again: refused"), lines
     assert lines[1].endswith("capture of this session stopped") and "unknown" not in lines[1], lines
+
+
+@pytest.mark.parametrize("kept", [True, False], ids=["keeps-previous", "whole"])
+def test_the_own_chats_restart_line_says_whether_the_servers_copy_was_kept(kept, monkeypatch, caplog) -> None:
+    """12-02 plan D2 = C: a chat older than this machine's off times is sent again with the server's earlier
+    copy kept and only the lines since `since` added; the tap's line says that, not "sent again whole"."""
+    own = "own-chat"
+    restart = {"keeps_previous": True, "vouch": {"since": 1764669600.0}} if kept else {"vouch": {"since": None}}
+    rows: dict[str, dict] = {own: {"path": "/own.jsonl"}}
+    journal = SimpleNamespace(get=lambda sid: rows.get(sid),
+                              restart_stream=lambda *a, **kw: rows[own].update(restart=restart))
+    config = SimpleNamespace(session_id=own, transcript_path=Path("/own.jsonl"), cwd=Path("/"))
+    wire = SimpleNamespace(source="kimi_code", receipts=lambda sid: {})
+    monkeypatch.setattr(tapmain.capture_gate, "verdict", lambda sid: SimpleNamespace(blocked=False, gaps=[]))
+    monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
+    with caplog.at_level(logging.WARNING, logger=tapmain.log.name):
+        assert tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed")) is None
+    line = caplog.records[-1].getMessage()
+    if kept:
+        assert line.endswith("sent again with the server's earlier copy kept; only the lines written since "
+                             "2025-12-02 10:00 UTC are added, its off times read past"), line
+    else:
+        assert line.endswith("sent again whole as a new stream, its off times read past"), line
+
+
+def test_the_own_chats_restart_line_never_raises_after_the_restart_was_sent(monkeypatch, caplog) -> None:
+    """The restart is sent; a journal that then cannot be read only costs the line its detail."""
+    own = "own-chat"
+    reads = iter([{"path": "/own.jsonl"}, {"path": "/own.jsonl"}])
+
+    def get(sid):
+        try:
+            return next(reads)
+        except StopIteration:
+            raise RuntimeError("journal gone") from None
+
+    journal = SimpleNamespace(get=get, restart_stream=lambda *a, **kw: None)
+    config = SimpleNamespace(session_id=own, transcript_path=Path("/own.jsonl"), cwd=Path("/"))
+    wire = SimpleNamespace(source="kimi_code", receipts=lambda sid: {})
+    monkeypatch.setattr(tapmain.capture_gate, "verdict", lambda sid: SimpleNamespace(blocked=False, gaps=[]))
+    monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
+    with caplog.at_level(logging.WARNING, logger=tapmain.log.name):
+        assert tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed")) is None
+    assert caplog.records[-1].getMessage().endswith(tapmain.RESTART_WHOLE_TEXT)
