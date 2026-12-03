@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.760.0
+
+- **The MCP `episodes` tool opens either writing of a resumed step's episode.** A resumed run can write a step twice, and the step list shows a key written in both as two rows, each with `epoch_of`. `episodes` view=episode now takes `epoch_of` beside `episode` and opens that row's writing; without it, it reads the newest as before.
+- **`probe episodes` tells a resumed step's two rows of one key apart and opens either.** `episodes list` adds an EPOCH_OF column when a row has one (the older writing's marked "(before resume)"; a one-writing step's table is unchanged), `episodes episode` names the writing it read, and `episodes episode RUN KEY --epoch-of ID` opens that row's writing.
+
 ## 0.759.0
 
 - **`probe-research[harbor]` now allows Harbor 0.27.** The extra is `harbor>=0.20,<0.28`; Harbor 0.27.0 installs beside it and passes the connector contract check.
