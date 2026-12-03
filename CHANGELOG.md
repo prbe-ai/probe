@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.733.0
+
+- A chat whose transcript changed after Probe read it keeps its "stuck since" time across service restarts, so the hourly stalled-capture report names it on time; an ended one stops being retried once its own session state is pruned (halted 30 days and nothing of it written since).
+- Restarting a rewritten chat reads its transcript's times through the same checked open as every other transcript read, so a transcript swapped for a link or a pipe is refused instead of followed or hanging the restart.
+
 ## 0.732.0
 
 - On the Episodes tab, "why did these fail?" is answered about the list on screen: the agent names its rows, says how many episodes the list matches, and keeps the whole step's failures apart instead of giving them as the list's cause.
