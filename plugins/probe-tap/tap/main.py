@@ -602,8 +602,9 @@ def _restart_own_chat(
     journal: Journal | None, c: cfg.WatchConfig, wire: Wire, session_id: str, exc: SourceRewritten
 ) -> str | None:
     """The loop's own chat's file changed under what was sent: send it whole again as a new stream
-    (`Journal.restart_stream`, 12-02 plan T5). None when it was; else why not (a `RESTART_*`, "" for a
-    chat not this loop's), and the chat is parked (`_note_rewritten`). Never raises (called from an `except`)."""
+    (`Journal.restart_stream`, 12-02 plan T5). None when it was, or when it moved while it was judged (judged
+    again on the next pass); else why not (a `RESTART_*`, "" for a chat not this loop's), and the chat is parked
+    (`_note_rewritten`). Never raises (called from an `except`)."""
     if isinstance(exc, RestartRefused):
         return exc.reason  # the server would not take it: never tried again in this pass
     if journal is None or session_id != c.session_id:
@@ -625,6 +626,13 @@ def _restart_own_chat(
         )
     except RestartRefused as refused:
         return refused.reason
+    except SourceRewritten as error:
+        log.warning("session %s: its rewritten transcript could not be sent again: %s", session_id, _safe_detail(error))
+        return type(error).__name__
+    except ReconciliationRequired as error:
+        # Another process restarted it meanwhile, or the file changed while it was read: not parked.
+        log.info("session %s: its restart is judged again on the next pass: %s", session_id, _safe_detail(error))
+        return None
     except Exception as error:  # noqa: BLE001 -- parked as before; tried again by the next process
         log.warning("session %s: its rewritten transcript could not be sent again: %s", session_id, _safe_detail(error))
         return type(error).__name__

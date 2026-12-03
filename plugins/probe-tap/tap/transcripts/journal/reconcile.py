@@ -356,6 +356,8 @@ class ReconcileMixin:
                 carried_history=history,
             )
             rebuilt.update(kept, rebased_at=time.time())
+            if rebuilt["stream_id"] == state.get("stream_id") and COPY_BEGUN_STATE in state:
+                rebuilt[COPY_BEGUN_STATE] = state[COPY_BEGUN_STATE]  # the same copy began when it did
             self._save(rebuilt)
         return rebuilt
 from .delivery import REBASE_COOLDOWN_SECONDS  # noqa: E402 -- pieces need each other; the front door loads this one first
@@ -366,6 +368,7 @@ from .errors import (  # noqa: E402 -- pieces need each other; the front door lo
     SessionDeleted,
     SourceRewritten,
 )
+from .restart.restart import COPY_BEGUN_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .integrity import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     _continues,
     _scrub_content,

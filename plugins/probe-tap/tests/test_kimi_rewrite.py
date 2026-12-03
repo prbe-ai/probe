@@ -329,3 +329,21 @@ def test_the_own_chats_restart_line_never_raises_after_the_restart_was_sent(monk
     with caplog.at_level(logging.WARNING, logger=tapmain.log.name):
         assert tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed")) is None
     assert caplog.records[-1].getMessage().endswith(tapmain.RESTART_WHOLE_TEXT)
+
+
+@pytest.mark.parametrize("error", ["moved", "rewritten"])
+def test_the_own_chat_is_parked_only_when_its_restart_cannot_be_tried_again(error, monkeypatch) -> None:
+    """Another process restarted it while this one judged it (`ReconciliationRequired`): judged again on the
+    next pass, not parked. A rewrite under the restart itself still parks it."""
+    own = "own-chat"
+
+    def restart_stream(*a, **kw):
+        raise ReconciliationRequired("the session moved while its restart was judged") if error == "moved" else SourceRewritten("again")
+
+    journal = SimpleNamespace(get=lambda sid: {"path": "/own.jsonl"}, restart_stream=restart_stream)
+    config = SimpleNamespace(session_id=own, transcript_path=Path("/own.jsonl"), cwd=Path("/"))
+    wire = SimpleNamespace(source="kimi_code", receipts=lambda sid: {})
+    monkeypatch.setattr(tapmain.capture_gate, "verdict", lambda sid: SimpleNamespace(blocked=False, gaps=[]))
+    monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
+    said = tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed"))
+    assert said == (None if error == "moved" else "SourceRewritten")

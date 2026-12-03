@@ -281,6 +281,8 @@ class EnsureMixin:
                     self._update_carried_gaps(state, path)
                 _record_terms(state, remote)
                 self._validate_source(state, path)
+                if not remote.get("stream"):
+                    begin_copy(state, path)  # what a later restart judges the server's copy by
             else:
                 self._validate_source(state, path)
                 # Fresh terms for the next batches: a fragment version and
@@ -534,4 +536,4 @@ from .stream_protocol import (  # noqa: E402 -- pieces need each other; the fron
 )
 from .stream_protocols.fragments import _FRAGMENT_SESSIONS  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .missing_source import SOURCE_GONE_AT, SOURCE_GONE_NOTE  # noqa: E402 -- pieces need each other; the front door loads this one first
-from .restart.restart import RESTART_REFUSED, RESTART_STATE, get_restart_scanned, is_restart_waiting  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .restart.restart import RESTART_REFUSED, RESTART_STATE, begin_copy, get_restart_scanned, is_restart_waiting  # noqa: E402 -- pieces need each other; the front door loads this one first

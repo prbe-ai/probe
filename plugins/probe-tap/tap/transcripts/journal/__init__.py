@@ -119,6 +119,8 @@ from .restart.restart import (
     KEEPS_PREVIOUS as KEEPS_PREVIOUS,
     KEEPS_PREVIOUS_OFFER as KEEPS_PREVIOUS_OFFER,
     RESTART_KEEPS_HISTORY as RESTART_KEEPS_HISTORY,
+    KEEPS_STATE as KEEPS_STATE,
+    COPY_BEGUN_STATE as COPY_BEGUN_STATE,
 )
 from .stage import MEDIA_SPOOL_CAP_BYTES as MEDIA_SPOOL_CAP_BYTES, StageMixin as StageMixin
 from .stream_protocol import (
