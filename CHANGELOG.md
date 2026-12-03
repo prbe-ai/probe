@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.732.0
+
+- On the Episodes tab, "why did these fail?" is answered about the list on screen: the agent names its rows, says how many episodes the list matches, and keeps the whole step's failures apart instead of giving them as the list's cause.
+- A chat that began before this update and whose transcript later changes keeps the copy the server already holds: Probe no longer replaces it with only the lines written after the update. It stops with the reason `keeps_history`, and chats begun after the update are still sent again whole.
+
 ## 0.731.0
 
 - **A chat whose transcript changed after Probe read it is recorded again.** When the Probe server
