@@ -47,7 +47,8 @@ class StageMixin:
             _validate_history(state, expected_history)
             if not state.get("cwd") and cwd and Path(cwd).is_absolute():
                 state["cwd"] = cwd
-            self._validate_source(state, Path(state["path"]))
+            # A restarted stream's scanned bytes: checked once, after this batch is read (below).
+            self._validate_source(state, Path(state["path"]), is_scanned_checked=False)
             pending = self.pending(session_id)
             if pending:
                 _require_safe_pending(pending)
@@ -59,17 +60,17 @@ class StageMixin:
             gate = capture_gate.verdict(session_id)
             if gate.blocked or is_restart_refused(state):
                 return None  # (or the server refused its restart: none is sent until the next one)
-            stale = get_stale_gaps(state)
+            historic = bool(state.get("snapshot_path") and not state.get("historical_complete"))
+            if historical_only and state.get("historical_complete"):
+                return None
+            path = Path(state["snapshot_path"] if historic else state["path"])
+            stale = get_stale_gaps(state, path)
             # A restarted stream's older gaps are the old file's bytes: read past here by their times.
             skip = [gap for gap in gate.gaps if gap not in stale] if stale else gate.gaps
             carried = capture_gate.normalized(state.get(CARRIED_GAPS_STATE) or [])
             if carried:
                 # An account switch: what this computer sent another team of this chat stays there.
                 skip = capture_gate.normalized([*skip, *carried])
-            historic = bool(state.get("snapshot_path") and not state.get("historical_complete"))
-            if historical_only and state.get("historical_complete"):
-                return None
-            path = Path(state["snapshot_path"] if historic else state["path"])
             if historic and prefix_hash(path, state["historical_end"]) != state["historical_hash"]:
                 raise ReconciliationRequired("historical snapshot changed")
             protocol = _stream_protocol(state)
@@ -127,14 +128,20 @@ class StageMixin:
             models = _resume_call_models(state, path, sanitize, markers, end) if markers else None
             models_at_start = models.snapshot() if models is not None else None
             kept_models: list[dict | None] = []
+            kept_offs: list[bool] = []  # per packed line: the last timed line's verdict after it
             end, event_no, lines, records = self._read_batch_lines(
                 end=end, event_no=event_no, events=events, extract=extract, historic=historic,
-                inherited_end=inherited_end, kept_models=kept_models, lines=lines, marks=marks,
+                inherited_end=inherited_end, kept_models=kept_models, kept_offs=kept_offs, lines=lines, marks=marks,
                 max_body_bytes=max_body_bytes, models=models, module=module, path=path,
                 read_title=read_title, records=records, room=room, sanitize=sanitize,
                 send_events=send_events, size=size, skip=skip, solo_limit=solo_limit, spool=spool,
                 state=state, version=version,
             )
+            scanned = get_restart_scanned(state)
+            if scanned is not None and state["source_byte_end"] < scanned[0] and \
+                    prefix_hash(path, scanned[0]) != scanned[1]:
+                # Changed while this batch was read: its lines may not be the ones "skipped" names.
+                raise SourceRewritten("source changed inside a restarted stream's scanned bytes")
             at_end = end == path.stat().st_size
             final = (
                 not events and end == state["source_byte_end"] and at_end and (finalize or historic)
@@ -212,6 +219,7 @@ class StageMixin:
                 while len(marks) > 1 and over > 0:
                     over -= marks.pop().size - marks[-1].size
                     kept_models.pop()
+                    kept_offs.pop()
                 count, end, lines, event_no, size, records = marks[-1]
                 del events[count:]
             if len(encoded) > envelope_limit:
@@ -240,6 +248,8 @@ class StageMixin:
                     "at": end,
                     "models": kept_models[-1] if kept_models else models_at_start,
                 }
+            if kept_offs and get_restart_vouch(state) is not None:
+                save_timed_off(state, end, kept_offs[-1])
             # The reservation is represented by this row. It is committed together
             # with state; no source cursor can pass it until its receipt arrives.
             self._save(state)
@@ -247,19 +257,21 @@ class StageMixin:
 
 
     def _read_batch_lines(
-        self, *, end, event_no, events, extract, historic, inherited_end, kept_models, lines,
+        self, *, end, event_no, events, extract, historic, inherited_end, kept_models, kept_offs, lines,
         marks, max_body_bytes, models, module, path, read_title, records, room, sanitize,
         send_events, size, skip, solo_limit, spool, state, version,
     ):
         """Read the transcript from the cursor into this batch: its events, until the batch is full.
         Returns (end, event_no, lines, records) where the read stopped."""
         vouch = get_restart_vouch(state)
+        timed_off = get_timed_off(state, end) if vouch is not None else False
         with call_models(models) if models is not None else nullcontext(), open_transcript(path) as handle:
             handle.seek(end)
             while True:
                 # Written while Probe was off, or history a sub-agent was given from its
                 # parent (`inherited_end`): read past, sent as nothing.
-                skipped = (bool(skip) and capture_gate.in_gap(skip, end)) or 0 < lines < inherited_end
+                in_gap = bool(skip) and capture_gate.in_gap(skip, end)
+                skipped = in_gap or 0 < lines < inherited_end
                 raw = handle.readline(MAX_SOURCE_LINE + 1)
                 length = len(raw)
                 if length > MAX_SOURCE_LINE:
@@ -276,6 +288,7 @@ class StageMixin:
                             )
                         break  # still being written: read it whole next pass
                     retained = [] if skipped else [oversize_line_event(length)]
+                    timed_off = timed_off or vouch is not None  # its time is not read: the lines after it are held
                 else:
                     if not raw:
                         break
@@ -285,11 +298,16 @@ class StageMixin:
                                 "historical transcript has an incomplete trailing line"
                             )
                         break
-                    if not skipped and vouch is not None:
+                    if vouch is not None:
                         # A restarted stream: a line whose own time says it may have been written while
-                        # off goes as nothing, wherever it now sits in the file (T5).
+                        # off goes as nothing, wherever it now sits in the file (T5); a line naming no time
+                        # goes with the timed line before it (`off_times.find_off_ranges`).
                         moment = off_times.get_line_time(raw)
-                        skipped = moment is not None and off_times.is_time_off(moment, vouch, end)
+                        if moment is None:
+                            skipped = skipped or timed_off
+                        else:
+                            is_off = in_gap or off_times.is_time_off(moment, vouch, end)
+                            skipped, timed_off = skipped or is_off, is_off
                     line = None
                     try:
                         if skipped:
@@ -365,6 +383,7 @@ class StageMixin:
                 records += bool(additions)
                 marks.append(_Mark(len(events), end, lines, event_no, size, records))
                 kept_models.append(models.snapshot() if models is not None else None)
+                kept_offs.append(timed_off)
                 # Bound reads even when the sanitizer drops everything.
                 if end - state["source_byte_end"] >= 4 * 1024 * 1024:
                     break
@@ -405,6 +424,7 @@ from .errors import (  # noqa: E402 -- pieces need each other; the front door lo
     DeliveryPending,
     ReconciliationRequired,
     SessionDeleted,
+    SourceRewritten,
     _validate_history,
 )
 from .harness import (  # noqa: E402 -- pieces need each other; the front door loads this one first
@@ -429,7 +449,15 @@ from .media.media import (  # noqa: E402 -- pieces need each other; the front do
     named_media,
     oversize_line_event,
 )
-from .restart.restart import add_replaced_stream, get_restart_vouch, get_stale_gaps, is_restart_refused  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .restart.restart import (  # noqa: E402 -- pieces need each other; the front door loads this one first
+    add_replaced_stream,
+    get_restart_scanned,
+    get_restart_vouch,
+    get_stale_gaps,
+    get_timed_off,
+    is_restart_refused,
+    save_timed_off,
+)
 from .stream_protocol import _stream_fragment_version, _stream_protocol  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .stream_protocols.events import MAX_BODY_BYTES, MAX_SOLO_EVENT_BYTES  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .stream_protocols.fragments import (  # noqa: E402 -- pieces need each other; the front door loads this one first

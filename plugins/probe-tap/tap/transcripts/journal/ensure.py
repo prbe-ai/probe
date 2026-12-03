@@ -27,14 +27,18 @@ REWRITE_CHANGED = "changed"
 class EnsureMixin:
     """Part of Journal: its methods run with `self` the Journal; compose() folds them into Journal."""
 
-    def _get_checked_range(self, state: dict) -> tuple[int, str]:
+    def _get_checked_range(self, state: dict, *, is_scanned_checked: bool = True) -> tuple[int, str]:
         """`(end, prefix hash)` the session's file must still hold: its staged batch's when one
-        waits, else its acknowledged cursor's."""
+        waits, else its acknowledged cursor's; a restarted stream's scanned bytes while further
+        (`get_restart_scanned`: its off lines were found there by position)."""
         body = self.pending(state["session_id"])
         if body:
             payload = json.loads(body)
-            return payload["source_byte_end"], payload["prefix_sha256"]
-        return state["source_byte_end"], state["prefix_sha256"]
+            checked = payload["source_byte_end"], payload["prefix_sha256"]
+        else:
+            checked = state["source_byte_end"], state["prefix_sha256"]
+        scanned = get_restart_scanned(state) if is_scanned_checked else None
+        return scanned if scanned is not None and scanned[0] > checked[0] else checked
 
     def is_same_source(self, session_id: str, path: Path) -> bool:
         """Does `path` still hold what this journal sent or staged of the session (`_validate_source`)?
@@ -72,8 +76,8 @@ class EnsureMixin:
             "same_path": state.get("path") == str(path),
         }
 
-    def _validate_source(self, state: dict, path: Path):
-        end, expected = self._get_checked_range(state)
+    def _validate_source(self, state: dict, path: Path, *, is_scanned_checked: bool = True):
+        end, expected = self._get_checked_range(state, is_scanned_checked=is_scanned_checked)
         try:
             actual = prefix_hash(path, end)
         except ReconciliationRequired as exc:  # shorter than what was already sent
@@ -530,4 +534,4 @@ from .stream_protocol import (  # noqa: E402 -- pieces need each other; the fron
 )
 from .stream_protocols.fragments import _FRAGMENT_SESSIONS  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .missing_source import SOURCE_GONE_AT, SOURCE_GONE_NOTE  # noqa: E402 -- pieces need each other; the front door loads this one first
-from .restart.restart import RESTART_REFUSED, RESTART_STATE, is_restart_waiting  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .restart.restart import RESTART_REFUSED, RESTART_STATE, get_restart_scanned, is_restart_waiting  # noqa: E402 -- pieces need each other; the front door loads this one first

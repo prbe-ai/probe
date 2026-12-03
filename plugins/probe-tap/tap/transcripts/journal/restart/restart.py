@@ -11,8 +11,13 @@ from ... import capture_gate, off_times
 #: A session's state while its stream is (or was last) restarted: `{"replaces": the server's stream id it
 #: replaces, "seq": the restart batch's batch_seq, "skipped": the off-time byte ranges it read past,
 #: "vouch": what `stage` judges each timed line by again (`off_times.get_vouch`), "refused": the server's 409,
-#: "keeps_previous": the restart batch asks the server to keep its copy and add the new lines after it}`.
+#: "keeps_previous": the restart batch asks the server to keep its copy and add the new lines after it,
+#: "scanned": `{"stream_id", "end", "sha256"}` the bytes "skipped" and "vouch" were read from,
+#: "timed_off": `{"at", "off"}` whether the last timed line before byte "at" was off (`get_timed_off`)}`.
 RESTART_STATE = "restart"
+#: A restart's scanned bytes (`get_restart_scanned`), and the verdict a line naming no time takes (`get_timed_off`).
+SCANNED = "scanned"
+TIMED_OFF = "timed_off"
 #: The restart batch's flag, and the receipts' `accepts` key that offers it (prbe-knowledge, 12-02 plan D2 = C).
 KEEPS_PREVIOUS = "keeps_previous"
 KEEPS_PREVIOUS_OFFER = "restart_keeps_previous"
@@ -85,11 +90,11 @@ class RestartMixin:
             # Lines of it went to another team on this computer: as the old file's bytes, not this one's.
             raise RestartRefused(RESTART_ACCOUNT_SWITCH)
         since, stretches, anchors = _load_vouched_times(session_id, gaps)
-        size = path.stat().st_size
+        size = complete_line_end(path, path.stat().st_size)  # a line still being written is read later
         scanned = prefix_hash(path, size)
         # Where each stretch began, by position, when its anchor line is there once (the time rule else).
         anchor_ends = off_times.find_anchor_ends(path, anchors, size)
-        skipped = off_times.find_off_ranges(path, stretches, since, anchor_ends)
+        skipped = off_times.find_off_ranges(path, stretches, since, anchor_ends, size)
         if size and capture_gate.normalized(skipped) == [[0, size]]:
             raise RestartRefused(RESTART_NOTHING_VOUCHED)
         keeps_previous = bool(skipped) and int(stream.get("source_byte_end") or 0) > 0 and \
@@ -127,13 +132,18 @@ class RestartMixin:
             state[CARRIED_GAPS_STATE] = skipped
             state[RESTART_STATE] = {"replaces": stream["stream_id"], "seq": stream["last_seq"] + 1,
                                     "skipped": skipped, "vouch": off_times.get_vouch(since, stretches, anchor_ends),
-                                    "stale": gaps}
+                                    "stale": gaps,
+                                    SCANNED: {"stream_id": state["stream_id"], "end": size, "sha256": scanned},
+                                    TIMED_OFF: {"at": 0, "off": False}}
             if keeps_previous:
                 # The server keeps what it has and adds these lines after it (identical ones dropped).
                 state[RESTART_STATE][KEEPS_PREVIOUS] = True
             _record_terms(state, remote)
             self._save(state)
-            body = self.stage(session_id, cwd=cwd, finalize=should_finalize, pasted_images=should_send_images)
+            try:
+                body = self.stage(session_id, cwd=cwd, finalize=should_finalize, pasted_images=should_send_images)
+            except SourceRewritten as exc:  # its scanned bytes changed under it: tried again, never parked
+                raise ReconciliationRequired("the transcript changed while its restart was read") from exc
             if prefix_hash(path, size) != scanned:
                 # Changed again while it was read: its ranges may name other lines (rolled back, tried again).
                 raise ReconciliationRequired("the transcript changed while its restart was read")
@@ -171,11 +181,58 @@ def is_restart_refused(state: dict) -> bool:
         restart.get("seq") == state.get("last_seq", -2) + 1
 
 
-def get_stale_gaps(state: dict) -> list:
-    """The gaps a restart read past by their times: the old file's bytes, never this one's."""
+def get_stale_gaps(state: dict, path: Path) -> list:
+    """The gaps a restart read past by their times: the old file's bytes, never this one's. Not one an off
+    stretch begun since may have opened again at the same bytes (its anchor line ends where the gap starts,
+    or it has none): that gap is this file's. None when the off times since cannot be told apart."""
     restart = state.get(RESTART_STATE)
     stale = restart.get("stale") if isinstance(restart, dict) else None
-    return stale if isinstance(stale, list) else []
+    vouch = restart.get("vouch") if isinstance(restart, dict) else None
+    if not (isinstance(stale, list) and stale and isinstance(vouch, dict)):
+        return []
+    known = len(vouch.get("stretches") or ())
+    try:
+        record = off_times.load_off_times(state["session_id"])
+    except (OSError, ValueError):
+        return []
+    if record is None or len(record["stretches"]) < known:
+        return []  # started again: which stretches are new is not known
+    anchors = off_times.get_anchors(record)[known:]
+    if not anchors:
+        return stale
+    if None in anchors:
+        return []
+    # A gap start whose line cannot be read now (None) may be a new gap's: kept.
+    return [gap for gap in stale if (found := off_times.load_anchor(path, gap[0])) is not None and found not in anchors]
+
+
+def get_timed_off(state: dict, at: int) -> bool:
+    """Was the last timed line before byte `at` of a restarted stream off (`save_timed_off`)? A line naming no
+    time goes with it. True when not known there (an older tap staged it, or the cursor moved otherwise)."""
+    restart = state.get(RESTART_STATE)
+    carry = restart.get(TIMED_OFF) if isinstance(restart, dict) else None
+    if isinstance(carry, dict) and carry.get("at") == at and type(carry.get("at")) is int:
+        return carry.get("off") is True
+    return True
+
+
+def save_timed_off(state: dict, at: int, is_off: bool) -> None:
+    """Keep the last timed line's verdict at byte `at`, where the next batch starts (`get_timed_off`)."""
+    restart = state.get(RESTART_STATE)
+    if isinstance(restart, dict):
+        restart[TIMED_OFF] = {"at": at, "off": bool(is_off)}
+
+
+def get_restart_scanned(state: dict) -> tuple[int, str] | None:
+    """`(end, prefix hash)` of the bytes its restart read the off lines of, while this is that stream: an edit
+    there before they are all sent moves an untimed off line out of "skipped", so the file must still hold
+    them (`_get_checked_range`); a change sends it again whole (`SourceRewritten`)."""
+    restart = state.get(RESTART_STATE)
+    scanned = restart.get(SCANNED) if isinstance(restart, dict) else None
+    if not (isinstance(scanned, dict) and scanned.get("stream_id") == state.get("stream_id")
+            and type(scanned.get("end")) is int and isinstance(scanned.get("sha256"), str)):
+        return None
+    return scanned["end"], scanned["sha256"]
 
 
 def get_restart_vouch(state: dict) -> dict | None:
@@ -240,8 +297,8 @@ def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list]
         return since, stretches, anchors
 
 from ..ensure import CARRIED_GAPS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
-from ..errors import ReconciliationRequired, RestartRefused, SessionDeleted  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..errors import ReconciliationRequired, RestartRefused, SessionDeleted, SourceRewritten  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..harness import CALL_MODELS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
-from ..integrity import EMPTY_HASH, prefix_hash  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..integrity import EMPTY_HASH, complete_line_end, prefix_hash  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..missing_source import SOURCE_GONE_AT, SOURCE_GONE_NOTE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..stream_protocol import _record_terms, negotiate  # noqa: E402 -- pieces need each other; the front door loads this one first
