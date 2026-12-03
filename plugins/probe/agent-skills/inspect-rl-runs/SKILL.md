@@ -13,8 +13,9 @@ run → step → episode → rollout → branch → turn. An episode is every at
 is one attempt; a branch is one stored conversation of a rollout (its id is the `sample_id`); a turn is one model
 turn in a branch. Every read takes these names.
 Start from what is open: on the Episodes tab the dashboard assistant gets `selection.step`, `selection.episode` (the
-key) and `selection.branches` (the open rollout's branches, root first: "this rollout"). Elsewhere take run, step
-and episode from the question, or find them with `failures` or `branches`.
+key), `selection.branches` (the open rollout's branches, root first: "this rollout") and `selection.page_view` (the
+list on screen: its rows by name and the `query` that listed them; "these" means those rows). Elsewhere take run,
+step and episode from the question, or find them with `failures` or `branches`.
 
 ## Recipes
 
@@ -27,6 +28,16 @@ and episode from the question, or find them with `failures` or `branches`.
 5. Compare with the passing sibling's branch when there is one.
 Say: the cause, the turn it happened in, and the class of fix (environment, grader, model or infrastructure); a
 cause or turn the reads do not establish is unknown, with what is missing.
+
+**Why did these fail, or stop?** (the list on screen)
+1. The list's own read, with `page_view.query`: `step_tasks` when `page_view.list` is `ranking` or `tasks`, `list`
+   when it is `ranking_task` or `episodes` (`episode` is one open episode: the recipe above). It counts what the
+   query matches (an unfiltered `list` gives no count: `stats`), and the rows.
+2. An episode row's `reason` is its state's cause (a task row's episodes: `list` with the same query and its
+   `task_key` as `task`). Open an episode of a few rows; `verdict` on a branch of each.
+Say: every row by name (past ten, the first ten and how many more), how many episodes the query matched, and the
+cause those episodes show, or that none is recorded. The step's `failures` covers the whole step, not the list:
+give it apart, never as the list's cause.
 
 **What is failing at step N?**
 `failures` for that step: reasons with counts, tasks still failing, newly failing or fixed. Its named reasons are

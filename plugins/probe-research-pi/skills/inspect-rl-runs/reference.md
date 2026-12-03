@@ -8,7 +8,8 @@ rollout's is `attempt_id`. A view missing an argument it needs says which.
 
 | Read | MCP `episodes` view (arguments) | CLI | SDK |
 |---|---|---|---|
-| A step's episodes | `list` (`run`; `step` default latest, `split`, `group_by`, `cursor`, `limit`) | `probe episodes list RUN --step N` | `list_episodes(run_id, step=, split=, group_by=)` |
+| A step's episodes (the match count: `matched_count`, set only when filtered or searched) | `list` (`run`; `step` default latest, `split`, `group_by`, `cursor`, `limit`; `filter`, `task`, `search`, `snapshot` as the page's `query` names them) | `probe episodes list RUN --step N` | `list_episodes(run_id, step=, split=, group_by=, filter_id=, task_key=, search=, evidence_snapshot=)` |
+| A step's tasks, as the Episodes tab ranks them (the match count: `matching_episodes`) | `step_tasks` (`run`; `step`, `split`, `filter`, `search`, `task_search`, `mixed_only`, `snapshot`) | none: MCP or SDK | `list_episode_tasks(run_id, step=, split=, filter_id=, search=, name_search=, show_mixed_only=, evidence_snapshot=)` |
 | One episode (an outline: each message cut to 300 characters; `text` sets it, 0 whole) | `episode` (`run` + `episode` and `step`, or `run` + `branch`; `text`) | `probe episodes episode RUN EPISODE --step N`, or `RUN --branch BRANCH` (`--text N`) | `get_episode(run_id, episode_key, step=, text=300)`, `get_branch_episode(run_id, branch_id, text=300)` (whole without `text`) |
 | Branch rows, filtered or searched | `branches` (`run`; `step`, `result`, `reward`, `split`, `where`, `include`, `grep`) | `probe episodes branches RUN --step N --grep TEXT` | `list_branches(run_id, step=, result=, grep=)` |
 | One branch whole | `branch` (`branch`) | `probe episodes branch BRANCH` | `get_branch(branch_id)` |
