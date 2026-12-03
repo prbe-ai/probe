@@ -39,6 +39,12 @@ rate"). It is kept as given. An RL trainer takes it where its `rl-frameworks.md`
 Pass the run's whole config object as is (`args`, a Hydra `DictConfig` never resolved, a dataclass, a dict), not
 picked keys, and no credentials. A trainer integration that records config needs none.
 
+## KEEP CHECK RUNS OUT OF THE WAY:
+
+A run that only checks the code works gets `hidden=True, email_alerts=False` in `probe.init` (or on
+`probe exec`). It stays in Probe and you still get its alerts; it leaves the dashboard's run lists and emails
+no one. When unsure, pass neither.
+
 ## PIN THE RUN'S KEY METRICS:
 
 Pinned metrics are the charts a run's page shows first, one list per project per run type. Pass the names your
