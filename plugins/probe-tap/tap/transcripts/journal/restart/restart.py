@@ -78,7 +78,9 @@ class RestartMixin:
         lines from before Probe timed the chat here (`COPY_BEGUN_STATE`, or such a line in the file) is kept:
         the restart asks the server to add the new lines after it (`keeps_previous`), when it offers that. The new identity and its first batch are saved in one transaction,
         so a retry after a crash sends that same batch. `should_keep`: kept whatever its times say (its stream
-        was sent from another file). Returns it (None: nothing to send yet).
+        was sent from another file). `should_finalize`: its agent ended, so the chat is finalized once sent
+        (saved as its `finalize_requested`: a request an earlier loop left never carries on). Returns it (None:
+        nothing to send yet).
         RestartRefused (`RESTART_*`) when it cannot be done: parked."""
         accepts = remote.get("accepts")
         if not (isinstance(accepts, dict) and accepts.get("restart") is True):
@@ -146,6 +148,9 @@ class RestartMixin:
                 send_events=send_events,
                 digest_state="not_requested",
                 error=None,
+                # Its finalize is this restart's to ask, never one an earlier loop left (a live loop's restart
+                # would finalize after every catch-up while its agent runs, as `ensure` clears for a live loop).
+                finalize_requested=should_finalize,
             )
             # Read past by every tap that knows carried ranges (fixes-1107b T7), an older one too.
             state[CARRIED_GAPS_STATE] = skipped

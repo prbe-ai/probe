@@ -665,12 +665,15 @@ def _note_rewritten(
 
 
 def _restart_own_chat(
-    journal: Journal | None, c: cfg.WatchConfig, wire: Wire, session_id: str, exc: SourceRewritten
+    journal: Journal | None, c: cfg.WatchConfig, wire: Wire, session_id: str, exc: SourceRewritten,
+    *, is_stopping: bool,
 ) -> str | None:
     """The loop's own chat's file changed under what was sent: send it whole again as a new stream
-    (`Journal.restart_stream`, 12-02 plan T5). None when it was, or when it moved while it was judged (judged
-    again on the next pass); else why not (a `RESTART_*`, "" for a chat not this loop's), and the chat is parked
-    (`_note_rewritten`). Never raises (called from an `except`)."""
+    (`Journal.restart_stream`, 12-02 plan T5), finalized only on the loop's stopping pass (`is_stopping`): a
+    finalize an earlier loop asked for is dropped while its agent runs, as `journal.ensure` drops it. None when
+    it was, or when it moved while it was judged (judged again on the next pass); else why not (a `RESTART_*`,
+    "" for a chat not this loop's), and the chat is parked (`_note_rewritten`). Never raises (called from an
+    `except`)."""
     if isinstance(exc, RestartRefused):
         return exc.reason  # the server would not take it: never tried again in this pass
     if journal is None or session_id != c.session_id:
@@ -689,12 +692,14 @@ def _restart_own_chat(
         validate_identity(path, wire.source, session_id)  # it is still this chat's
         if moved and journal.pending(session_id) is not None:
             # A batch staged from the other file goes first (a restart drops it): the drain sends or settles it
-            # as any other, and the restart is judged again once it is gone (`_is_restart_put_off`).
+            # as any other, and the restart is judged again once it is gone (`_is_restart_put_off`). Its agent
+            # runs: a finalize an earlier loop asked for is dropped meanwhile, as `journal.ensure` drops it.
+            if not is_stopping:
+                journal.update(session_id, finalize_requested=False)
             return None
-        state = journal.get(session_id) or {}
         journal.restart_stream(
             session_id, path, wire.receipts(session_id), gaps=gate.gaps, cwd=str(c.cwd),
-            should_finalize=bool(state.get("finalize_requested")), should_send_images=cfg.pasted_images_on(),
+            should_finalize=is_stopping, should_send_images=cfg.pasted_images_on(),
             # Sent from another file before: the server's copy is kept (a wrong pick costs duplicates, never lines).
             **({"should_keep": True} if moved else {}),
         )
@@ -1031,7 +1036,12 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                                     body = journal.stage(
                                         state["session_id"],
                                         cwd=str(source_cwd),
-                                        finalize=bool(state.get("finalize_requested")),
+                                        # Its own chat ends on its stopping pass only: a request an
+                                        # earlier loop left (its agent exited, then resumed) never
+                                        # finalizes it while its agent runs.
+                                        finalize=bool(state.get("finalize_requested")) and (
+                                            stopping or state["session_id"] != c.session_id
+                                        ),
                                         historical_only=not state.get("live_enabled", False),
                                         # Read each pass: the Settings toggle
                                         # takes effect on the next batch.
@@ -1096,7 +1106,7 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                     except SessionDeleted as exc:
                         _settle_deleted(journal, exc, deleted)
                     except SourceRewritten as exc:
-                        refused = _restart_own_chat(journal, c, wire, state["session_id"], exc)
+                        refused = _restart_own_chat(journal, c, wire, state["session_id"], exc, is_stopping=stopping)
                         if refused is not None:
                             _note_rewritten(journal, state["session_id"], rewritten, c, refused)
                     except SourceMissing:
@@ -1159,7 +1169,7 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
             except SessionDeleted as exc:
                 _settle_deleted(journal, exc, deleted, c.transcript_path)
             except SourceRewritten as exc:
-                refused = _restart_own_chat(journal, c, wire, c.session_id, exc)
+                refused = _restart_own_chat(journal, c, wire, c.session_id, exc, is_stopping=stopping)
                 if refused is not None:
                     _note_rewritten(journal, c.session_id, rewritten, c, refused)
                 elif stopping and not is_restart_staged:

@@ -227,6 +227,119 @@ def test_its_own_rewritten_chat_is_sent_again_as_a_new_stream(daemon, server, mo
     assert published and not [r for r in published if r and r["text"] == hosted.WAITING_REWRITTEN]
 
 
+def _append_last_line(wire: Path) -> None:
+    """The agent writes on: its last line again (the stream carries bytes)."""
+    lines = wire.read_bytes().splitlines(keepends=True)
+    with wire.open("ab") as handle:
+        handle.write(lines[-1])
+
+
+def test_a_live_restart_drops_a_past_loops_finalize_and_finalizes_only_at_its_own_end(
+    daemon, server, monkeypatch, tmp_path
+) -> None:
+    """Prod smoke on CLI 0.754.0: a past loop asked for the chat's finalize when its agent exited; the chat was
+    rewritten, and the live loop that restarted it carried that request on, so every catch-up after the
+    restart finalized the stream while the agent still ran. The live loop's restart drops it (as `ensure`
+    does for a live loop); the loop's own end still finalizes on the new stream."""
+    config, storage = daemon
+    server.restarts = True
+    (tmp_path / "xdg-state" / "probe").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "xdg-state" / "probe" / "off-times-since").write_text("0")
+    journal = Journal(server.url, CUSTOMER, "kimi_code")
+    flags: list = []
+    live: list = []
+    count = 0
+
+    def sleep(_seconds):
+        nonlocal count
+        count += 1
+        if count == 1:
+            journal.update(config.session_id, finalize_requested=True)  # the past loop's exit
+            _rewrite_protocol_version(config.transcript_path)
+        elif count == 2:
+            flags.append(journal.get(config.session_id).get("finalize_requested"))
+            _append_last_line(config.transcript_path)
+        elif count == 5:
+            live.extend(server.posts(config.session_id))  # its agent still runs
+        if count >= 6:
+            tapmain._shutdown_requested = True
+
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    try:
+        assert tapmain._run_durable_loop(config, storage) == 0
+    finally:
+        journal.close()
+    assert flags == [False]
+    assert [p["batch_seq"] for p in live] == [0, 1, 2] and not [p for p in live if p.get("finalize")], live
+    first, restart, later = live
+    assert restart["replaces_stream_id"] == first["stream_id"]
+    assert later["stream_id"] == restart["stream_id"] and later["source_byte_start"] == restart["source_byte_end"]
+    posts = server.posts(config.session_id)
+    assert [p["batch_seq"] for p in posts] == [0, 1, 2, 3], posts
+    assert posts[-1]["finalize"] is True and posts[-1]["stream_id"] == restart["stream_id"]
+
+
+def test_a_restart_on_the_loops_last_pass_finalizes_the_new_stream(daemon, server, monkeypatch, tmp_path) -> None:
+    """Its agent ended as the chat was rewritten: the restart on the stopping pass still ends in a finalize
+    on the new stream."""
+    config, storage = daemon
+    server.restarts = True
+    (tmp_path / "xdg-state" / "probe").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "xdg-state" / "probe" / "off-times-since").write_text("0")
+    count = 0
+
+    def sleep(_seconds):
+        nonlocal count
+        count += 1
+        if count == 2:
+            _rewrite_protocol_version(config.transcript_path)
+            tapmain._shutdown_requested = True
+
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    posts = server.posts(config.session_id)
+    assert posts[1]["replaces_stream_id"] == posts[0]["stream_id"], posts
+    assert posts[-1]["finalize"] is True and posts[-1]["stream_id"] == posts[1]["stream_id"]
+
+
+def test_a_resumed_chat_rewritten_after_its_agent_exited_is_not_finalized_while_it_runs(
+    daemon, server, monkeypatch, tmp_path
+) -> None:
+    """The prod route: the agent exited (its loop finalized the chat and left `finalize_requested` in the
+    journal), was resumed, and its file was rewritten meanwhile. The new loop's first-pass `ensure` meets the
+    rewrite before it clears the request; the restart and every catch-up after it go without a finalize until
+    this loop's own end."""
+    config, storage = daemon
+    server.restarts = True
+    (tmp_path / "xdg-state" / "probe").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "xdg-state" / "probe" / "off-times-since").write_text("0")
+    _run(monkeypatch, config, storage, ticks=1, on_first_sleep=lambda: None)  # its first loop, to its end
+    ended = server.posts(config.session_id)
+    assert ended[-1]["finalize"] is True, ended
+    _rewrite_protocol_version(config.transcript_path)
+    tapmain._shutdown_requested = False
+    live: list = []
+    count = 0
+
+    def sleep(_seconds):
+        nonlocal count
+        count += 1
+        if count == 1:
+            _append_last_line(config.transcript_path)
+        elif count == 4:
+            live.extend(server.posts(config.session_id)[len(ended):])  # its agent still runs
+        if count >= 5:
+            tapmain._shutdown_requested = True
+
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    assert live and live[0]["replaces_stream_id"] == ended[0]["stream_id"], live
+    assert not [p for p in live if p.get("finalize")], live
+    assert live[-1]["source_byte_end"] == config.transcript_path.stat().st_size
+    final = server.posts(config.session_id)[-1]
+    assert final["finalize"] is True and final["stream_id"] == live[0]["stream_id"]
+
+
 def test_the_sweeps_rewritten_chat_of_another_session_is_noted_never_published_as_its_own() -> None:
     """The loop's sweep stages every chat of its journal and calls `_note_rewritten` with its own config
     for each: only its own chat tells the Probe service it waits (WAITING_REWRITTEN); another's is
@@ -301,7 +414,8 @@ def test_the_own_chats_restart_line_says_whether_the_servers_copy_was_kept(kept,
     monkeypatch.setattr(tapmain.capture_gate, "verdict", lambda sid: SimpleNamespace(blocked=False, gaps=[]))
     monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
     with caplog.at_level(logging.WARNING, logger=tapmain.log.name):
-        assert tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed")) is None
+        assert tapmain._restart_own_chat(
+            journal, config, wire, own, SourceRewritten("changed"), is_stopping=False) is None
     line = caplog.records[-1].getMessage()
     if kept:
         assert line.endswith("sent again with the server's earlier copy kept; only the lines written since "
@@ -327,7 +441,8 @@ def test_the_own_chats_restart_line_never_raises_after_the_restart_was_sent(monk
     monkeypatch.setattr(tapmain.capture_gate, "verdict", lambda sid: SimpleNamespace(blocked=False, gaps=[]))
     monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
     with caplog.at_level(logging.WARNING, logger=tapmain.log.name):
-        assert tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed")) is None
+        assert tapmain._restart_own_chat(
+            journal, config, wire, own, SourceRewritten("changed"), is_stopping=False) is None
     assert caplog.records[-1].getMessage().endswith(tapmain.RESTART_WHOLE_TEXT)
 
 
@@ -345,5 +460,5 @@ def test_the_own_chat_is_parked_only_when_its_restart_cannot_be_tried_again(erro
     wire = SimpleNamespace(source="kimi_code", receipts=lambda sid: {})
     monkeypatch.setattr(tapmain.capture_gate, "verdict", lambda sid: SimpleNamespace(blocked=False, gaps=[]))
     monkeypatch.setattr(tapmain, "validate_identity", lambda *a: {})
-    said = tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed"))
+    said = tapmain._restart_own_chat(journal, config, wire, own, SourceRewritten("changed"), is_stopping=False)
     assert said == (None if error == "moved" else "SourceRewritten")

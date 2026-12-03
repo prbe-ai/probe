@@ -288,6 +288,26 @@ def test_a_batch_staged_from_the_other_file_is_delivered_before_the_restart(chat
     assert restart["keeps_previous"] is True
 
 
+def test_a_restart_put_off_never_finalizes_the_old_stream_on_a_past_loops_request(chat, monkeypatch):
+    """A past loop asked for the chat's finalize when its agent exited, a batch still staged from the other
+    file; the chat resumed and was rewritten. Its restart is put off until that batch goes, and nothing in
+    between finalizes the old stream while its agent runs."""
+    with chat.second.open("ab") as handle:
+        handle.write(_line("on-3", BASE + 200))
+    wire = Wire(chat.server.url, "synthetic-token", "claude_code", timeout=5)
+    journal = Journal(chat.server.url, CUSTOMER, "claude_code")
+    journal.ensure(SID, chat.second, wire.receipts(SID), historical=False, cwd=str(chat.config.cwd))
+    assert journal.stage(SID, cwd=str(chat.config.cwd)) is not None
+    journal.update(SID, finalize_requested=True)  # the past loop's exit
+    journal.close()
+    _write(chat.first, ("on-1 edited", BASE), ("on-2", BASE + 100))
+    _held(monkeypatch, chat.first)
+    _run_ticks(monkeypatch, _started(chat), chat.storage, ticks=3)
+    posts = chat.server.posts(SID)
+    restart = next(p for p in posts if p.get("replaces_stream_id"))
+    assert not [p for p in posts[: posts.index(restart)] if p.get("finalize")], posts
+
+
 @pytest.mark.parametrize("error", ["DeliveryPending", "ReconciliationRequired"])
 def test_a_staged_batch_that_cannot_go_now_puts_the_restart_off_to_the_next_pass_never_parked(
     chat, monkeypatch, error
