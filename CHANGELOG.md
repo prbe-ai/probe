@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.748.0
+
+- **A sample batch holding a field the server does not know yet is sent again, not stored without it.** Against a server that declares `samples_resend_unknown`, the outbox asks for a 503 instead of a partial store on a batch's first 3 sends, then sends it as before. Older servers get the batch exactly as today. The SDK's sample contract copy now cuts oversized fields and strips fields outside a part's role instead of raising, as the server does, and reads capture reasons it does not know by leaving them out.
+- A Harbor trial's files now go up together: one request to start them all and one to confirm them, with the file bodies sent in parallel (at most 8 at once per process). A topbench trial took 29 requests in 1.6 s against a 50 ms API, and now takes 13 in 0.4 s.
+- A file upload that hits a brief server error (429 or 503) is retried instead of being recorded as a pointer to the local file. A file whose span has not reached the server yet waits in the outbox behind it; if that span never arrives, a warning names the file and it stays in the outbox (`probe outbox status` lists it) with its bytes. When the team's storage is full or locked, the file is kept in the outbox and sent once there is room, and the run counts it as waiting for storage.
+- When an upload's confirm gets no answer, the SDK checks whether the file was stored before writing a pointer row. That pointer row used to replace a stored file's address, so the dashboard and downloads could no longer read it.
+- The Harbor plugin gives a trial's turns at most 5 seconds to send when the trial ends. After that they wait in the outbox, so a slow server no longer slows the job. A trial that could not be staged (for example, because the disk was full) is now named in the job's ending note with the reason and the `probe trial add` command that adds it.
+- Trainer integrations keep what they record when a job ends badly. Miles and ART send each rollout's reward when the rollout ends, so a job stopped before its training step still has its rewards. Ray training workers (verl, SkyRL, Miles) write each step's samples to disk before Ray can stop them, and the launcher waits up to 2 minutes for workers still sending, naming `probe outbox drain` and the hosts if they don't finish. Miles' Harbor agent uploads each trial's files from the rollout process; anything left at exit is named with `probe trial drain`. A live end that failed to send is sent again with the next one. Hook failures, dropped phases, unmapped Miles samples and other losses are now counted on the run.
+
 ## 0.747.0
 
 - No user-facing changes.
