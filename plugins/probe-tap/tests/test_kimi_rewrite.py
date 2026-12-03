@@ -225,3 +225,29 @@ def test_its_own_rewritten_chat_is_sent_again_as_a_new_stream(daemon, server, mo
     assert restart["replaces_stream_id"] == first["stream_id"] != restart["stream_id"]
     assert restart["source_byte_start"] == 0 and restart["source_byte_end"] == config.transcript_path.stat().st_size
     assert published and not [r for r in published if r and r["text"] == hosted.WAITING_REWRITTEN]
+
+
+def test_the_sweeps_rewritten_chat_of_another_session_is_noted_never_published_as_its_own() -> None:
+    """The loop's sweep stages every chat of its journal and calls `_note_rewritten` with its own config
+    for each: only its own chat tells the Probe service it waits (WAITING_REWRITTEN); another's is
+    noted once on its journal row and never named as this loop's."""
+    from tap import hosted
+
+    own, other = "own-chat", "other-chat"
+    rows: dict[str, dict] = {own: {"path": "/own.jsonl"}, other: {"path": "/other.jsonl"}}
+    journal = SimpleNamespace(
+        get=lambda sid: rows.get(sid),
+        update=lambda sid, **fields: rows[sid].update(fields),
+        get_rewrite_facts=lambda sid, path: {"failure": "changed", "sid_asked": sid},
+    )
+    published: list = []
+    config = SimpleNamespace(session_id=own, transcript_path=Path("/own.jsonl"), waiting=published.append)
+    noted: set[str] = set()
+    for _tick in range(2):
+        tapmain._note_rewritten(journal, other, noted, config, "")
+    assert published == [], "another chat's rewrite is never published as this loop's"
+    assert rows[other]["error"] == tapmain.REWRITTEN_ERROR and noted == {other}
+    tapmain._note_rewritten(journal, own, noted, config, "not_offered")
+    assert published == [{"text": hosted.WAITING_REWRITTEN, "other": None,
+                          "facts": {"failure": "changed", "sid_asked": own, "restart": "not_offered"}}]
+    assert noted == {other, own}

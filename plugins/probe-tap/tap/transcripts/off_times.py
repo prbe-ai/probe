@@ -28,6 +28,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .pinned import open_transcript
+
 OFF_TIMES_SUFFIX = ".offtimes"
 OFF_TIMES_VERSION = 1
 #: Beside the sessions folder: when this machine's Probe began timing off stretches (epoch seconds).
@@ -228,7 +230,7 @@ def find_off_ranges(path: Path, stretches: list, since: float | None) -> list[li
     is_bounded = since is not None or bool(stretches)
     ranges: list[list] = []
     latest: float | None = None
-    with open(path, "rb") as handle:
+    with open_transcript(path) as handle:  # a pinned one: never a link or FIFO (`pinned`)
         for offset, line, length in _read_lines(handle):
             moment = get_line_time(line)
             if moment is not None:
@@ -251,7 +253,7 @@ def find_off_ranges(path: Path, stretches: list, since: float | None) -> list[li
 def is_begun_before(path: Path, since: float, size: int) -> bool:
     """Does a line in `path`'s first `size` bytes name a time before `since` (the chat began before Probe
     timed it here)? A line naming no time never decides: it is off only after such a line."""
-    with open(path, "rb") as handle:
+    with open_transcript(path) as handle:
         for offset, line, _length in _read_lines(handle):
             if offset >= size:
                 return False
