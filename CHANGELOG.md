@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.741.0
+
+- **RL samples are kept on disk until they are safe.** A sample waiting on its step's log or token file now goes after at most 30 s instead of waiting for the step's seal, so a killed job loses at most that much. A bundle or long text that was neither stored nor queued now stays in the run's outbox folder instead of being deleted, and a full disk now costs only a sample's log, tokens or the start of its long text: the sample and its reward still go. Bundle files never pass the server's 72 MiB per-file cap, a bundle closed early is listed in its step's seal, a failed write no longer shifts later samples' offsets, and bundle names carry the attempt and a digest so a resume or backfill never reuses one. Every such loss is counted on the new `run.losses`.
+- `episodes` view `stats`: a default read grouped by `step` alone now also returns `step_episode_means`, the Episodes tab's mean reward per step (each episode counted once, every split and outcome) at the steps the rows cover, so the step's mean matches the tab even when episodes branch. Its `population` line now says `rows` counts samples, never episodes, and gives each number for its question. If that read fails, the answer keeps the rows and says why in `step_episode_means_error`.
+- **`probe compute connect` no longer makes a probe-node release privileged when it runs on no AMD GPU node.** A
+  release with its own placement (say `nodeSelector: {gpu-pool: h100}`) on a cluster that also has AMD GPU nodes was
+  planned as an `update` that only set `gpu.privileged: true`, giving its NVIDIA pods root and the host's `/dev` for
+  nothing. The change is now planned only when the release runs on at least one AMD GPU node after the update (a
+  new `--reserved-pools` split included, and a placement that names nodes with `matchFields`); with nothing else to
+  change the plan is `current`. A pool whose nodes have different GPU models (no pool label: bare metal) now names
+  each model, not only the first node's.
+
 ## 0.740.0
 
 - `episodes` view `stats`: a default read now also returns every split and outcome as `rows_every_split` beside `rows` (the train split's trained samples), each named for the question it answers, so an agent never has to read again for the step's mean. If that second read fails, the answer keeps `rows` and says why in `rows_every_split_error`.
