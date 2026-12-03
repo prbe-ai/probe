@@ -515,7 +515,9 @@ def _update(sid: str, change: Callable[[list], list], transcript: object,
 
 def record_off(sid: str, mark: int, transcript: object = None) -> list[list] | None:
     """The session reads `off`: a gap opens at `mark` unless one is open."""
-    return _update(sid, lambda gaps: opened(gaps, mark), transcript, [{"off_at": time.time(), "mark": mark}])
+    anchor = off_times.load_anchor(transcript, mark)  # where it began, by position (`off_times`)
+    return _update(sid, lambda gaps: opened(gaps, mark), transcript,
+                   [{"off_at": time.time(), "mark": mark, "anchor": anchor}])
 
 
 def record_on(sid: str, mark: int, transcript: object = None) -> list[list] | None:
@@ -669,6 +671,8 @@ class Recorder:
         self.close_at: int | None = None
         #: When `on_mark` was read (epoch seconds): where a stretch opening there starts in time.
         self.on_seen_at = 0.0
+        #: The line ending at `on_mark`, read with it (`off_times.load_anchor`): a stretch opening there keeps it.
+        self.on_anchor: dict | None = None
         #: The off times of the stretches it opened or closed, saved with its next write (`off_times`).
         self.times: list[dict] = []
 
@@ -702,7 +706,7 @@ class Recorder:
                     self.held = opened(self.held, self.on_mark or 0)
                     # Off since it was last seen on; at a first look, since ever (0).
                     self.times.append({"off_at": self.on_seen_at if self.on_mark is not None else 0.0,
-                                       "mark": self.on_mark or 0})
+                                       "mark": self.on_mark or 0, "anchor": self.on_anchor})
                 self._write("off")
                 return True
             mark = self._mark()
@@ -719,6 +723,9 @@ class Recorder:
             if closing:
                 self.times.append({"on_at": time.time()})
             self._write("on")
+            if mark != self.on_mark:
+                # Read while on, so a rewrite before it is seen off never names another line.
+                self.on_anchor = off_times.load_anchor(self.transcript, mark)
             self.on_mark, self.on_seen_at = mark, seen_at
             return self.blocked()
         except Exception as exc:  # noqa: BLE001 -- never into capture; the drains still read the switch

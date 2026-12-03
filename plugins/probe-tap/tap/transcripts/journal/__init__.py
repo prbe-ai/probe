@@ -110,6 +110,7 @@ from .restart.restart import (
     RESTART_UNTIMED as RESTART_UNTIMED,
     RESTART_WRONG_FILE as RESTART_WRONG_FILE,
     RESTART_REFUSED as RESTART_REFUSED,
+    RESTART_WORDS as RESTART_WORDS,
     RestartMixin as RestartMixin,
     is_restart_waiting as is_restart_waiting,
     add_replaced_stream as add_replaced_stream,

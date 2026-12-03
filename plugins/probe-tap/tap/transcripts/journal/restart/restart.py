@@ -23,6 +23,18 @@ RESTART_NOTHING_VOUCHED = "nothing_vouched"  # every line would be read past: th
 #: Lines from before Probe kept off times would be read past while the server holds a copy: the new stream
 #: would hide what the server already has, so the server keeps it (12-02 plan T5, D2).
 RESTART_KEEPS_HISTORY = "keeps_history"
+#: Each reason in plain words, as `probe doctor`'s row for a stopped chat says it.
+RESTART_WORDS = {
+    RESTART_NOT_OFFERED: "the server does not take a fresh copy yet",
+    RESTART_NO_STREAM: "the server holds nothing of it to replace",
+    RESTART_GAP_OPEN: "Probe is off for it now",
+    RESTART_ACCOUNT_SWITCH: "part of it went to another team on this computer",
+    RESTART_UNTIMED: "its off times cannot be read",
+    RESTART_WRONG_FILE: "another file of it is there too",
+    RESTART_REFUSED: "the server refused the fresh copy",
+    RESTART_NOTHING_VOUCHED: "every line may have been written while Probe was off",
+    RESTART_KEEPS_HISTORY: "the server keeps its earlier copy",
+}
 
 
 class RestartMixin:
@@ -64,10 +76,12 @@ class RestartMixin:
                 self._load_other_team_ends(session_id):
             # Lines of it went to another team on this computer: as the old file's bytes, not this one's.
             raise RestartRefused(RESTART_ACCOUNT_SWITCH)
-        since, stretches = _load_vouched_times(session_id, gaps)
+        since, stretches, anchors = _load_vouched_times(session_id, gaps)
         size = path.stat().st_size
         scanned = prefix_hash(path, size)
-        skipped = off_times.find_off_ranges(path, stretches, since)
+        # Where each stretch began, by position, when its anchor line is there once (the time rule else).
+        anchor_ends = off_times.find_anchor_ends(path, anchors, size)
+        skipped = off_times.find_off_ranges(path, stretches, since, anchor_ends)
         if size and capture_gate.normalized(skipped) == [[0, size]]:
             raise RestartRefused(RESTART_NOTHING_VOUCHED)
         if skipped and int(stream.get("source_byte_end") or 0) > 0 and off_times.is_begun_before(path, since, size):
@@ -102,7 +116,7 @@ class RestartMixin:
             # Read past by every tap that knows carried ranges (fixes-1107b T7), an older one too.
             state[CARRIED_GAPS_STATE] = skipped
             state[RESTART_STATE] = {"replaces": stream["stream_id"], "seq": stream["last_seq"] + 1,
-                                    "skipped": skipped, "vouch": off_times.get_vouch(since, stretches),
+                                    "skipped": skipped, "vouch": off_times.get_vouch(since, stretches, anchor_ends),
                                     "stale": gaps}
             _record_terms(state, remote)
             self._save(state)
@@ -165,8 +179,8 @@ def add_replaced_stream(state: dict, body: dict) -> None:
         body["replaces_stream_id"] = restart["replaces"]
 
 
-def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list]:
-    """`(since, stretches)` of the session's `.offtimes`, under its gap-file lock. A gap it never timed
+def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list]:
+    """`(since, stretches, anchors)` of the session's `.offtimes`, under its gap-file lock. A gap it never timed
     (an older writer's, or a time not kept) moves `since` to now; a stretch still open there (closed by
     a writer that did not time it) closes now. Saved, so a later restart vouches no further; used as
     computed even when the save fails."""
@@ -179,13 +193,14 @@ def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list]:
         marks = set(record["marks"]) if record else set()
         is_untimed = any(gap[0] not in marks for gap in capture_gate.normalized(gaps))
         stretches = [list(s) for s in record["stretches"]] if record else []
+        anchors = off_times.get_anchors(record) if record else []
         is_open = bool(stretches) and stretches[-1][1] is None
         since = now if is_untimed else float(record["since"]) if record else off_times.save_off_times_start()
         if is_open:
             stretches[-1][1] = now
         if record is None or is_untimed or is_open:
             off_times.save_off_time(session_id, since=since, on_at=now if is_open else None)
-        return since, stretches
+        return since, stretches, anchors
 
 from ..ensure import CARRIED_GAPS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..errors import ReconciliationRequired, RestartRefused, SessionDeleted  # noqa: E402 -- pieces need each other; the front door loads this one first

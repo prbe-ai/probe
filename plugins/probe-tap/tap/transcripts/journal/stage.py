@@ -289,7 +289,7 @@ class StageMixin:
                         # A restarted stream: a line whose own time says it may have been written while
                         # off goes as nothing, wherever it now sits in the file (T5).
                         moment = off_times.get_line_time(raw)
-                        skipped = moment is not None and off_times.is_time_off(moment, vouch)
+                        skipped = moment is not None and off_times.is_time_off(moment, vouch, end)
                     line = None
                     try:
                         if skipped:

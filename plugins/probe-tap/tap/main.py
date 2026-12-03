@@ -540,7 +540,7 @@ def _settle_deleted(
 
 #: What a rewritten session's journal row says, once logged: a restarted
 #: daemon finds it and stays quiet.
-REWRITTEN_ERROR = "transcript rewritten in place; capture stopped, nothing re-uploaded"
+REWRITTEN_ERROR = "transcript rewritten in place; capture stopped here until it is sent again whole"
 
 
 def _note_rewritten(
@@ -549,8 +549,9 @@ def _note_rewritten(
 ) -> None:
     """A transcript rewritten under its cursor (`SourceRewritten`): one line.
 
-    The journal already refuses the session on every pass, so nothing is ever
-    re-uploaded; what was missing was a reason anyone could read. Before this
+    The journal refuses the session on every pass until its own recorder sends it
+    again whole (`_restart_own_chat`, or the Probe service's settle) or says why
+    not (`restart`, for this loop's chat); another chat's line says only that. Before this
     the refusal was logged as "retained for retry" on every tick, forever,
     naming neither the file nor the rewrite. The loop's own chat (`c`'s) also
     tells the Probe service (WAITING_REWRITTEN, with the journal's facts) and the
@@ -565,18 +566,31 @@ def _note_rewritten(
     if session_id in noted or journal is None:
         return
     noted.add(session_id)
+    is_own = c is not None and session_id == c.session_id
+    # This loop's own chat says why it was not sent again: its own note, so another loop's never hides it.
+    said = f"{REWRITTEN_ERROR}; not sent again: {restart}" if is_own and restart else REWRITTEN_ERROR
     try:
         state = journal.get(session_id) or {}
-        if state.get("error") == REWRITTEN_ERROR:
+        if state.get("error") == said:
             return  # an earlier process said it
-        journal.update(session_id, error=REWRITTEN_ERROR)
+        journal.update(session_id, error=said)
     except (sqlite3.Error, OSError):
         # Called from an `except` clause: a second error would end the daemon.
         # The journal still refuses the session; only the note waits.
         state = {}
+    if is_own:
+        log.warning(
+            "session %s: its transcript %s was rewritten in place (bytes already uploaded changed); "
+            "capture of this session stopped%s",
+            session_id,
+            state.get("path"),
+            f", not sent again: {restart}" if restart else "",
+        )
+        return
+    # Not this loop's chat: its own recorder (its loop, or the Probe service) sends it again or says why not.
     log.warning(
-        "session %s: its transcript %s was rewritten in place (bytes already uploaded "
-        "changed); capture of this session stopped and nothing will be re-uploaded",
+        "session %s: its transcript %s was rewritten in place (bytes already uploaded changed); "
+        "this loop does not send it, its own recorder sends it again whole or says why not",
         session_id,
         state.get("path"),
     )

@@ -5,11 +5,13 @@ earlier bytes change. A rewritten chat sent again from byte 0 (`Journal.restart_
 times onto its new file instead, by each line's own `timestamp` (12-02 plan T5, Codex OV1).
 
 The record: `{"v": 1, "sid", "since", "stretches": [[off_at, on_at|null], ...], "marks": [...],
-"transcript": path|null}`, epoch seconds, 0600, replaced whole under the session's gap-file lock
-(`capture_gate.locked`).
+"anchors": [anchor|null, ...], "transcript": path|null}`, epoch seconds, 0600, replaced whole under the
+session's gap-file lock (`capture_gate.locked`).
 `since`: Probe vouches for this chat's off times from then on (this machine's `off-times-since` when
 it began, later when a gap no writer here timed turned up). `marks`: where the gaps this record
-timed start (transcript bytes), so a gap it did not time is told apart. Never pruned with settled
+timed start (transcript bytes), so a gap it did not time is told apart. `anchors`, one per stretch: the
+line that ended where its gap began (`load_anchor`), so a restart finds that place by position, not
+time; a key older readers never look at, and older writers drop (the time rule then). Never pruned with settled
 gaps: `session_marker.prune` keeps one holding a stretch or a later `since` whatever its age, so a
 restart never forgets an off stretch.
 
@@ -19,6 +21,7 @@ Stdlib only; imports between the tap-core modules stay relative.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -41,6 +44,12 @@ _TIME_KEYS = ("timestamp", "time", "created_at")
 _FRACTION = re.compile(r"\.(\d+)")
 #: Epoch values past this are milliseconds.
 _MILLISECONDS_FROM = 10**11
+#: The record's key for each stretch's anchor line (`load_anchor`).
+ANCHORS_KEY = "anchors"
+#: A line longer than this is never an anchor: hashing it would stall the look that opens a gap.
+MAX_ANCHOR_BYTES = 4 * 1024 * 1024
+_ANCHOR_CHUNK = 64 * 1024
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 
 
 def get_off_times_file(sid: str, sessions: Path | None = None) -> Path:
@@ -84,13 +93,14 @@ def save_off_times_start(sessions: Path | None = None) -> float:
 
 
 def save_off_time(
-    sid: str, *, off_at: float | None = None, mark: int | None = None, on_at: float | None = None,
-    since: float | None = None, sessions: Path | None = None, transcript: object = None,
+    sid: str, *, off_at: float | None = None, mark: int | None = None, anchor: dict | None = None,
+    on_at: float | None = None, since: float | None = None, sessions: Path | None = None,
+    transcript: object = None,
 ) -> bool:
     """Add to the session's record, under its gap-file lock: a stretch that opened at `off_at` (its gap
-    starting at byte `mark`), the open one closing at `on_at` (none open: Probe vouches from `on_at`),
-    or `since` moved later; `transcript` names its file (kept while that file is there). A record that
-    does not read starts again from now. False when not written."""
+    starting at byte `mark`, after the line `anchor` names), the open one closing at `on_at` (none open:
+    Probe vouches from `on_at`), or `since` moved later; `transcript` names its file (kept while that
+    file is there). A record that does not read starts again from now. False when not written."""
     now = time.time()
     try:
         record = load_off_times(sid, sessions)
@@ -99,11 +109,13 @@ def save_off_time(
     if record is None:
         record = {"since": save_off_times_start(sessions)}
     stretches = [list(s) for s in record.get("stretches") or []]
+    anchors = get_anchors(record)
     marks = [m for m in record.get("marks") or [] if type(m) is int]
     vouched = float(record["since"])
     is_open = bool(stretches) and stretches[-1][1] is None
     if off_at is not None and not is_open:
         stretches.append([float(off_at), None])
+        anchors.append(anchor if _is_anchor(anchor) and type(mark) is int and mark > 0 else None)
     if off_at is not None and type(mark) is int and mark not in marks:
         marks.append(mark)
     if on_at is not None:
@@ -115,7 +127,64 @@ def save_off_time(
         vouched = max(vouched, float(since))
     named = str(transcript) if transcript is not None and str(transcript) else record.get("transcript")
     return _write(sid, {"v": OFF_TIMES_VERSION, "sid": sid, "since": vouched, "stretches": stretches,
-                        "marks": marks, "transcript": named if isinstance(named, str) else None}, sessions)
+                        "marks": marks, ANCHORS_KEY: anchors,
+                        "transcript": named if isinstance(named, str) else None}, sessions)
+
+
+def get_anchors(record: dict) -> list:
+    """The record's anchor per stretch (None: none kept, the time rule). None for all when they do not
+    line up with its stretches (an older writer dropped them, or they do not read)."""
+    stretches = record.get("stretches") if isinstance(record.get("stretches"), list) else []
+    anchors = record.get(ANCHORS_KEY)
+    if not isinstance(anchors, list) or len(anchors) != len(stretches):
+        return [None] * len(stretches)
+    return [anchor if _is_anchor(anchor) else None for anchor in anchors]
+
+
+def load_anchor(path: object, mark: object) -> dict | None:
+    """The complete line of `path` ending at byte `mark` (where a gap begins), as `{"sha256", "length"}`.
+    None at 0, mid-line, past MAX_ANCHOR_BYTES, naming no time, or unreadable. Never raises (a gap
+    opens anyway)."""
+    if not isinstance(path, (str, Path)) or type(mark) is not int or mark <= 0:
+        return None
+    try:
+        with open_transcript(Path(path)) as handle:
+            handle.seek(mark - 1)
+            if handle.read(1) != b"\n":
+                return None
+            start = _find_line_start(handle, mark - 1)
+            if start is None:
+                return None
+            handle.seek(start)
+            line = handle.read(mark - start)
+    except Exception:  # noqa: BLE001 -- an anchor not kept is the time rule, never a gap not opened
+        return None
+    if len(line) != mark - start or get_line_time(line) is None:
+        return None  # a line naming no time (a blank, `{}`) is too easily another line
+    return {"sha256": hashlib.sha256(line).hexdigest(), "length": len(line)}
+
+
+def _find_line_start(handle, newline: int) -> int | None:
+    """Where the line whose newline is at byte `newline` starts; None past MAX_ANCHOR_BYTES."""
+    position = newline
+    while position > 0:
+        if newline - position > MAX_ANCHOR_BYTES:
+            return None
+        size = min(_ANCHOR_CHUNK, position)
+        handle.seek(position - size)
+        chunk = handle.read(size)
+        found = chunk.rfind(b"\n")
+        if found >= 0:
+            start = position - size + found + 1
+            return start if newline + 1 - start <= MAX_ANCHOR_BYTES else None
+        position -= size
+    return 0 if newline + 1 <= MAX_ANCHOR_BYTES else None
+
+
+def _is_anchor(value: object) -> bool:
+    return (isinstance(value, dict) and isinstance(value.get("sha256"), str)
+            and _SHA256_HEX.fullmatch(value["sha256"]) is not None
+            and type(value.get("length")) is int and 0 < value["length"] <= MAX_ANCHOR_BYTES)
 
 
 def _write(sid: str, record: dict, sessions: Path | None) -> bool:
@@ -149,7 +218,8 @@ def _is_stretch(value: object) -> bool:
 # -- a file's lines against those times ------------------------------------------------
 
 #: A stretch counts as off from this long before its `off_at`: a message stamped when it began may be
-#: written after the switch moved, and clocks step.
+#: written after the switch moved, and clocks step. Not for the lines up to a stretch's anchor line when
+#: it is found once (`find_anchor_ends`): their position says they came before it began.
 OFF_PAD_SECONDS = 60.0
 #: Lines longer than this are never held to read a time (the stage reader's own limit).
 MAX_LINE_BYTES = 64 * 1024 * 1024
@@ -207,26 +277,78 @@ def _to_epoch(value: object) -> float | None:
     return moment.astimezone(timezone.utc).timestamp()
 
 
-def get_vouch(since: float | None, stretches: list) -> dict:
-    """What a restarted stream judges each line by (`is_time_off`): `since` and the stretches, padded."""
-    return {"since": since,
-            "stretches": [[float(s[0]) - OFF_PAD_SECONDS, None if s[1] is None else float(s[1])] for s in stretches]}
+def get_vouch(since: float | None, stretches: list, anchor_ends: list | None = None) -> dict:
+    """What a restarted stream judges each line by (`is_time_off`): `since`, the stretches padded, and
+    where each one's anchor line ends in the file (`find_anchor_ends`) when any was found."""
+    vouch = {"since": since,
+             "stretches": [[float(s[0]) - OFF_PAD_SECONDS, None if s[1] is None else float(s[1])] for s in stretches]}
+    if anchor_ends and any(type(end) is int for end in anchor_ends):
+        vouch["anchor_ends"] = list(anchor_ends)
+    return vouch
 
 
-def is_time_off(moment: float, vouch: dict) -> bool:
-    """Was a line stamped `moment` maybe written while off: before `since`, or inside a (padded) stretch?"""
+def is_time_off(moment: float, vouch: dict, offset: int | None = None) -> bool:
+    """Was a line stamped `moment`, starting at byte `offset`, maybe written while off: before `since`, or
+    inside a stretch? Without an anchor end (or an `offset`), a stretch holds its padded times. With
+    one, a line after the anchor is held until `on_at`; a line up to it only by the stretch's own times,
+    unpadded (its position says it came before the gap; a time inside the stretch says otherwise)."""
     since = vouch.get("since")
     if since is not None and moment < since:
         return True
-    return any(s[0] <= moment and (s[1] is None or moment < s[1]) for s in vouch.get("stretches") or ())
+    for stretch, end in _get_anchor_ends(vouch, offset):
+        is_before_on = stretch[1] is None or moment < stretch[1]
+        if end is None:
+            starts = stretch[0]
+        elif offset >= end:
+            starts = -math.inf
+        else:
+            starts = stretch[0] + OFF_PAD_SECONDS  # its `off_at`
+        if is_before_on and starts <= moment:
+            return True
+    return False
 
 
-def find_off_ranges(path: Path, stretches: list, since: float | None) -> list[list]:
+def _get_anchor_ends(vouch: dict, offset: int | None) -> list[tuple[list, int | None]]:
+    """`(stretch, anchor end or None)` of each of the vouch's stretches; None too without an `offset`."""
+    ends = vouch.get("anchor_ends") if offset is not None and isinstance(vouch.get("anchor_ends"), list) else []
+    return [(stretch, ends[index] if index < len(ends) and type(ends[index]) is int else None)
+            for index, stretch in enumerate(vouch.get("stretches") or ())]
+
+
+def find_anchor_ends(path: Path, anchors: list, size: int | None = None) -> list:
+    """Where each anchor line (`load_anchor`) ends in `path`'s first `size` bytes when it is there exactly
+    once; None when it is not, or twice or more (which one is not known: the time rule)."""
+    wanted: dict[int, list[int]] = {}
+    for index, anchor in enumerate(anchors):
+        if _is_anchor(anchor):
+            wanted.setdefault(anchor["length"], []).append(index)
+    ends: list = [None] * len(anchors)
+    if not wanted:
+        return ends
+    counts = [0] * len(anchors)
+    with open_transcript(path) as handle:  # a pinned one: never a link or FIFO (`pinned`)
+        for offset, line, length in _read_lines(handle):
+            if size is not None and offset + length > size:
+                break
+            indexes = wanted.get(length)
+            if not indexes or len(line) != length:
+                continue
+            digest = hashlib.sha256(line).hexdigest()
+            for index in indexes:
+                if anchors[index]["sha256"] == digest:
+                    counts[index] += 1
+                    ends[index] = offset + length
+    return [end if counts[index] == 1 else None for index, end in enumerate(ends)]
+
+
+def find_off_ranges(path: Path, stretches: list, since: float | None, anchor_ends: list | None = None) -> list[list]:
     """The byte ranges `[from, to)` of `path`'s lines Probe cannot vouch were written while on. A timed line
     is off when its time, or the latest time any line before it named (clocks step, lines are copied in),
     is before `since` or inside a stretch (`is_time_off`). An untimed line is off when no line before it
-    named a time, or a stretch reaches past the latest one (it may have been written in it)."""
-    vouch = get_vouch(since, stretches)
+    named a time, or a stretch reaches past the latest one (it may have been written in it), anchored or
+    not. A stretch with an anchor end (`find_anchor_ends`) holds a timed line up to it only by its
+    unpadded times, and every line after it until `on_at`."""
+    vouch = get_vouch(since, stretches, anchor_ends)
     is_bounded = since is not None or bool(stretches)
     ranges: list[list] = []
     latest: float | None = None
@@ -235,12 +357,13 @@ def find_off_ranges(path: Path, stretches: list, since: float | None) -> list[li
             moment = get_line_time(line)
             if moment is not None:
                 latest = moment if latest is None else max(latest, moment)
-                is_off = is_time_off(moment, vouch) or is_time_off(latest, vouch)
+                is_off = is_time_off(moment, vouch, offset) or is_time_off(latest, vouch, offset)
             elif latest is None:
                 is_off = is_bounded
             else:
-                is_off = is_time_off(latest, vouch) or any(
-                    s[1] is None or s[1] > latest for s in vouch["stretches"])
+                # Anchored or not: no time says where it falls, so its position lifts nothing.
+                is_off = is_time_off(latest, vouch, offset) or any(
+                    s[1] is None or s[1] > latest for s in vouch.get("stretches") or ())
             if is_off:
                 end = offset + length
                 if ranges and ranges[-1][1] == offset:

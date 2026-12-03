@@ -251,3 +251,37 @@ def test_the_sweeps_rewritten_chat_of_another_session_is_noted_never_published_a
     assert published == [{"text": hosted.WAITING_REWRITTEN, "other": None,
                           "facts": {"failure": "changed", "sid_asked": own, "restart": "not_offered"}}]
     assert noted == {other, own}
+
+
+def test_the_rewritten_line_never_says_another_chat_will_not_be_sent_again(caplog) -> None:
+    """Prod smoke 12-03: chat 1's tap logged that chat 2 would never be re-uploaded; chat 2's own tap sent
+    it again 46 s later. Another chat's line names its own recorder; this loop's names why not."""
+    own, other = "own-chat", "other-chat"
+    rows: dict[str, dict] = {own: {"path": "/own.jsonl"}, other: {"path": "/other.jsonl"}}
+    journal = SimpleNamespace(get=lambda sid: rows.get(sid), update=lambda sid, **fields: rows[sid].update(fields),
+                              get_rewrite_facts=lambda sid, path: {})
+    config = SimpleNamespace(session_id=own, transcript_path=Path("/own.jsonl"), waiting=lambda reason: None)
+    with caplog.at_level(logging.WARNING, logger=tapmain.log.name):
+        tapmain._note_rewritten(journal, other, set(), config, "")
+        tapmain._note_rewritten(journal, own, set(), config, "keeps_history")
+    other_line, own_line = [r.getMessage() for r in caplog.records]
+    assert "nothing will be re-uploaded" not in other_line + own_line
+    assert other_line.startswith("session other-chat:") and "its own recorder sends it again whole" in other_line
+    assert own_line.startswith("session own-chat:") and own_line.endswith("not sent again: keeps_history")
+    assert "nothing re-uploaded" not in tapmain.REWRITTEN_ERROR
+
+
+def test_the_own_chat_says_why_after_another_loop_noted_its_rewrite(caplog) -> None:
+    """Another loop (that does not own the chat) noted the rewrite first: the owner still says why not."""
+    own = "own-chat"
+    rows: dict[str, dict] = {own: {"path": "/own.jsonl", "error": tapmain.REWRITTEN_ERROR}}
+    journal = SimpleNamespace(get=lambda sid: rows.get(sid), update=lambda sid, **fields: rows[sid].update(fields),
+                              get_rewrite_facts=lambda sid, path: {})
+    config = SimpleNamespace(session_id=own, transcript_path=Path("/own.jsonl"), waiting=lambda reason: None)
+    with caplog.at_level(logging.WARNING, logger=tapmain.log.name):
+        tapmain._note_rewritten(journal, own, set(), config, "refused")
+        tapmain._note_rewritten(journal, own, set(), config, "refused")  # a later process: said once
+        tapmain._note_rewritten(journal, own, set(), config, "")
+    lines = [r.getMessage() for r in caplog.records]
+    assert len(lines) == 2 and lines[0].endswith("not sent again: refused"), lines
+    assert lines[1].endswith("capture of this session stopped") and "unknown" not in lines[1], lines
