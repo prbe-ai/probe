@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.753.0
+
+- No user-facing changes.
+
 ## 0.752.0
 
 - **Miles' other reward curves are labelled.** The metrics read's `reward_curves` describes `rollout/episode_raw_reward` and `rollout/raw_reward_unfiltered` as Miles curves that are not the trainer's reward.
