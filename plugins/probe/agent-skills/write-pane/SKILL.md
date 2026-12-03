@@ -1,6 +1,6 @@
 ---
 name: write-pane
-description: Write a pane - a live visual on a project, experiment or run page. Use it unasked whenever a run, experiment or project has important data the built-in charts and tables can't show; never for what they can. When you report such results, put them in a pane too, without asking, since the researcher wants them on the page.
+description: Write a pane - a live visual on a project, experiment or run page. Use it unasked whenever a run, experiment or project has important data the built-in charts and tables can't show; never for what they can. When you report such results, put them in a pane too, without asking, since the researcher wants them on the page. Also how to pin a chart or view to the top of a page.
 ---
 # Write a pane
 
@@ -223,12 +223,9 @@ them back; a re-push keeps the title unless you give a new one.
 Run it only when the researcher asks; then pass `--yes`, since an agent cannot answer its prompt.
 Its runs and their data are untouched.
 
-Pin a view only when the researcher asks, and once: pins sit at the top of the project (a run's
-view: the run's page) for the whole team, 24 at most, so pinning and unpinning take `--directed`
-(`probe pane push` can pin the pane it saves; `probe pin add` pins a saved pane, a metric's chart,
-the key metrics or the parallel plot; `probe pin list`, `probe pin rm`). Never pin from a script or
-a sweep that runs again: a pin someone removed would come back. When Pinned is full, ask the
-researcher which view to unpin.
+Pin rarely: the page's default views are enough for most work. Pin a chart or view (`probe pin add`, or
+`probe pane push --pin`) only when a person will look for it first and the page does not show it; unpin it
+(`probe pin rm`) once it stops mattering. Never from a script.
 
 From a script or notebook, the SDK does the same:
 
