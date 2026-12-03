@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.755.0
+
+- **SkyRL keeps every Harbor trial's files.** SkyRL now stages each trial folder and uploads it in the background, as
+  Miles does: the sample links its trial's files and logs. A trial the close could not send is counted under `trials`
+  on the run's losses, and the warning names `probe trial drain <root>` to send it later.
+- **Rereads name their task.** A reread from the Harbor runner or `probe trial expand` names the sample's task and
+  episode, so a sample whose generator part was lost still shows; it is sent only to a server that takes it.
+- **Typed sample reads show a split they do not know as `unknown`** instead of failing.
+- **Each rank's losses count on the run.** A rank, producer or worker that posts what it lost, and the outbox worker that posts writes refused for good, now name themselves (`sender`) and their loss lines (`losses`), so a server that keeps one report per sender adds the ranks up instead of keeping only the last one. A retry replaces its own report and never counts twice. Sent only to a server that declares `delivery_stall_senders`; an older server gets the same report as before.
+- **A rewritten chat restarted while its agent runs is no longer finalized after every catch-up (tap 0.10.97).**
+  When the agent had exited once before, its old recorder left a finalize request in the local journal; a live
+  recorder that sent the rewritten chat again as a new stream carried that request on, so each new batch was
+  followed by a finalize while the agent was still working. A live restart now drops that request, as a live
+  recorder's start always did; the recorder's own end, and the Probe service's restart of an ended chat, still
+  finalize.
+- **An agent asked for a step's mean reward now sees all three numbers for that step together, even when the answer is cut.** `episodes` view `stats` by `step` alone used to send the trainer's rows, every split's rows and the Episodes tab's means as three lists; a long answer was cut after the first, so an agent gave the trainer's 0.417 as "the mean reward at step 47" (the tab's is 0.412). It now sends one `steps` list, each step one object holding `trainer` (`train_split` when `include` adds samples the trainer never used), `every_split` and `episodes_tab`, with the line first. A population whose read was cut, capped or left rows out is absent at a step it may be missing, never null, and the line says to read that step again only then. Other `stats` reads keep `rows` and `rows_every_split`.
+
 ## 0.754.0
 
 - **A rank worker's losses now reach the run.** A non-zero rank, a samples producer or a worker under a finalizing launcher sends no close of its own, so what it lost (dropped writes, per-sample metrics, samples) was said only on its own close line. Its close now posts those counts onto the run as a delivery report, once per count however often the close runs, and the close line says whether that post went.
