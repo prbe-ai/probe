@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.737.0
+
+- `episodes` view `stats` now says, when no split or outcome is asked (by `split`, `where` or `by`) and `include` has no `all`, that it counts only the train split's trained samples, not every episode of the step.
+
 ## 0.736.0
 
 - `episodes` view `step_tasks` now gives `summary_episodes`, the number of episodes its `summary` counts, so an agent never adds the state counts itself. A cut step (`is_truncated`) gets none, since its summary counts only the rows read.
