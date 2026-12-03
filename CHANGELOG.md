@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.739.0
+
+- **`probe compute connect` updates an older probe-node to the newest chart.** Running it again on a cluster that
+  already has probe-node now plans `probe-node 0.1.13 → 0.1.18` as one more step you approve, with the release's
+  own settings kept and an exact `helm rollback` as its undo. The dry run names the GPU nodes probe-node starts
+  running on, taints it does not tolerate, a pinned image, and the API host a locked-down cluster must allow. A
+  release with its own node placement is left as it is, with the commands to update it yourself; one that could
+  not be read is never touched. `--json` plans now say `outcome` (install, update, current or unknown) and the
+  chart versions.
+
 ## 0.738.0
 
 - `episodes` view `stats`: a default read's `population` now opens by telling the agent never to give it as the step's mean, and to read again with `include` ["all"] for that.
