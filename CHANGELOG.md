@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.736.0
+
+- `episodes` view `step_tasks` now gives `summary_episodes`, the number of episodes its `summary` counts, so an agent never adds the state counts itself. A cut step (`is_truncated`) gets none, since its summary counts only the rows read.
+- **A rewritten chat that began before this computer updated is sent again too.** Before, Probe stopped it so
+  the server kept its earlier copy (`keeps_history`). When the server offers it, Probe now sends the chat again
+  with the server's earlier copy kept and only the lines written since Probe began timing off stretches added
+  after it; lines written while Probe was off are still never sent. The tap and service logs say which kind of
+  restart happened. Tap 0.10.92.
+
 ## 0.735.0
 
 - **The agent can read the Episodes list in the page's own order and snapshot.** `episodes` view `episode` (by `episode` or `branch`) takes `snapshot`, so an episode opened from the list is no newer than the rows it came from. `list` and `step_tasks` take the page's `sort`, `direction` and `then_by` (the route's column names; `then_by` is `column:direction` rules, comma-separated), checked against each route's columns. A view that would drop a page argument (`snapshot` on `verdict`, `task` on `failures`, `filter`, `search` or a sort off `list`, `step_tasks` and `episode`, `order` on `step_tasks`) now refuses it instead of answering unnarrowed rows; `episode` takes the page's whole query. `step_tasks` passes `task` as `selected_task` and says beside `summary` that it covers the whole step, never the filter (or, when the step was cut, only the rows read), and a `scoredSteps` sort counts archived steps as the page does. The SDK's `get_branch_episode` takes `evidence_snapshot`, `list_episodes` takes `sort`, `direction` and `then_by`, and `list_episode_tasks` takes `then_by` and `coverage_source`.
