@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.757.0
+
+- **A live chat paused because its transcript changed is tried again each time its agent writes (tap 0.10.98).**
+  A chat whose transcript changed after Probe read it, and that could not be sent again yet (every line was
+  older than when this machine began timing Probe's off stretches, Probe was off for it, its file was not yet
+  known to be the one its agent writes, or the server could not keep its earlier copy), stayed paused until its
+  recorder restarted, so the researcher's next turns in that open chat were never recorded. Each write to the
+  transcript after that try is now one more try, never a timer: the new turn is sent and the server keeps what it
+  already had. Lines written while Probe was off are still never sent. The Probe service does the same for a
+  live chat it holds.
+- **The oldest supported CLI stays installable.** The PyPI cleanup before each release now never deletes the oldest CLI release at or above the minimum version Probe accepts (`cli.min`), on top of the newest 30. It had deleted 0.723.0 and 0.724.0; 0.725.0 is kept from now on.
+- **An agent that asks `episodes` `stats` for the train split now gets the step's mean reward and the trainer's reward, each labelled.** A read with `split` "train" (or `where` `split:train`) and nothing else counts the same samples as the default read, but it came back as bare rows. An agent gave the trainer's 0.417 over "64 training episodes" as the step's mean reward; the step's is 0.412. Such a read is now treated as the default: `steps` with `trainer`, `every_split` and `episodes_tab`. Any other narrowed read (another split, an outcome, or `all`) now carries a `population` line. It names the samples the server read and says to count them as samples, never episodes. It never lets their mean stand for the trainer's reward, or for the step's (except `all` by step alone, a sample mean over every split). It also names the read that gives both numbers.
+
 ## 0.756.0
 
 - **Installs beside Harbor 0.26.** `probe-research` now allows `mcp>=1.30,<3` and the `harbor` extra `harbor>=0.20,<0.27`, so `pip install 'probe-research[harbor]' harbor==0.26.0` resolves (0.749.0 refused it: Harbor 0.26 needs mcp 2.x). The MCP server, `probe mcp tools|call` and the daemon's reads run on either mcp major.
