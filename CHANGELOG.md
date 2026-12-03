@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.735.0
+
+- **The agent can read the Episodes list in the page's own order and snapshot.** `episodes` view `episode` (by `episode` or `branch`) takes `snapshot`, so an episode opened from the list is no newer than the rows it came from. `list` and `step_tasks` take the page's `sort`, `direction` and `then_by` (the route's column names; `then_by` is `column:direction` rules, comma-separated), checked against each route's columns. A view that would drop a page argument (`snapshot` on `verdict`, `task` on `failures`, `filter`, `search` or a sort off `list`, `step_tasks` and `episode`, `order` on `step_tasks`) now refuses it instead of answering unnarrowed rows; `episode` takes the page's whole query. `step_tasks` passes `task` as `selected_task` and says beside `summary` that it covers the whole step, never the filter (or, when the step was cut, only the rows read), and a `scoredSteps` sort counts archived steps as the page does. The SDK's `get_branch_episode` takes `evidence_snapshot`, `list_episodes` takes `sort`, `direction` and `then_by`, and `list_episode_tasks` takes `then_by` and `coverage_source`.
+
 ## 0.734.0
 
 - The daemon can set where a chat's runs go again: `probe session home set` and `clear` failed every time inside the daemon's kernel jail, which never opens the sessions folder. Only the bare command (a project name, no other option) now runs outside the jail.
