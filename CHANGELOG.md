@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.740.0
+
+- `episodes` view `stats`: a default read now also returns every split and outcome as `rows_every_split` beside `rows` (the train split's trained samples), each named for the question it answers, so an agent never has to read again for the step's mean. If that second read fails, the answer keeps `rows` and says why in `rows_every_split_error`.
+
 ## 0.739.0
 
 - **`probe compute connect` updates an older probe-node to the newest chart.** Running it again on a cluster that
