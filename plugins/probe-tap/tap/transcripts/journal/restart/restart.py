@@ -20,6 +20,9 @@ RESTART_UNTIMED = "off_times_unreadable"  # its `.offtimes` is there and does no
 RESTART_WRONG_FILE = "wrong_file"  # another file of it is there too (R8): which one is the chat is not known
 RESTART_REFUSED = "refused"  # the server's 409 for the restart batch (another device's session, ...)
 RESTART_NOTHING_VOUCHED = "nothing_vouched"  # every line would be read past: the server keeps what it has
+#: Lines from before Probe kept off times would be read past while the server holds a copy: the new stream
+#: would hide what the server already has, so the server keeps it (12-02 plan T5, D2).
+RESTART_KEEPS_HISTORY = "keeps_history"
 
 
 class RestartMixin:
@@ -67,6 +70,9 @@ class RestartMixin:
         skipped = off_times.find_off_ranges(path, stretches, since)
         if size and capture_gate.normalized(skipped) == [[0, size]]:
             raise RestartRefused(RESTART_NOTHING_VOUCHED)
+        if skipped and int(stream.get("source_byte_end") or 0) > 0 and off_times.is_begun_before(path, since, size):
+            # Lines from before `since` are read past: the engine would rebuild the chat without them (DESIGN.md, D2).
+            raise RestartRefused(RESTART_KEEPS_HISTORY)
         with self.transaction():
             state = self.get(session_id)
             if state is None:

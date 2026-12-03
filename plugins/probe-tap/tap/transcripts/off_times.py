@@ -248,6 +248,19 @@ def find_off_ranges(path: Path, stretches: list, since: float | None) -> list[li
     return ranges
 
 
+def is_begun_before(path: Path, since: float, size: int) -> bool:
+    """Does a line in `path`'s first `size` bytes name a time before `since` (the chat began before Probe
+    timed it here)? A line naming no time never decides: it is off only after such a line."""
+    with open(path, "rb") as handle:
+        for offset, line, _length in _read_lines(handle):
+            if offset >= size:
+                return False
+            moment = get_line_time(line)
+            if moment is not None and moment < since:
+                return True
+    return False
+
+
 def _read_lines(handle):
     """`(offset, line, length)` of each line, its newline included; the last may lack one. A line longer
     than MAX_LINE_BYTES yields only its head (read past, never held)."""
