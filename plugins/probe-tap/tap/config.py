@@ -668,6 +668,8 @@ class WatchConfig:
     #: them (`hosted.Controls.beat`): the service sees a recorder that stopped
     #: making progress while its agent runs. None in a `tap watch` process.
     beat: object = None
+    #: Codex: the folder its rollout was found in (`--transcript-dir`); None when the file was named.
+    transcript_dir: Path | None = None
 
     @property
     def shutdown_sentinel(self) -> Path:

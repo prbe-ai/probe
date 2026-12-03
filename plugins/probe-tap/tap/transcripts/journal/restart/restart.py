@@ -70,13 +70,15 @@ class RestartMixin:
         cwd: str,
         should_finalize: bool = False,
         should_send_images: bool = False,
+        should_keep: bool = False,
     ) -> bytes | None:
         """The session's file changed under what was sent (`SourceRewritten`): send it whole again as a new
         stream naming the server's (`replaces_stream_id`, its first batch only). Every line Probe cannot
         vouch was written while on is read past (`off_times.find_off_ranges`). A server copy that may hold
         lines from before Probe timed the chat here (`COPY_BEGUN_STATE`, or such a line in the file) is kept:
         the restart asks the server to add the new lines after it (`keeps_previous`), when it offers that. The new identity and its first batch are saved in one transaction,
-        so a retry after a crash sends that same batch. Returns it (None: nothing to send yet).
+        so a retry after a crash sends that same batch. `should_keep`: kept whatever its times say (its stream
+        was sent from another file). Returns it (None: nothing to send yet).
         RestartRefused (`RESTART_*`) when it cannot be done: parked."""
         accepts = remote.get("accepts")
         if not (isinstance(accepts, dict) and accepts.get("restart") is True):
@@ -111,7 +113,7 @@ class RestartMixin:
         begun = state.get(COPY_BEGUN_STATE)
         is_known = type(begun) in (int, float) and math.isfinite(begun)
         keeps_previous = int(stream.get("source_byte_end") or 0) > 0 and (
-            not is_known or begun < since or (bool(skipped) and off_times.is_begun_before(path, since, size)))
+            should_keep or not is_known or begun < since or (bool(skipped) and off_times.is_begun_before(path, since, size)))
         if keeps_previous and accepts.get(KEEPS_PREVIOUS_OFFER) is not True:
             # Lines from before `since` are read past: the engine would rebuild the chat without them (DESIGN.md, D2).
             raise RestartRefused(RESTART_KEEPS_HISTORY)

@@ -55,6 +55,7 @@ import logging
 import os
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -290,6 +291,53 @@ def _find_codex_transcripts(transcript_dir: Path, session_id: str) -> list[Path]
     return sorted(transcript_dir.rglob(f"*{session_id}.jsonl"))
 
 
+def _find_live_transcript(paths: list[Path], source: str, session_id: str) -> Path | None:
+    """Of these files of the chat, the one its agent writes now, never told by name order: the only one; else
+    the one another process holds open for writing (Codex does its rollout while it runs); else the newest
+    written. Only plain files that prove they are this chat's count, each once (two names of one file are one).
+    None: it cannot be told (a tie)."""
+    files: dict[tuple[int, int], Path] = {}
+    for path in paths:
+        try:
+            info = os.lstat(path)
+            if stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) not in files:
+                validate_identity(path, source, session_id)
+                files[(info.st_dev, info.st_ino)] = path
+        except Exception:  # noqa: BLE001 -- gone, unreadable or another chat's: not a candidate
+            continue
+    pool = list(files.values())
+    if len(pool) > 1:
+        pool = [path for path in pool if _list_other_writers(path)] or pool
+    if len(pool) <= 1:
+        return pool[0] if pool else None
+    written = sorted(((_get_mtime_ns(path), path) for path in pool), reverse=True)
+    return written[0][1] if written[0][0] > written[1][0] else None
+
+
+def _list_other_writers(path: Path) -> set[int]:
+    """Processes other than this one holding `path` open for writing (`lsof`; a viewer that only reads it
+    does not count); empty when none or lsof cannot tell."""
+    try:
+        result = subprocess.run(["lsof", "-w", "-F", "pa", "--", str(path)], capture_output=True,
+                                timeout=ORPHAN_LSOF_TIMEOUT_S, text=True)
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return set()
+    writers, pid = set(), None
+    for field in result.stdout.splitlines():
+        if field[:1] == "p" and field[1:].isdigit():
+            pid = int(field[1:])
+        elif field[:1] == "a" and pid is not None and field[1:] in ("w", "u"):
+            writers.add(pid)
+    return writers - {os.getpid()}
+
+
+def _get_mtime_ns(path: Path) -> int:
+    try:
+        return os.stat(path).st_mtime_ns
+    except OSError:
+        return 0
+
+
 def _wait_for_codex_transcript(
     transcript_dir: Path,
     session_id: str,
@@ -303,9 +351,15 @@ def _wait_for_codex_transcript(
     while time.time() < deadline:
         if _shutdown_requested or cfg.killswitch_active() or (stop is not None and stop.is_set()):
             return None
-        path = _resolve_codex_transcript(transcript_dir, session_id)
-        if path is not None:
-            return path
+        matches = _find_codex_transcripts(transcript_dir, session_id)
+        if len(matches) > 1:
+            # Two rollouts for its id (a copy, an older Codex): the one its agent holds open for writing, not the
+            # first by name (prod 12-03); none held, the first by name as before (a later time alone is no proof:
+            # a copy made without its times is newer). `_restart_own_chat` judges again once its agent writes.
+            held = [path for path in matches if _list_other_writers(path)]
+            return (_find_live_transcript(held, cfg.capture_source(), session_id) if held else None) or matches[0]
+        if matches:
+            return matches[0]
         time.sleep(poll_interval_s)
     return None
 
@@ -411,6 +465,7 @@ def main(argv: list[str] | None = None, *, hosted: object = None) -> int:
     config = cfg.WatchConfig(
         session_id=args.session_id,
         transcript_path=transcript_path,
+        transcript_dir=args.transcript_dir if args.transcript is None else None,
         cwd=args.cwd,
         plugin_root=args.plugin_root,
         token=token,
@@ -611,18 +666,26 @@ def _restart_own_chat(
         return ""
     try:
         saved = (journal.get(session_id) or {}).get("path")
-        if saved and Path(saved) != c.transcript_path:
-            # Its stream was sent from another file (R8 moved it there; this loop's is the resolver's first
-            # rollout by name): the Probe service sends that one again, never this loop.
+        path = c.transcript_path
+        moved = bool(saved) and Path(saved) != path
+        if moved and not _is_live_file(c, Path(saved), wire.source):
+            # Its stream was sent from another file (R8 moved it there, a copy, a gone file) and this loop's is
+            # not the one its agent writes, or that cannot be told (a named file: its caller chose it).
             return RESTART_WRONG_FILE
         gate = capture_gate.verdict(session_id)
         if gate.blocked:
             return RESTART_GAP_OPEN
-        validate_identity(c.transcript_path, wire.source, session_id)  # it is still this chat's
+        validate_identity(path, wire.source, session_id)  # it is still this chat's
+        if moved and journal.pending(session_id) is not None:
+            # A batch staged from the other file goes first (a restart drops it): the drain sends or settles it
+            # as any other, and the restart is judged again once it is gone (`_is_restart_put_off`).
+            return None
         state = journal.get(session_id) or {}
         journal.restart_stream(
-            session_id, c.transcript_path, wire.receipts(session_id), gaps=gate.gaps, cwd=str(c.cwd),
+            session_id, path, wire.receipts(session_id), gaps=gate.gaps, cwd=str(c.cwd),
             should_finalize=bool(state.get("finalize_requested")), should_send_images=cfg.pasted_images_on(),
+            # Sent from another file before: the server's copy is kept (a wrong pick costs duplicates, never lines).
+            **({"should_keep": True} if moved else {}),
         )
     except RestartRefused as refused:
         return refused.reason
@@ -639,6 +702,30 @@ def _restart_own_chat(
     log.warning("session %s: its transcript changed after Probe read it; %s", session_id,
                 _get_restart_text(journal, session_id))
     return None
+
+
+def _is_live_file(c: cfg.WatchConfig, saved: Path, source: str) -> bool:
+    """Whether the loop's file, not `saved` (its stream's), is the one its agent writes: only a folder loop's
+    (a Codex rollout, picked so at its start: `_wait_for_codex_transcript`). Never raises."""
+    if getattr(c, "transcript_dir", None) is None:
+        return False
+    try:
+        return _find_live_transcript([c.transcript_path, saved], source, c.session_id) == c.transcript_path
+    except Exception:  # noqa: BLE001 -- cannot be told: parked as before
+        return False
+
+
+def _is_restart_put_off(journal: Journal | None, c: cfg.WatchConfig) -> bool:
+    """`_restart_own_chat` put its restart off (its stream still on another file) and it can be judged again
+    now: nothing staged waits (the drain sends or settles that first, a lasting 409 by its own wait). Else
+    the loop would go on staging from the other file. Never raises."""
+    try:
+        if journal is None or journal.pending(c.session_id) is not None or journal.conflict_retry_in(c.session_id) > 0:
+            return False
+        saved = (journal.get(c.session_id) or {}).get("path")
+        return bool(saved) and Path(saved) != c.transcript_path
+    except Exception:  # noqa: BLE001 -- as before
+        return False
 
 
 def _get_restart_text(journal: Journal, session_id: str) -> str:
@@ -782,6 +869,8 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                     stopping and own_blocked and recorder is not None and journal is not None
                     and recorder.recorded()
                 )
+                if identity_ok and c.session_id not in rewritten and _is_restart_put_off(journal, c):
+                    identity_ok = False  # its own file is read again, so its restart is judged again
                 if not (own_blocked and journal is None) and c.session_id not in deleted and (
                     not identity_ok or journal.get(c.session_id) is None
                 ):
