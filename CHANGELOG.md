@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.752.0
+
+- **Miles' other reward curves are labelled.** The metrics read's `reward_curves` describes `rollout/episode_raw_reward` and `rollout/raw_reward_unfiltered` as Miles curves that are not the trainer's reward.
+- **Closes on a throwaway machine say what they leave behind, every time.** A close with `flush_timeout=0` (a Ray Tune trial's) on a throwaway disk now sends the close directly within 150 ms, marking what is still queued, instead of only queuing it to die with the machine; if that send is cut off, the lost writes are counted and said. A Ctrl-C during the close's wait, before the outbox worker's first progress note, now counts what is still queued, so that close goes directly too. The Probe service's look for stranded outboxes now also finds credential queues (sent with that queue's own key, or with the login once adopted), and neither one write held for a missing credential nor one refused credential hides the rest of an outbox.
+- **A run's close now says everything it lost on the way.** Every count the SDK keeps of data it could not send, kept or cut (samples, sample fields, files, per-sample metrics, adapter failures, dropped writes) is written to the run as `probe_finish.losses` and said in one close line, each drop once. A trainer worker's per-sample metrics sender counts what it drops (a queue past 1,024 updates, a failed send, what is still queued when it closes or the process exits). Writes the server refuses for good after a run closed (dead letters, writes a newer attempt took over) are reported onto the run each time more are refused, and the outbox banner names writes set aside that way in the last day. A rollout's attached text keeps its temp file until its bytes are stored or the outbox holds a copy.
+
 ## 0.751.0
 
 - **Harbor trial rereads name their task and episode, to a server that takes them.** So a trial still shows if its generator part is lost. The SDK sends these fields only to a server declaring `samples_reread_task`; an older server gets the turns alone and accepts the batch.
