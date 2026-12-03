@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.762.0
+
+- **A cancelled Harbor trial now reads its rerun, and a drained trial's turns land before its files.** A trial the job's stop cancelled showed Harbor's `CancelledError:` in every read (CLI and Episodes), hiding the drain's `cancelled by the job's stop; rerun as <trial>`; its sample no longer carries a message of its own, so the end's message is the one shown (its reason, `engine_abort`, stays). A trial `probe trial drain` rebuilds from its job folder now sends its turns before its files are published, as the plugin does, instead of only inside the files' link afterwards.
+
 ## 0.761.0
 
 - **A Harbor trial the job's stop cancelled now ends naming its rerun.** A SIGTERM or Ctrl-C makes Harbor cancel the running trials, and `harbor jobs resume` reruns each under a new name. The plugin still sends such a trial's sample, turns and files at once but leaves its end to `probe trial drain`, which ends it `aborted` with `cancelled by the job's stop; rerun as <trial>` (or `...; not rerun yet (rerun it with: harbor jobs resume -p <job dir>)`), without needing its folder. Each later attempt is named as the rerun of at most one stopped attempt (killed mid-run or cancelled), in start order, across drains; a killed attempt with no rerun now says how to rerun it too. The job's stop note also counts trials still running or cancelled, so it names the drain whenever the drain has work.
