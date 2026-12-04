@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.777.0
+
+- **An uninstall never drops research queued after its backup question.** A training run that keeps writing through `probe uninstall` used to have those writes deleted with Probe's files, unasked. They are now counted again right before the files go: any queued file that is new or changed since the question is backed up again when a backup was chosen, else asked about or refused (`unsent_research`). Past this point the keys are revoked, so the question offers "Stop here", a stop says the uninstall is half-done, and the refusal no longer says a rerun online would send them (`sending_can_help: false`). The backup file now stores each database as one SQLite snapshot, which holds the rows a killed recorder left in its `-wal`. Two databases from outside the home folder keep separate names. A queue file, offline run or note that cannot be read is counted as unsent instead of as nothing. A second backup in the same second gets its own name instead of stopping the uninstall (install-audit PR7).
+- **Claude Code keeps no Probe plugin data folders after an uninstall.** The `~/.claude/plugins/data/<plugin>-<marketplace>` folders of Probe's plugins (only Probe's names in Probe's marketplaces) now go with the plugins (T11 re-check: 3 were left). A folder another installed plugin's id maps to stays. One that could not be removed counts as something left, so the uninstall is reported partial instead of done. The version folders an open Claude Code window runs from still stay as empty stubs until it closes (PR33).
+- **W&B import: re-runs keep their busy budget, finished imports stay finished, busy reads retry, 0-point copies
+  refill.** A re-run of an import under a flaky W&B could stop at the 6-hour limit while it was still copying; every
+  run and every chunk of history it copies now counts as progress. Starting a finished import again while Probe's
+  service is down no longer marks it failed: it stays finished and says the service isn't running. A W&B layout copy
+  that failed for a moment is tried again by the next `probe import start` (up to 3 times). When W&B was busy while
+  reading a run's summary, hardware samples or console log, that part was dropped without a word; the import now waits
+  and retries, a run W&B keeps failing on is read without the part after 3 tries, and a part W&B can't serve is named
+  in the report. Runs that CLI 0.773.0 or older copied with 0 points are filled in by the next `probe import start` of
+  the same review, into the same Probe run, and stay due until their points are there. Files, media and artifacts
+  already copied are never copied again, even when a run's media were renamed since. A big run whose check W&B
+  stopped answering on is checked by the import's next try, and the report counts all of its points, not only the
+  last try's.
+
 ## 0.776.0
 
 - **The launcher hands agents CLI 0.775.0 or newer** (launcher 0.55.0): an agent may now finish an offline uninstall (`uninstall --offline`), which 0.774.0 and older refused.
