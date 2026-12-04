@@ -1842,7 +1842,7 @@ _SETS_BY_ARGUMENT = "workspace limit"
 #: the hook cannot tell this session's runs from a teammate's, and the ids an
 #: agent holds are the ones `probe exec` printed or the daemon handed it.
 #: The team's tables are `DAEMON_PROFILE_TABLE_READS`; searches across the team's
-#: work (`series latest`, `artifact list`, `provenance`, `commits`) stay the daemon's,
+#: work (`series latest`, `provenance`, `commits`) stay the daemon's,
 #: through `probe ask`.
 #: An RL run's episodes and best checkpoint are its own (`instrument-code` checks the
 #: capture of a run before its long launch); `episodes export` writes, so it stays out.
@@ -1884,7 +1884,7 @@ DAEMON_PROFILE_PANE_READS = frozenset({"pane data", "pane get", "pane list", "pa
 #: (round 3, 2026-11-17): `--query` on `dataset|source list` filters by text, not a
 #: search; `project contributors` reads unless `--add`/`--remove` (`READ_UNLESS_FLAGS`).
 #: Kept the daemon's for reading a whole inventory or graph, or hiding pages:
-#: `decision list`, `series latest`, `artifact list`, `version list`, `project
+#: `decision list`, `series latest`, `version list`, `project
 #: branches`, `dataset show`, `paper list`, `shared list`, `views data`.
 DAEMON_PROFILE_TABLE_READS = frozenset(
     {
@@ -1900,6 +1900,8 @@ DAEMON_PROFILE_TABLE_READS = frozenset(
         "source show",
         "source list",
         "checkpoint list",
+        # Read only (Richard 2026-12-03): an agent checks its run's uploads without `probe ask`.
+        "artifact list",
         "group list",
         "group get",
         "views list",
