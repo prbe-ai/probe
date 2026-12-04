@@ -27,5 +27,29 @@ if [ ! -f "$ROOT/hooks/reads_hook.py" ] && [ -n "${PLUGIN_ROOT:-}" ]; then
 fi
 [ -f "$ROOT/hooks/reads_hook.py" ] || exit 0
 [ -n "${PLUGIN_ROOT:-}" ] && export PROBE_AGENT=codex
-PY="$(command -v python3)" || exit 0
-exec "$PY" "$ROOT/hooks/reads_hook.py"
+# Probe's own python first, as dispatch.sh picks it (its TLS agrees a post-quantum key with
+# api.prbe.ai): runtime.json's, the uv tool env's, then PATH's python3 (tests/test_hook_python.py
+# holds these places to _service_paths.py's). One that will not start falls through; Windows keeps
+# python3. `-S`, as its routes run it: never the CLI's site-packages.
+set +e
+P=()
+add() { case "$1" in /*) [[ $1 != *$'\n'* && -f $1 && -x $1 ]] && P+=("$1") ;; esac; return 0; }
+case "${OSTYPE:-}" in
+  msys* | cygwin*) ;;
+  *) S=""; case "${HOME:-}" in /*) S="$HOME/.local/state/probe/service" ;; esac
+     case "${PROBE_SERVICE_ROOT:-}" in /*) S="$PROBE_SERVICE_ROOT" ;; esac
+     if [ -n "$S" ] && [ -f "$S/runtime.json" ]; then
+       J=""; IFS= read -r -n 4096 -d '' J 2>/dev/null <"$S/runtime.json"
+       N='[{,][[:space:]]*"python"[[:space:]]*:[[:space:]]*"([^"\\]*)"'
+       if [[ $J =~ $N ]]; then add "${BASH_REMATCH[1]}"; fi
+     fi
+     case "${HOME:-}" in /*) add "$HOME/.local/share/uv/tools/probe-research/bin/python" ;; esac ;;
+esac
+# PATH's absolute entries only, as dispatch.sh keeps them: this runs in the session's folder, outside
+# the agent's sandbox, and a relative entry would find a python3 the agent planted there.
+K=""; IFS=: read -r -a D <<<"${PATH:-}"; for d in "${D[@]}"; do case "$d" in /*) K="${K:+$K:}$d" ;; esac; done
+export PATH="${K:-/usr/bin:/bin}"  # never empty: bash then searches the current folder
+if PY="$(command -v python3)"; then P+=("$PY"); fi
+shopt -s execfail
+for PY in "${P[@]}"; do exec "$PY" -S "$ROOT/hooks/reads_hook.py"; done
+exit 0

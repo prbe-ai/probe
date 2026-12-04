@@ -68,12 +68,97 @@ adapter must never block the harness.
 
 from __future__ import annotations
 
-import html
-import json
 import os
-import re
-import subprocess
 import sys
+
+#: Run as a script, this file moves to Probe's own python first, as dispatch.sh picks it (its TLS
+#: agrees a post-quantum key with api.prbe.ai), before loading the rest: runtime.json's, the uv tool
+#: env's, then the one it started on. tests/test_hook_python.py holds the places to _service_paths.py's.
+_START_ENV, _NEXT_ENV = "PROBE_HARNESS_START", "PROBE_HARNESS_NEXT"
+#: What runs it there: a python that cannot compile it or load its stdlib (too old, broken) hands
+#: the event on to the next; with none left it exits 0 (python's 2, a file it cannot open, is a veto).
+#: sys.path[0] is the hooks folder before any import, never `-c`'s working directory.
+_START = """
+import sys
+sys.path[0] = sys.argv[1].rpartition("/")[0]
+try:
+    with open(sys.argv[1], "rb") as _harness_file:
+        _harness_code = compile(_harness_file.read(), sys.argv[1], "exec")
+    import html, json, os, re, subprocess
+except BaseException:
+    try:
+        import os
+        rest = [p for p in os.environ.get("PROBE_HARNESS_NEXT", "").split("\\n") if p]
+    except BaseException:
+        rest = []
+    while rest:
+        python = rest.pop(0)
+        try:
+            os.environ["PROBE_HARNESS_NEXT"] = "\\n".join(rest)
+            os.execv(python, [python, "-S", "-c", os.environ["PROBE_HARNESS_START"]] + sys.argv[1:])
+        except BaseException:
+            pass
+    sys.exit(0)
+sys.argv.pop(0)
+__file__ = sys.argv[0]
+exec(_harness_code)
+"""
+
+
+def get_probe_pythons() -> list:
+    """runtime.json's interpreter, then the uv tool env's: absolute, one line, an executable file."""
+    found, home = [], os.environ.get("HOME", "")
+    state = os.path.join(home, ".local", "state", "probe", "service") if home.startswith("/") else ""
+    if os.environ.get("PROBE_SERVICE_ROOT", "").startswith("/"):
+        state = os.environ["PROBE_SERVICE_ROOT"]
+    if state:
+        try:
+            import json  # noqa: PLC0415 -- only when runtime.json is there
+
+            with open(os.path.join(state, "runtime.json"), "rb") as file:
+                found.append(json.loads(file.read(4096)).get("python"))
+        except Exception:  # noqa: BLE001 -- unreadable or not JSON: the next one
+            pass
+    if home.startswith("/"):
+        found.append(os.path.join(home, ".local", "share", "uv", "tools", "probe-research", "bin", "python"))
+    return [p for p in found if isinstance(p, str) and p.startswith("/") and "\n" not in p
+            and os.path.isfile(p) and os.access(p, os.X_OK)]
+
+
+def start_on_probe_python() -> None:
+    """exec this file under `_START` on Probe's python unless it runs on one already (or on
+    Windows, which keeps python3); one that will not start: the next, then carry on here."""
+    if os.environ.pop(_START_ENV, None) is not None:
+        os.environ.pop(_NEXT_ENV, None)
+        return
+    try:
+        here = sys.executable
+        if os.name == "nt" or not here or not os.path.isabs(here):
+            return
+        pythons = get_probe_pythons()
+        if not pythons or os.path.realpath(here) in {os.path.realpath(p) for p in pythons}:
+            return
+        pythons.append(here)
+        os.environ[_START_ENV] = _START
+        for i, python in enumerate(pythons):
+            os.environ[_NEXT_ENV] = "\n".join(pythons[i + 1:])
+            try:
+                os.execv(python, [python, "-S", "-c", _START, os.path.abspath(__file__), *sys.argv[1:]])
+            except OSError:
+                continue
+    except Exception:  # noqa: BLE001 -- fail open: run here
+        pass
+    os.environ.pop(_START_ENV, None)
+    os.environ.pop(_NEXT_ENV, None)
+
+
+if __name__ == "__main__":
+    start_on_probe_python()
+
+import html  # noqa: E402 -- after the move: not loaded twice
+import json  # noqa: E402
+import re  # noqa: E402
+import subprocess  # noqa: E402
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -560,7 +645,8 @@ def run_script(argv: "list[str]") -> int:
     if adapted is None:
         return 0
     row, stdin, quiet = adapted
-    command = [sys.executable, hook] if hook.endswith(".py") else [hook]
+    # `-S` when this ran with it (on Probe's own python): never the CLI's site-packages.
+    command = [sys.executable, *(["-S"] if sys.flags.no_site else []), hook] if hook.endswith(".py") else [hook]
     # A hook whose output is dropped is told so: what it says reaches no model,
     # so it must not record that it told one (`tracking_guard.QUIET_ENV`).
     env = {**os.environ, _QUIET_ENV: "1"} if quiet else None
