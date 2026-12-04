@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.769.0
+
+- **Free AI credits.** When your team uses its free allowance, `probe ask` shows a team-specific upgrade link if Pro restores access.
+- **`npx probe-research` (launcher 0.52.0) works behind an HTTPS proxy.** Node's fetch ignores `HTTPS_PROXY`/`HTTP_PROXY` unless `NODE_USE_ENV_PROXY=1`, so on a machine that reaches the internet only through a proxy the sign-in and repair failed with "could not reach the API (fetch failed)" while curl worked. With a proxy variable set, the launcher now runs itself again with `NODE_USE_ENV_PROXY=1` (Node 22.21+ and 24+; `NODE_USE_ENV_PROXY` set either way is left as it is). On an older Node, or with it turned off, the could-not-reach message says the proxy is set but not used, and how to turn it on.
+- **Agents register the GPU machines they set up.** They still ask first. `compute connect --target` checks only that target, refuses a name that matches two targets, offers a rebuilt ssh host again, and starts a stopped probe-node.
+
 ## 0.768.0
 
 - **`probe compute job stop` confirms only a job that exited.** A job that ended because its machine went silent is reported as not confirmed.
