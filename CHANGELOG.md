@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.776.0
+
+- **The launcher hands agents CLI 0.775.0 or newer** (launcher 0.55.0): an agent may now finish an offline uninstall (`uninstall --offline`), which 0.774.0 and older refused.
+
 ## 0.775.0
 
 - **An agent can finish an offline uninstall.** `probe uninstall --offline` is now an upkeep flag agents may pass (with `--directed`, after uninstall.md asks), so the offline row no longer ends with Probe still installed; the server keys stay for the dashboard, as before (install-audit M1).
