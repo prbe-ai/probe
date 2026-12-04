@@ -42,10 +42,11 @@ harness}`, the service started when none answers); with still no service a
 record-keeping lane is spooled for the next one and a gate passes. Nothing here
 connects to a warm host (D7): the host is the service's.
 
-Contract, as for every hook here: STDLIB ONLY, PYTHON 3.9, POSIX, FAIL-OPEN. Started as
-`python3 -S` (no site-packages: a dispatcher needs none, and it saves ~10ms on
-every event). Never exits non-zero unless a route did (an exit of 2 is a veto on
-PreToolUse/UserPromptSubmit, and only a route may cast one).
+Contract, as for every hook here: STDLIB ONLY, PYTHON 3.9, POSIX, FAIL-OPEN. Started with
+`-S` (no site-packages: a dispatcher needs none, and it saves ~10ms on every event), on
+Probe's own python when there is one, else python3 (`dispatch.sh`); the route children
+start on the same one (HOOK_PYTHON_ENV). Never exits non-zero unless a route did (an
+exit of 2 is a veto on PreToolUse/UserPromptSubmit, and only a route may cast one).
 
 Hand-over: Claude Code fixes a session's plugin folder at its start
 (`CLAUDE_PLUGIN_ROOT`), and Codex does too (`PLUGIN_ROOT`), so a session left
@@ -917,7 +918,17 @@ def merge(event: str, outputs: list[str]) -> str:
 #: The python-route shape, from the old hooks.json: optional PROBE_* exports,
 #: the stale-root recovery, a file check, Codex's PROBE_AGENT export, the exec.
 _EXPORT = r"export (PROBE_[A-Z_]+=[a-z_]+); "
-_SCRIPT = r'exec "\$PY" "\$ROOT/hooks/([A-Za-z0-9_]+\.py)"((?: [a-z][a-z-]*)*)\'$'
+_SCRIPT = r'exec "\$PY" -S "\$ROOT/hooks/([A-Za-z0-9_]+\.py)"((?: [a-z][a-z-]*)*)\'$'
+#: Set on every route child (`run_all`): this dispatcher's own interpreter, the one dispatch.sh
+#: picked (Probe's own python, whose TLS agrees a post-quantum key with api.prbe.ai, else python3).
+#: A python route starts on it when it names an executable file by an absolute path, else on PATH's
+#: python3 (`_PYTHON`), always with `-S`, as a lone route runs in this `-S` process: never the
+#: site-packages of the CLI's environment, where a hook's `from probe ...` would load the CLI.
+HOOK_PYTHON_ENV = "PROBE_HOOK_PYTHON"
+_PYTHON = (
+    f'PY="${{{HOOK_PYTHON_ENV}:-}}"; case "$PY" in /*) [ -f "$PY" ] && [ -x "$PY" ] || PY="" ;; *) PY="" ;; esac; '
+    '[ -n "$PY" ] || PY="$(command -v python3)" || exit 0; '
+)
 _CODEX_AGENT = '[ -n "${PLUGIN_ROOT:-}" ] && export PROBE_AGENT=codex; '
 #: What that clause exports, read off the clause itself (`KEY=value`).
 _CODEX_EXPORT = _CODEX_AGENT.split("export ", 1)[1].rstrip("; ")
@@ -933,8 +944,8 @@ def _plain_command(exports: list, script: str, codex: bool, args: list) -> str:
         + 'ROOT="${ROOT%/.codex-plugin/plugin.json}"; [ -n "$ROOT" ] && export PLUGIN_ROOT="$ROOT"; fi; '
         + f'[ -f "$ROOT/hooks/{script}" ] || exit 0; '
         + (_CODEX_AGENT if codex else "")
-        + 'PY="$(command -v python3)" || exit 0; '
-        + f'exec "$PY" "$ROOT/hooks/{script}"'
+        + _PYTHON
+        + f'exec "$PY" -S "$ROOT/hooks/{script}"'
         + "".join(f" {a}" for a in args)
         + "'"
     )
@@ -1037,6 +1048,11 @@ def run_all(chosen: list[dict], payload: bytes, deadline: float):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), stop)
 
+    # Never one the harness's environment brought: this process's own, or none.
+    if sys.executable and os.path.isabs(sys.executable):
+        os.environ[HOOK_PYTHON_ENV] = sys.executable
+    else:
+        os.environ.pop(HOOK_PYTHON_ENV, None)
     for hook in chosen:
         try:
             child = subprocess.Popen(  # noqa: S603 - the routes' own commands

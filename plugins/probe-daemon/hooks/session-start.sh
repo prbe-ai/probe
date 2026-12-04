@@ -53,9 +53,14 @@ HOOK_INPUT="$(cat 2>/dev/null || true)"
 
 PLUGIN_ROOT="${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-${KIMI_PLUGIN_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}}}"
 
-# python3 required (same dependency the tap hook and mcp helper already assume);
-# degrade silently if absent rather than erroring.
-PY="$(command -v python3 2>/dev/null || true)"
+# The dispatcher's own interpreter (dispatch.py HOOK_PYTHON_ENV: Probe's own python, whose TLS
+# agrees a post-quantum key with api.prbe.ai, else python3) when it names an executable file by an
+# absolute path, else python3 (same dependency the tap hook and mcp helper already assume); degrade
+# silently if absent rather than erroring. Every script below starts with `-S`, as the dispatcher's
+# routes do: never the site-packages of the CLI's environment.
+PY="${PROBE_HOOK_PYTHON:-}"
+case "$PY" in /*) [ -f "$PY" ] && [ -x "$PY" ] || PY="" ;; *) PY="" ;; esac
+[ -n "$PY" ] || PY="$(command -v python3 2>/dev/null || true)"
 if [ -z "$PY" ]; then
   printf '{"continue": true}\n'
   exit 0
@@ -80,7 +85,7 @@ if [ "${PROBE_HOOK_EVENT:-}" != "precompact" ]; then
   # This runs in the session's folder, outside the agent's sandbox, and its child scripts keep that
   # folder. `-c` puts it first on Python's path (as an empty entry), where the agent can plant a
   # `json.py`: dropped before any import but the builtin sys (dispatch.sh's rule).
-  exec 3< <(printf '%s' "$HOOK_INPUT" | "$PY" -c 'import sys
+  exec 3< <(printf '%s' "$HOOK_INPUT" | "$PY" -S -c 'import sys
 sys.path[:] = [p for p in sys.path if p]
 import json
 try:
@@ -139,7 +144,7 @@ if [ -n "${CLAUDE_ENV_FILE:-}" ] && [ -n "$_probe_found" ] && [ -x "$PROBE_BIN" 
 fi
 # The running harness's own manifest (.claude-plugin, .codex-plugin, .kimi-plugin),
 # from the harness registry beside this script.
-MANIFEST_DIR="$("$PY" "$PLUGIN_ROOT/hooks/_hook_harness.py" manifest-dir 2>/dev/null || true)"
+MANIFEST_DIR="$("$PY" -S "$PLUGIN_ROOT/hooks/_hook_harness.py" manifest-dir 2>/dev/null || true)"
 export PROBE_PLUGIN_JSON="$PLUGIN_ROOT/${MANIFEST_DIR:-.claude-plugin}/plugin.json"
 # PROBE_BASE_URL (self-host) is honored by version_check.py if exported; otherwise
 # it reads the CLI config, then falls back to the hosted API.
@@ -148,14 +153,14 @@ export PROBE_PLUGIN_JSON="$PLUGIN_ROOT/${MANIFEST_DIR:-.claude-plugin}/plugin.js
 # observer parses stdin and hands the event to a detached sender, so this adds
 # one interpreter start and no network to the hook path. After the exports
 # above on purpose: the detached sender inherits PROBE_BIN/PROBE_PLUGIN_JSON.
-printf '%s' "$HOOK_INPUT" | "$PY" "$PLUGIN_ROOT/hooks/telemetry.py" session-start 2>/dev/null || true
+printf '%s' "$HOOK_INPUT" | "$PY" -S "$PLUGIN_ROOT/hooks/telemetry.py" session-start 2>/dev/null || true
 
 # Probe's skills live in the agent's OWN skills folder, so they carry no plugin
 # prefix; the plugin stays their source and this copies it out when it differs.
 # Silent and fail-open, and a no-op on every harness but Claude Code.
-"$PY" "$PLUGIN_ROOT/hooks/root_skills_sync.py" >/dev/null 2>&1 || true
+"$PY" -S "$PLUGIN_ROOT/hooks/root_skills_sync.py" >/dev/null 2>&1 || true
 
-out="$("$PY" "$PLUGIN_ROOT/hooks/version_check.py" 2>/dev/null)" || out=""
+out="$("$PY" -S "$PLUGIN_ROOT/hooks/version_check.py" 2>/dev/null)" || out=""
 if [ -n "$out" ]; then
   printf '%s\n' "$out"
 else

@@ -223,7 +223,7 @@ them back; a re-push keeps the title unless you give a new one.
 Run it only when the researcher asks; then pass `--yes`, since an agent cannot answer its prompt.
 Its runs and their data are untouched.
 
-Pin rarely: the page's default views are enough for most work. Pin a chart or view (`probe pin add`, or
+Pin rarely: the page's default views are enough for most work. Pin a run, chart or view (`probe pin add`, or
 `probe pane push --pin`) only when a person will look for it first and the page does not show it; unpin it
 (`probe pin rm`) once it stops mattering. Never from a script.
 

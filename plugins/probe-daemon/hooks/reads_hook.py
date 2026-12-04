@@ -2031,7 +2031,8 @@ def hand_over_stop(raw: str) -> None:
         os.close(write)
         os.dup2(read, 0)
         os.close(read)
-        os.execve(sys.executable, [sys.executable, script], env)
+        # `-S` when this ran with it (a hook on Probe's own python): never the CLI's site-packages.
+        os.execve(sys.executable, [sys.executable, *(["-S"] if sys.flags.no_site else []), script], env)
     except Exception:  # noqa: BLE001 -- a hook never breaks the session: wait here
         return
 

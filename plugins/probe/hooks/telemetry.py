@@ -428,7 +428,8 @@ def spawn_sender(events: list[dict]) -> None:
         return
     try:
         proc = subprocess.Popen(  # noqa: S603 - sys.executable + own file
-            [sys.executable, os.path.abspath(__file__), "send"],
+            # `-S` when this ran with it (a hook on Probe's own python): never the CLI's site-packages.
+            [sys.executable, *(["-S"] if sys.flags.no_site else []), os.path.abspath(__file__), "send"],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
