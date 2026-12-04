@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.766.0
+
+- **Span models drop the AI rollout label fields.** `SpanOut`, `PublicSpanOut` and the `Span` record no longer carry `generated_description` or `generated_description_meta`; the server stopped writing them.
+
 ## 0.765.0
 
 - **A daemon-recorded agent can list artifacts itself.** `probe artifact list` is a read, so the daemon profile no longer refuses it and sends the agent to `probe ask`.
