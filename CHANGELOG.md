@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.768.0
+
+- **`probe compute job stop` confirms only a job that exited.** A job that ended because its machine went silent is reported as not confirmed.
+
 ## 0.767.0
 
 - Pin a run on its project with `probe pin add <project> --run <run-id>` or the SDK’s `RunPinView`.
