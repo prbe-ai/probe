@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.764.0
+
+- **Agents rent GPUs last.** The `instrument-code` skill now says: set up on the cheapest machine, rent GPUs only when the job can start, keep them busy, check the auto-stop, and copy results off before releasing them.
+
 ## 0.763.0
 
 - **Removed `Client.search_web` and `Client.read_page`** (and their typed `client.reads` twins). Web search now runs only inside the dashboard assistant; `find_papers` is unchanged.
