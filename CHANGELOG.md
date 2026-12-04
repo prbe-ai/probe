@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.767.0
+
+- Pin a run on its project with `probe pin add <project> --run <run-id>` or the SDK’s `RunPinView`.
+- **Hooks run on Probe's own Python.** Hooks now start on the interpreter Probe installed (the one
+  `runtime.json` names, else the uv tool env's) and fall back to the system `python3` as before: the
+  dispatcher (`dispatch.sh`), the warm hook host the service keeps per plugin folder (whichever entry
+  asked for it), the status line's background refresh, every route child a lane starts, and
+  `session-start.sh`'s scripts. Probe's Python agrees a post-quantum TLS key
+  (X25519MLKEM768) with api.prbe.ai; Apple's `/usr/bin/python3` stops at TLS 1.2 and Ubuntu's has no
+  post-quantum key. Every hook runs with `-S`, so none loads the CLI's site-packages. A path that is not
+  absolute, not executable or will not start is skipped, and one that starts but cannot load the hook
+  dispatcher hands the event to the next, so a broken install never blocks a tool call. Windows keeps
+  `python3`.
+
 ## 0.766.0
 
 - **Span models drop the AI rollout label fields.** `SpanOut`, `PublicSpanOut` and the `Span` record no longer carry `generated_description` or `generated_description_meta`; the server stopped writing them.
