@@ -5066,10 +5066,12 @@ def _get_sign_in_key() -> str:
     return f"{name}|{context.get('base_url') or ''}|{digest}"
 
 
-def save_daemon_budget_spent(now: "float | None" = None) -> bool:
+def save_daemon_budget_spent(now: "float | None" = None, *, upgrade_url: "str | None" = None) -> bool:
     """Remember the team's month refusal for `DAEMON_BUDGET_LAPSE_S`. True when written."""
     at = time.time() if now is None else now
     record = {"sign_in": _get_sign_in_key(), "at": at, "until": at + DAEMON_BUDGET_LAPSE_S}
+    if upgrade_url:
+        record["upgrade_url"] = upgrade_url
     try:
         state_dir().mkdir(parents=True, exist_ok=True)
     except OSError:
@@ -5077,19 +5079,40 @@ def save_daemon_budget_spent(now: "float | None" = None) -> bool:
     return _publish_atomically(get_daemon_budget_path(), json.dumps(record) + "\n")
 
 
-def is_daemon_budget_spent(now: "float | None" = None) -> bool:
-    """Does a remembered month refusal stand: written for this sign-in, `at <= now < until`, never longer than
-    `DAEMON_BUDGET_LAPSE_S`? A missing, unreadable or foreign record is no record (today's behaviour)."""
+def _read_daemon_budget(now: "float | None" = None) -> "dict | None":
+    """Only a live refusal for the current sign-in, even if a stored expiry is too far away."""
     try:
         data = json.loads(get_daemon_budget_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
+        return None
     if not isinstance(data, dict):
-        return False
+        return None
     at, until = _finite(data.get("at")), _finite(data.get("until"))
     moment = time.time() if now is None else now
-    return (at is not None and until is not None and at <= moment < min(until, at + DAEMON_BUDGET_LAPSE_S)
-            and data.get("sign_in") == _get_sign_in_key())
+    if (at is not None and until is not None and at <= moment < min(until, at + DAEMON_BUDGET_LAPSE_S)
+            and data.get("sign_in") == _get_sign_in_key()):
+        return data
+    return None
+
+
+def is_daemon_budget_spent(now: "float | None" = None) -> bool:
+    return _read_daemon_budget(now) is not None
+
+
+def get_daemon_budget_upgrade_url() -> "str | None":
+    """A printable dashboard URL supplied with the current team's allowance refusal."""
+    from urllib.parse import urlsplit
+
+    url = (_read_daemon_budget() or {}).get("upgrade_url")
+    if not isinstance(url, str) or not url.isprintable() or any(c.isspace() for c in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        if parts.scheme in {"http", "https"} and parts.hostname and parts.username is None and parts.password is None:
+            return url
+    except ValueError:
+        pass
+    return None
 
 
 def get_budget_inline_state(session_id: str, state: str) -> "str | None":
