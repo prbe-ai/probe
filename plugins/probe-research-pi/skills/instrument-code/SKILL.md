@@ -1,6 +1,6 @@
 ---
 name: instrument-code
-description: "Wires the Probe SDK (`probe.init`, `probe.log`) into a script that trains, evaluates, sweeps or serves, so that it records run-level metrics, and an RL trainer (Miles, ART, SkyRL, verl, TRL) or a Harbor job, so that it records every rollout as a sample. Use when writing or changing any such script, launching a training script on another machine, when a trainer already has its own integration (Miles, ART, SkyRL, verl, TRL, Harbor, Ray), when an agent or training or eval code in any other language (TypeScript, Rust, Go, ...) should record its runs or agent calls, and when a run finished green but recorded nothing, less than expected, or onto the wrong run. HARD TRIGGER - ENSURE YOU READ BEFORE ANY PAID GPU HOURS. Also when a job goes through the team's own job tool (a submit command, a queue, a cluster): wire Probe into that tool once so every job records, whoever starts it."
+description: "Wires the Probe SDK (`probe.init`, `probe.log`) into a script that trains, evaluates, sweeps or serves, so that it records run-level metrics, and an RL trainer (Miles, ART, SkyRL, verl, TRL) or a Harbor job, so that it records every rollout as a sample. Use when writing or changing any such script, launching a training script on another machine, when a trainer already has its own integration (Miles, ART, SkyRL, verl, TRL, Harbor, Ray), when an agent or training or eval code in any other language (TypeScript, Rust, Go, ...) should record its runs or agent calls, and when a run finished green but recorded nothing, less than expected, or onto the wrong run. HARD TRIGGER - READ BEFORE RENTING GPUS OR ANY PAID GPU HOURS. Also when a job goes through the team's own job tool (a submit command, a queue, a cluster): wire Probe into that tool once so every job records, whoever starts it."
 ---
 # Instrument code
 
@@ -29,6 +29,16 @@ probe.finish()
 ```
 
 Always pass `run_type`: `sft` for supervised fine-tuning, `rl` for RL training or an agent eval, `general` for anything else. A run without it reads as Other: Probe never guesses.
+
+## RENT GPUS LAST:
+
+Rented GPUs bill every minute, busy or idle.
+
+- Rent them only when the job can start at once.
+- Set up and test on the cheapest compatible machine. Keep what it makes where the GPUs can reuse it.
+- Keep them busy: download in parallel, start each job once its inputs land, and never make a job wait on one it doesn't need.
+- Check the auto-stop works and is running before the job starts.
+- Copy results off and check them, then release them.
 
 ## NAME THE RUN FOR A PERSON:
 
