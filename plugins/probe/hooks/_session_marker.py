@@ -1433,6 +1433,20 @@ DIRECTED_ONLY = frozenset({"companion feedback"})
 #: D12; never from a run's script, `write_gate`). The flag is matched as typed: the CLI's own gate sees the expanded argv.
 WRITES_ALSO = {"pane push": ("--pin", "pin add")}
 
+#: `set` commands that are the agent's own write when they change ONLY these flags (hide-live D1-D3):
+#: hiding, showing, muting or unmuting a run, hiding or showing an experiment, at any time. Their key
+#: is the command and its first such flag as typed (`run set --hidden`), so a refusal names it as typed.
+#: Any other option, a root option or a word the shell still changes keeps plain `run set` (refuse when unsure).
+FLAG_ONLY_WRITES = {
+    "run set": frozenset({"--hidden", "--no-hidden", "--email-alerts", "--no-email-alerts"}),
+    "experiment set": frozenset({"--hidden", "--no-hidden"}),
+}
+#: What may sit beside those flags: who wrote it (takes a value) and the researcher's ask.
+FLAG_ONLY_VALUE_OPTION = "--authored-by"
+FLAG_ONLY_ALSO = frozenset({FLAG_ONLY_VALUE_OPTION, "--directed"})
+#: Every flags-only key (`run set --hidden`): `DAEMON_AGENT_WRITES` holds them all.
+FLAG_ONLY_KEYS = frozenset(command + " " + flag for command, flags in FLAG_ONLY_WRITES.items() for flag in flags)
+
 #: Root `probe` options that take a VALUE (the root callback in `cli/main.py`).
 #: Their value is not a command word: `probe --base-url URL notes push` runs
 #: `notes push`, and reading the URL as the command waved that write through.
@@ -1616,11 +1630,13 @@ DAEMON_AGENT_WRITES = frozenset(
         "pin add",
         "pin rm",
     }
-)
+) | FLAG_ONLY_KEYS  # a run's or experiment's hide flag, a run's mute flag (hide-live D1)
 
 #: The agent's writes (`DAEMON_AGENT_WRITES`) that name a run: inside a run (`PROBE_RUN_ID`) they are
 #: its own work only on that run (`write_gate._refuse_records`).
-AGENT_WRITES_NAMING_A_RUN = frozenset({"run send", "run expect"})
+AGENT_WRITES_NAMING_A_RUN = frozenset({"run send", "run expect"}) | frozenset(
+    key for key in FLAG_ONLY_KEYS if key.startswith("run set ")
+)
 
 #: Writes that are the run's OWN data only when a run makes them: inside a
 #: `probe exec` job or an SDK script (`PROBE_RUN_ID` set), a `probe artifact add`
@@ -1718,12 +1734,41 @@ def classify_probe_args(args: "list[str]") -> "tuple[str | None, str]":
     if command in READ_UNLESS_FLAGS:
         writes = _flag_writes(args, READ_UNLESS_FLAGS[command])
         return ("write" if writes else "read", "probe " + command)
+    if command in FLAG_ONLY_WRITES:
+        flag = _get_only_flag(args, command)
+        if flag is not None:
+            return ("write", "probe " + command + " " + flag)
     if group in WRITE_GROUPS:
         if verb in READ_VERBS:
             return ("read", "probe " + command)
         if verb and verb not in REMOVAL_VERBS:
             return ("write", "probe " + command)
     return (None, "probe " + head)
+
+
+def _get_only_flag(args: "list[str]", command: str) -> "str | None":
+    """The first `FLAG_ONLY_WRITES` flag of `command` when these args change nothing else, else None.
+    Every option must be one of its flags or `FLAG_ONLY_ALSO`, and no word may be one the shell still
+    changes (`$X`, `--{hidden,name}`, a glob that could match a file named `--name=x`)."""
+    flags = FLAG_ONLY_WRITES[command]
+    first = None
+    is_value = False
+    for arg in args:
+        if not (_SHELL_EXPANSION_CHARS.isdisjoint(arg) and _GLOB_CHARS.isdisjoint(arg)):
+            return None
+        if is_value:
+            if arg.startswith("-"):
+                return None
+            is_value = False
+        elif arg.startswith(FLAG_ONLY_VALUE_OPTION + "="):
+            continue
+        elif arg == FLAG_ONLY_VALUE_OPTION:
+            is_value = True
+        elif arg in flags:
+            first = first or arg
+        elif arg.startswith("-") and arg not in FLAG_ONLY_ALSO:
+            return None
+    return None if is_value else first
 
 
 def _names_flag(args: "list[str]", flag: str) -> bool:
@@ -3010,7 +3055,9 @@ DAEMON_CONTEXT = (
     "`--project` for another, and before it is set pass one, or `probe project create <slug> --kind <kind> --name \"...\"` if "
     "none fits), "
     "the run's own data (metrics, spans, trials, files the run "
-    "itself attaches), the panes you write (`write-pane`), the views you pin or unpin (`probe pin`) "
+    "itself attaches), the panes you write (`write-pane`), the views you pin or unpin (`probe pin`), "
+    "hiding or muting a run and undoing it (`probe run set <run> --hidden`, `--no-hidden`, "
+    "`--no-email-alerts`, `--email-alerts`) "
     "and `probe run end` when a run finishes. The daemon's: everything else, "
     "including the experiment and sweep group a run is filed in, renaming or moving projects "
     "and runs, and its notes, artifacts, papers, tags, names, descriptions and lineage, read "
