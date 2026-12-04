@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.763.0
+
+- **Removed `Client.search_web` and `Client.read_page`** (and their typed `client.reads` twins). Web search now runs only inside the dashboard assistant; `find_papers` is unchanged.
+
 ## 0.762.0
 
 - **A cancelled Harbor trial now reads its rerun, and a drained trial's turns land before its files.** A trial the job's stop cancelled showed Harbor's `CancelledError:` in every read (CLI and Episodes), hiding the drain's `cancelled by the job's stop; rerun as <trial>`; its sample no longer carries a message of its own, so the end's message is the one shown (its reason, `engine_abort`, stays). A trial `probe trial drain` rebuilds from its job folder now sends its turns before its files are published, as the plugin does, instead of only inside the files' link afterwards.
