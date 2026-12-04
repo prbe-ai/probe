@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.772.0
+
+- **On a Mac, Probe's background items are named "Probe".** System Settings → Login Items and the
+  "Background Items Added" notice listed Probe's two background jobs as `sh` and `python3.x`, which
+  looked like something unknown. Both now read "Probe". If the renamed file cannot run on a machine,
+  the job keeps its old setup, so Probe still starts.
+- **Every install step can now be followed to the end, one install at a time.** Within 2 hours of an install's
+  sign-in, every CLI event carries that install's `install_attempt` and `profile`, and an import job keeps the
+  attempt it was approved under after that. Events also say `os`, `arch`, `cli_version` and `internal` (true for
+  CI runners, test rigs and Probe or `sandbox.test` accounts). New events: `import.question_shown`,
+  `import.review_refused`, `agent_install.gpus_choice` (`probe status --gpus-choice register|pick|not_now`) and
+  `agent_install.feedback_sent` (the note's length only); `probe status --past-work-choice wandb` counts the
+  W&B Connect answer. The Probe service now keeps `PROBE_TELEMETRY_HOST` and `PROBE_TELEMETRY_INTERNAL`.
+- **npm launcher 0.53.0: a server override is clear, and an unreachable custom server says so.** The
+  `server_override` refusal names the variable, both servers and the file and line that set it, and no longer
+  says not to run the command another way. A `PROBE_BASE_URL` that cannot be reached answers `server_override`
+  instead of a network error. Its sign-in and refusal events carry the install's attempt and `internal`. The
+  npm page now shows the agent install prompt and the wizard, with no sign-in codes or pipx.
+- **W&B import bench (internal tool, not in the package): honest load numbers and expectations.** Load counts only
+  the jobs it started, reads points/s from each job's journal, says why a signal went missing (the sentinel's
+  failed writes by type), bounds each poll's reads by one 30 s deadline, cleans up after a runner killed with
+  SIGKILL, and stops on Postgres disk only past 90% or past 75% on a volume auto-grow can no longer grow. `check`
+  follows what W&B really stores (crashed, nonfinite, media, sweep names, summary-only), records two-entities
+  unsupported on an account whose personal entity refuses projects, and a held run keeps its last point and
+  stays live on W&B.
+
 ## 0.771.0
 
 - **The Probe service uses less memory on machines with a busy temp folder.** Its once-a-minute outbox check
