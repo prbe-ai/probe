@@ -154,7 +154,7 @@ Every decision the implementation must make, including what "goes without saying
   per-node batch math, hard-coded device counts - code written for 6 nodes can break at its
   end-of-epoch aggregation on 3); library, CUDA and container versions.
 - **Recording** - Probe, fixed: what each run logs so its result can be found later
-  (`instrument-code`).
+  (`instrument-code`); register each GPU machine it sets up (`compute-setup`).
 
 Mark each: **Given** (quote the researcher; fixed) · **From the code** (`repo@sha:path:line`; fixed
 unless the paper disagrees) · **From the paper only** (cite the section; no code confirms it) ·
