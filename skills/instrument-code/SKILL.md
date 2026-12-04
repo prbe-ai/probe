@@ -55,7 +55,8 @@ A run that only checks the code works gets `hidden=True, email_alerts=False` in 
 `probe exec`). It stays in Probe and you still get its alerts; it leaves the dashboard's run lists and emails
 no one. When unsure, pass neither.
 Change it later with `probe run set <run> --hidden` / `--no-hidden` / `--no-email-alerts` / `--email-alerts`;
-mute only runs you started.
+mute only runs you started. `probe experiment set <experiment> --hidden` hides an experiment and its runs
+from the lists; `--no-hidden` shows them again, except runs hidden on their own.
 
 ## PIN THE RUN'S KEY METRICS:
 
