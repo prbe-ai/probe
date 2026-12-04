@@ -185,7 +185,9 @@ COMPACT_CONTEXT = (
 #: under `full` injects nothing), because an agent that is not told will record,
 #: and then the daemon and the agent both write. The text is
 #: `_session_marker.DAEMON_CONTEXT`, the one statement of the split, which the
-#: guard hook also sends when the switch moves to `daemon` mid-session.
+#: guard hook also sends when the switch moves to `daemon` mid-session. A start
+#: sends it through `daemon_context_for`, which drops the experiment hide flags
+#: an older CLI lacks.
 DAEMON_CONTEXT = _session_marker.DAEMON_CONTEXT
 
 #: After a compaction in the `daemon` state, IN PLACE OF `COMPACT_CONTEXT`: the
@@ -561,6 +563,7 @@ def _start_context() -> str | None:
         # TRACKING_FULLY_OFF_CONTEXT for why this one line is not suppressed too.
         return TRACKING_FULLY_OFF_CONTEXT
 
+    _cli_seen.clear()
     stale_cli = _spawn_session_maintenance()
     if os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT:
         return None
@@ -577,7 +580,7 @@ def _start_context() -> str | None:
         # is true NOW. A dead daemon must not be re-announced as recording.
         status = _session_marker.daemon_status(os.environ.get(SESSION_ID_ENV) or "", state)
         if status is not None and status[0] == _session_marker.DAEMON_LIVE:
-            parts.extend((DAEMON_CONTEXT, COMPACT_CONTEXT_DAEMON))
+            parts.extend((_daemon_context(), COMPACT_CONTEXT_DAEMON))
         else:
             parts.append(_session_marker.daemon_degraded_notice(status[1] if status else None))
     elif state == _session_marker.STATE_DAEMON:
@@ -585,7 +588,7 @@ def _start_context() -> str | None:
         # it, and `COMPACT_CONTEXT` below stays byte-identical. At a fresh start
         # the worker is starting with the capture daemon; the per-prompt notice
         # says so if it does not.
-        parts.append(DAEMON_CONTEXT)
+        parts.append(_daemon_context())
     else:
         source = os.environ.get(SESSION_SOURCE_ENV)
         if source == COMPACT_SOURCE:
@@ -675,6 +678,21 @@ TEAM_NOTE_MIN_CLI = "0.144.0"
 #: an older CLI would send the agent to `No such command`, so the notice names
 #: them only at or above this floor (`inline_notice_for`).
 INLINE_BRIDGE_MIN_CLI = "0.220.0"
+
+#: The first CLI with `probe experiment set <experiment> --hidden|--no-hidden`.
+#: Same independence as INLINE_BRIDGE_MIN_CLI: a plugin whose session-start
+#: notice names the two flags beside an older CLI would send the agent to
+#: `No such option`, so `DAEMON_CONTEXT` names them only at or above this floor
+#: (`daemon_context_for`). The run hide/mute flags are older and always named.
+EXPERIMENT_HIDE_MIN_CLI = "0.771.0"
+
+#: The words `daemon_context_for` drops below EXPERIMENT_HIDE_MIN_CLI, with the
+#: ", " that joins them to the run flags before them. A test holds them to
+#: `DAEMON_CONTEXT`, so a reworded notice cannot quietly keep the flags.
+EXPERIMENT_HIDE_PHRASE = (
+    ", hiding an experiment and its runs or showing them again "
+    "(`probe experiment set <experiment> --hidden`, `--no-hidden`)"
+)
 
 #: `probe --version` for the inline notice, under the guard's own 5 s hook
 #: budget (measured 0.9 s on the devbox).
@@ -875,6 +893,12 @@ def _outbox_context(tracking_off: bool) -> str | None:
     return template.format(failed=failed)
 
 
+#: What `probe --version` answered this start, by binary: `_team_note_cli_too_old`
+#: asks first, and `_daemon_context` reads its answer rather than spawning the
+#: CLI a second time. `_start_context` clears it, so it never outlives a start.
+_cli_seen: dict[str, "str | None"] = {}
+
+
 def _team_note_cli_too_old(binary: str) -> str | None:
     """The warning to show, or None when the CLI can do the work.
 
@@ -883,6 +907,7 @@ def _team_note_cli_too_old(binary: str) -> str | None:
     parse failure would be a worse default than trying and failing quietly.
     """
     have = _local_cli(binary)
+    _cli_seen[binary] = have
     local, needed = _triplet(have or ""), _triplet(TEAM_NOTE_MIN_CLI)
     if local is None or needed is None or local >= needed:
         return None
@@ -1500,6 +1525,32 @@ def inline_bridge_ready() -> bool:
     have = _local_cli(_probe_bin(), timeout=INLINE_CLI_TIMEOUT_S)
     local, needed = _triplet(have or ""), _triplet(INLINE_BRIDGE_MIN_CLI)
     return local is not None and needed is not None and local >= needed
+
+
+def daemon_context_for(cli_version: "str | None") -> str:
+    """`DAEMON_CONTEXT` for a CLI of that version: without the experiment hide
+    flags below `EXPERIMENT_HIDE_MIN_CLI`. An unknown version is below, as in
+    `inline_bridge_ready`: naming a flag the CLI lacks sends the agent to
+    `No such option`."""
+    local, needed = _triplet(cli_version or ""), _triplet(EXPERIMENT_HIDE_MIN_CLI)
+    if local is not None and needed is not None and local >= needed:
+        return DAEMON_CONTEXT
+    return DAEMON_CONTEXT.replace(EXPERIMENT_HIDE_PHRASE, "", 1)
+
+
+def daemon_context_now() -> str:
+    """`daemon_context_for` this machine's CLI, asked now: the guard's mid-session
+    statement of the split (a flip into `daemon`, a recovery), under its own hook
+    budget as `inline_bridge_ready`."""
+    return daemon_context_for(_local_cli(_probe_bin(), timeout=INLINE_CLI_TIMEOUT_S))
+
+
+def _daemon_context() -> str:
+    """`daemon_context_for` this machine's CLI: the version the maintenance spawn
+    already learned this start (the same binary), asked only if it did not."""
+    binary = os.environ.get("PROBE_BIN") or "probe"
+    have = _cli_seen[binary] if binary in _cli_seen else _local_cli(binary)
+    return daemon_context_for(have)
 
 
 def paper_find_ready() -> "bool | None":

@@ -1476,7 +1476,7 @@ def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
     current = previous
     if kind == _session_marker.DAEMON_LIVE:
         if previous == _session_marker.DAEMON_DEGRADED:
-            notice = FLIP_NOTICE["daemon"]
+            notice = _daemon_flip_notice()
         current = kind
     elif (
         reason == _session_marker.DAEMON_NOT_STARTED
@@ -1520,6 +1520,17 @@ def _daemon_bypass(payload: dict, session_id: str) -> "str | None":
     if not _session_marker.lease_live(session_id):
         return None
     return matched
+
+
+def _daemon_flip_notice() -> str:
+    """`FLIP_NOTICE["daemon"]` as sent: its statement of the split without the
+    experiment hide flags a CLI below `version_check.EXPERIMENT_HIDE_MIN_CLI` lacks
+    (`version_check.daemon_context_now`). Unreadable: the notice still lands whole."""
+    try:
+        said = _version_check().daemon_context_now()
+    except Exception:  # noqa: BLE001 -- the notice still lands
+        return FLIP_NOTICE["daemon"]
+    return FLIP_NOTICE["daemon"].replace(_session_marker.DAEMON_CONTEXT, said, 1)
 
 
 def _inline_notice(session_id: str = "") -> str:
@@ -1727,6 +1738,8 @@ def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, se
     else:
         notices = DAEMON_PROFILE_FLIP_NOTICE if daemon else FLIP_NOTICE
         notice = notices.get(landed) if landed else None
+        if notice is FLIP_NOTICE["daemon"]:
+            notice = _daemon_flip_notice()
     parts = [notice] if notice else []
     if daemon and landed and landed != REFUSED_DAEMON:
         parts += _rules_parts(hook_event, session_id, parts)
