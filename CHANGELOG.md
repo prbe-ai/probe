@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.773.0
+
+- **The session-start notice names the experiment hide flags only to a CLI that has them.** In the `daemon`
+  state, `probe experiment set <experiment> --hidden` / `--no-hidden` is named only when the local CLI is 0.771.0
+  or newer; below that, or when its version cannot be read, the phrase is left out, so a new plugin beside an
+  older CLI no longer sends the agent to `No such option`. The hook reuses the `probe --version` answer it already
+  has from this start; the notice a chat gets when the daemon recovers mid-session, and the full plugin's switch into `daemon`, ask the CLI the same way. The run hide and mute flags are named as before.
+- **A `probe.init()` script may not hide or show an experiment either.** The CLI refused
+  `probe experiment set --hidden|--no-hidden` inside a run only when `PROBE_RUN_ID` was set, so a script that
+  opened its run with `probe.init()` (marked by `PROBE_RUN_PROCESS` alone) could still run it. It is now refused
+  there too. A coding agent started beneath another chat's run is its own writer and keeps the command.
+- **A W&B import waits out W&B and the network instead of failing.** A file W&B answers with 408, 429 or 5xx,
+  or a dropped connection mid-copy, now retries the files job (W&B's Retry-After honoured, up to 60 s) and
+  resumes at the next file from its receipts; before, the file was counted "could not be copied" for good.
+  A bad md5 or size still fails the file.
+- **W&B's reader not answering is retried and said plainly.** A 429/5xx from W&B, or a reader gone silent,
+  reads "W&B is not answering; retrying in Ns." and retries; a refused key says to run `wandb login`, and any
+  other reader error stops the job as before.
+- **A resumed files job links `uses` to the Probe artifact it already copied**, not to the W&B page: the
+  receipts keep each copied file's Probe id.
+- **Starting the same approval again after it failed resumes it** ("Resuming the failed import from its saved
+  progress."), instead of answering the dead job.
+- **`probe import status` works offline**, listing the imports saved on this computer for this Probe login and
+  saying Probe can't be reached (it can't check which account they are until it can).
+- **W&B not answering for 6 hours in a row, with nothing coming in, ends the job** with a line saying so, so a file
+  or run W&B always fails on never loops forever; starting it again resumes it.
+- **Cancelling a W&B file copy stops it at once**: no queued file starts, and no half-downloaded file is left on
+  disk.
+- **A cancelled W&B run copy keeps its W&B link**, so the next import continues the half-made run.
+- **The W&B review retries a busy W&B once** and says W&B is busy, not that your connection failed.
+- **Files over 2 GB stay in W&B by default.** The consent names the limit and what it leaves (`files over 2 GB
+  stay in W&B (1 file, 2.2 GB)`), the review's size and time leave those files out, and
+  `--skip-files-over none` copies every file.
+- **Hours of steady copying no longer count as W&B "not answering".** The 6-hour limit counts only from the last
+  run or file that came in, so one 429 after a long copy retries instead of ending the job, and a run of
+  thousands of files W&B fails now and then keeps going.
+- **A file whose upload was cut off is copied again**, never counted as already in Probe.
+- **A console log over the size limit stays in W&B** like any other file, and the report names it there.
+- **A run's files copy 6 at a time** (one at a time moved about 1.3 small files a second).
+
 ## 0.772.0
 
 - **On a Mac, Probe's background items are named "Probe".** System Settings → Login Items and the
