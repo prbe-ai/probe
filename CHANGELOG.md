@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.779.0
+
+- **`probe exec --detached-launcher`'s hidden-token hint keeps the token's life.** The `probe run token` command it suggests now carries the hand-off's `--token-ttl`, so minting a visible copy no longer stretches every token of the run to the 30-day default.
+- **A W&B import stopped mid-history says how far it got.** A run whose copy was canceled (or failed) partway used to be left with no coverage note, though it is linked and the next import continues it. Its `wandb_coverage` now reads, for example, "PARTIAL step history -- the import stopped after step 4999 (12 metrics, 60000 points so far); the next import continues it", or "NO step history yet" when nothing had landed. A copy that an earlier import already wrote part of names only the step (its counts would be only that attempt's), and a later stop never says less than an earlier one. A resumed copy that finishes replaces the note even when its check cannot re-read the run. A linked run's note (its own script writes it) is left alone, and the note never holds up a cancel: it gets 2 seconds (install-audit T11c-3).
+
 ## 0.778.0
 
 - **`npx probe-research` reuses the uv it installed.** When uv is not on PATH, the launcher runs the uv a previous call installed (in `~/.local/bin` or uv's other install folders) instead of downloading and installing it again on every call. Launcher 0.55.1.
