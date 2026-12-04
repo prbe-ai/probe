@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.774.0
+
+- **The unused `too_many_runs` import reason is gone.** No W&B review has answered it since its run cap was removed;
+  the install pages no longer name it.
+- **The npm launcher (0.54.0) runs CLI 0.773.0 or newer for every agent call and sign-in.** The install pages now
+  use its GPU and W&B counts, named refusals and question title, so an older CLI on the computer is updated first.
+- **W&B import: a busy W&B never reads as a refused key, silence retries, and just-finished runs get their history.**
+  When W&B answered 429/503, the import stopped telling you to run `wandb login` again; when W&B went silent, it
+  failed. Both now wait and retry ("W&B is not answering; retrying"), up to the 6-hour limit; a real 401/403 still stops
+  with the key message. A run imported seconds after it finished, before W&B served its summary, was copied with 0
+  points and never filled in; it now waits for its history or is left for the next `probe import start`, and starting
+  the same review again (`probe import start <review-id>`) copies it instead of answering "already complete".
+
 ## 0.773.0
 
 - **The session-start notice names the experiment hide flags only to a CLI that has them.** In the `daemon`
