@@ -2349,8 +2349,9 @@ def get_off_profile_refusal(args: "list[str]", session_id: "str | None" = None) 
 #: `PROBE_UPKEEP` below and `npm/upkeep.json`. Refused for agents (the plan's
 #: deny set): another server or a raw credential, capture or tracking off by
 #: flag, another update channel or context, retired or unknown options.
-#: `uninstall --discard-unsent|--force` stay: uninstall.md asks first, and an
-#: uninstall needs `--directed` anyway.
+#: `uninstall --discard-unsent|--force|--offline` stay: uninstall.md asks first,
+#: and an uninstall needs `--directed` anyway (`--offline` leaves the server's
+#: keys for the dashboard; the person's own command would too, install-audit M1).
 UPKEEP_FLAG_RULES = {
     "install": ("--agent --tracking --capture --auto-update --agent-rules --yes -y --profile --json",
                 "--no-tracking --no-capture --no-auto-update --no-agent-rules <auth_code>"),
@@ -2368,7 +2369,7 @@ UPKEEP_FLAG_RULES = {
     "update": ("--check --yes -y --plugin", "--no-plugin --channel"),
     "status": ("--json --refresh --timeout --check --repaste-choice --past-work-choice --demo-choice --gpus-choice "
                "--gpus-targets", ""),
-    "uninstall": ("--yes -y --json --backup-unsent --discard-unsent --force", "--offline"),
+    "uninstall": ("--yes -y --json --backup-unsent --discard-unsent --force --offline", ""),
     "import review": ("--sessions --folder --workspace --agent --wandb-project --wandb-folder --wandb-key "
                       "--skip-files-over --json --chats-agent --chats-since --chats-folder --chats-limit --chats-all "
                       "--background --renews",
@@ -2436,7 +2437,7 @@ PROBE_UPKEEP = {
     "session default": {"<arguments>": 1},
     "setup": {"--action": 1, "--agent": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
     "status": {"--check": 0, "--demo-choice": 1, "--gpus-choice": 1, "--gpus-targets": 1, "--json": 0, "--past-work-choice": 1, "--refresh": 0, "--repaste-choice": 1, "--timeout": 1},
-    "uninstall": {"--backup-unsent": 0, "--discard-unsent": 0, "--force": 0, "--json": 0, "--yes": 0, "-y": 0},
+    "uninstall": {"--backup-unsent": 0, "--discard-unsent": 0, "--force": 0, "--json": 0, "--offline": 0, "--yes": 0, "-y": 0},
     "update": {"--check": 0, "--plugin": 0, "--yes": 0, "-y": 0},
     "wandb discover": {"<arguments>": 1},
     "wandb key receive": {"--json": 0, "--request": 1, "--wait": 0},
