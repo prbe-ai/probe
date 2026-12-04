@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.771.0
+
+- **The Probe service uses less memory on machines with a busy temp folder.** Its once-a-minute outbox check
+  read every name in the temp folder to find its own; it now keeps only its own, about 1.5 MB less with
+  43,000 files in `/tmp`.
+- **Cursor's Runs-only skills stay current after a CLI update.** Cursor has no rules file, so its skill
+  copies in `~/.cursor/skills` are the one mark of a Runs-only setup. The update follow-up refreshed only
+  agents with a Runs-only rules block, so after an update Cursor's copies fell behind and `probe status`
+  read it "not set up" until a repair. The follow-up and `probe agent-rules refresh` now also count an
+  agent's own Runs-only skill copies (never a gated copy) as its setup, and refresh only Probe's own
+  skill folders: a skill folder you wrote yourself is never touched.
+- **Agents can now hide or show an experiment while the Probe daemon records the chat.** A
+  `probe experiment set <experiment> --hidden` or `--no-hidden` that changes nothing else runs from the coding
+  agent's own shell (a run's process still may not change an experiment). Hiding an experiment hides it and its
+  runs from the dashboard's lists; showing it brings back the runs it hid. The session-start notice and the
+  instrument-code skill say so.
+- **Hide an experiment from the dashboard's lists.** `probe experiment create --hidden` creates it hidden;
+  `probe experiment set --hidden` hides it later and `--no-hidden` shows it again (SDK: `create_experiment(is_hidden=)`,
+  `update_experiment(is_hidden=)`). Search, the CLI and agents still see it.
+- **Agents can now hide, show, mute and unmute a run at any time.** A `probe run set` that changes only those flags runs from a coding agent even while the Probe daemon records the chat, and the session-start notice says so; any other change still waits for the researcher's ask.
+- **Install answers name what went wrong and stay readable in Codex.** `install --who-records agent
+  --session-control auto` now answers `auto_needs_daemon` (Auto needs the daemon) with the three valid pairs,
+  instead of quietly recording with the daemon. `status --json --refresh` answers `reason: offline` with what to do
+  when Probe's server can't be reached, and the launcher answers `python_unavailable` when its first download can't
+  get uv or Python 3.13, so the agent asks the person rather than installing uv itself. `import question` adds
+  `title`, the one-line question apart from `text` (Codex shows only a question's last line), and the installed
+  block names this agent's own switch (`$probe` in Codex, `/skill:probe` in pi). The restart line in
+  `this_chat.notice` is said only when the person asks to use Probe in that chat now. `import review --background`
+  keeps one review's 10,000-chat cap unless `--chats-all` (`too_many_chats` asks to narrow) and waits up to 60 s
+  for the review before answering `reviewing`. A slow plugin list in `status --refresh` gets 20 s and reads
+  "not verified yet".
+- **Runs only sets Cursor up.** A Cursor-only computer on Runs only now gets the profile's skills in
+  `~/.cursor/skills` and reads set up; before, the install wrote nothing, answered ok, and status and repair
+  then said Cursor was not set up, for good.
+- **`probe repair` checks the daemon, the old desktop app and each agent's files.** Where the daemon records,
+  a missing key or missing AI libraries keeps repair INCOMPLETE (it said COMPLETE while nothing recorded),
+  and its CLI part rebuilds an env that lost the `daemon` extra. An old Probe.app is quit and removed, as
+  uninstall does. A deleted skill copy is put back, and a missing or out-of-date rules block is named.
+  `probe doctor` tells a daemon computer with missing libraries to run repair, no longer to "set Who records
+  to the daemon".
+- **The daemon's jail is said, not only logged.** `status --json` has `daemon.jail` (`on`, `kind`, `reason`,
+  `code`), the install's result and its event carry `daemon_jail`, and repair says when commands run unjailed.
+- **`status --json` grades every agent's own plugin and tap** (`versions.behind`): a Codex tap behind read
+  current from a Claude Code chat.
+- **Uninstall keeps the `probe compute connect` record** while it lists a connected host, and names each host
+  and the `probe compute disconnect` command; deleting it stranded probe-node on those hosts.
+- **The three hosted API names are one server to repair's identity check** (`PROBE_BASE_URL=https://api.prbe.ai`
+  against a sign-in saved under `api.research.prbe.ai` made repair INCOMPLETE).
+- **Status reads the chat's own agent even when detection misses it** (pi's `--help` sniff, or pi off PATH):
+  `install --agent pi` answered ok, then status from pi said it was not set up.
+- **A W&B import bench for testing imports end to end (internal tool, not in the package).**
+  `agent/tools/bench/wandb_import/` seeds a W&B account with every kind of run Probe imports, checks Probe's copy
+  against what was seeded, load-tests imports on several machines with automatic stop rules, and fakes W&B
+  outages through a proxy. Nothing changes for people using Probe.
+- **W&B runs that just finished import with their history.** W&B serves a run's history a minute or two after it
+  ends; an import in that window copied the run with 0 points and the parity line called it identical. The import
+  now waits up to about 2 minutes for W&B, and a run W&B still has not served is left for the next
+  `probe import start` (the report names it). Parity never calls a copy that read none of W&B's history identical.
+- **Offline W&B runs keep their summary and custom x axes.** A transaction log's summary and `define_metric` step
+  metrics were never read; hosted runs lost their step metrics too. Step metrics are kept on the run and, for teams
+  with chart layouts, become each chart's x axis only where no one has set that chart, so a re-import never
+  replaces a person's edit.
+- **An offline run resumed into a second folder imports whole.** Both folders are read as one run, in order; the
+  second was skipped as done and its coverage note claimed the full history.
+- **Re-imports bring W&B's end up to date.** A run W&B first marked `crashed` and later `finished` (or whose summary
+  changed) gets W&B's status and summary on the next import. A run with only a summary gets one point per number.
+- **Clearer W&B import reports.** The same project name in two W&B entities lands in two Probe projects
+  (`mnist (alice)`); cut tags are counted; a run already in a project you can't open says so instead of "already in
+  Probe".
+
 ## 0.770.0
 
 - **Kimi Code's hooks and Claude Code's Stop wake run on Probe's own Python too.** Kimi's hook adapter
