@@ -84,6 +84,10 @@ ENV_ALLOWLIST = (
     "PROBE_SERVICE_REPORTS",
     "PROBE_SERVICE_WATCH_S",
     "PROBE_SERVICE_TELEMETRY_HOST",
+    # Where the CLI's product events go and whether they are a rig's (install-audit L9): a harness's service kept
+    # neither, so its installs reached prod PostHog untagged.
+    "PROBE_TELEMETRY_HOST",
+    "PROBE_TELEMETRY_INTERNAL",
     # A test's service resumes on the taps its tests name (`handlers.hooks.RELEASE_TAP_ENV`).
     "PROBE_SERVICE_RELEASE_TAP",
     # The person's opt-out of Probe's entries in each agent's sandbox config (service-only M3).
