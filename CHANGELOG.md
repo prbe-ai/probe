@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.770.0
+
+- **Kimi Code's hooks and Claude Code's Stop wake run on Probe's own Python too.** Kimi's hook adapter
+  (`harness_io.py`) and the Stop wake (`stop-wake.sh`, which runs `reads_hook.py`) now start on the
+  interpreter Probe installed (the one `runtime.json` names, else the uv tool env's) before the system
+  `python3`, as the dispatcher already does, so their calls to api.prbe.ai agree a post-quantum TLS key.
+  Kimi's manifest entries are unchanged: the adapter moves itself before it loads anything else, and
+  one that will not start or cannot load it hands the event on, ending on the `python3` it started on.
+  Both run with `-S`, so neither loads the CLI's site-packages. Windows keeps `python3`.
+- **Launcher 0.52.1: the HTTPS proxy support from 0.52.0 is safer.** The programs the launcher starts (the CLI and a pod's job) no longer get `NODE_USE_ENV_PROXY=1` from its relaunch. A proxy without `http://`, or a blank one that overrides it, no longer crashes the launcher at start; it runs without the proxy and says why. As in Node, a set lowercase `https_proxy`/`http_proxy` wins over the uppercase one. The relaunch now passes on SIGQUIT and SIGUSR2 too.
+
 ## 0.769.0
 
 - **Free AI credits.** When your team uses its free allowance, `probe ask` shows a team-specific upgrade link if Pro restores access.
