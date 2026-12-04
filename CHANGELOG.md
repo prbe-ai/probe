@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.775.0
+
+- **An agent can finish an offline uninstall.** `probe uninstall --offline` is now an upkeep flag agents may pass (with `--directed`, after uninstall.md asks), so the offline row no longer ends with Probe still installed; the server keys stay for the dashboard, as before (install-audit M1).
+
 ## 0.774.0
 
 - **The unused `too_many_runs` import reason is gone.** No W&B review has answered it since its run cap was removed;
