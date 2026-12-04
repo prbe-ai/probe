@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.778.0
+
+- **`npx probe-research` reuses the uv it installed.** When uv is not on PATH, the launcher runs the uv a previous call installed (in `~/.local/bin` or uv's other install folders) instead of downloading and installing it again on every call. Launcher 0.55.1.
+- **`probe exec --detached-launcher` no longer prints the run's token.** The awaiting-attach instructions now say `PROBE_TOKEN` is hidden (the launcher already has it in its environment); `--show-token` prints it, or `probe run token <run>` mints another to stdout. `--no-capture-outputs` help now says the launch-time code snapshot still runs (`PROBE_AUTO_SNAPSHOT=0` skips it).
+
 ## 0.777.0
 
 - **An uninstall never drops research queued after its backup question.** A training run that keeps writing through `probe uninstall` used to have those writes deleted with Probe's files, unasked. They are now counted again right before the files go: any queued file that is new or changed since the question is backed up again when a backup was chosen, else asked about or refused (`unsent_research`). Past this point the keys are revoked, so the question offers "Stop here", a stop says the uninstall is half-done, and the refusal no longer says a rerun online would send them (`sending_can_help: false`). The backup file now stores each database as one SQLite snapshot, which holds the rows a killed recorder left in its `-wal`. Two databases from outside the home folder keep separate names. A queue file, offline run or note that cannot be read is counted as unsent instead of as nothing. A second backup in the same second gets its own name instead of stopping the uninstall (install-audit PR7).
