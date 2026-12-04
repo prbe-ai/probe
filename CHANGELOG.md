@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.765.0
+
+- **A daemon-recorded agent can list artifacts itself.** `probe artifact list` is a read, so the daemon profile no longer refuses it and sends the agent to `probe ask`.
+
 ## 0.764.0
 
 - **Agents rent GPUs last.** The `instrument-code` skill now says: set up on the cheapest machine, rent GPUs only when the job can start, keep them busy, check the auto-stop, and copy results off before releasing them.
