@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.783.0
+
+- **`probe wandb find` lists your W&B runs, keys and projects without showing a key.** One command answers
+  which `wandb/` run folders here hold runs, where a W&B key is saved (a variable, a `.env` line,
+  `~/.netrc` or an agent's MCP config), and which W&B entities and projects your READMEs, configs and
+  training code name. Every place it lists is one `probe import review` accepts, and it always exits 0.
+
 ## 0.782.0
 
 - **The Probe daemon's questions say who is asking and what for.** Every daemon question now opens with "From the Probe daemon, which records this chat in the background." In Codex, and for any question too long for the question tool, you now see one line yourself, once per question: what the daemon wants (for example, to run a command, with the command) and `probe approvals <id>` to answer it; nothing happens unless you say yes. Kimi Code and Cursor agents pass that same line on word for word, and pi shows it as a notice. `probe approvals <id>` asks only that question, Enter now skips a question instead of saying no, and each question shows how long ago it was asked.
