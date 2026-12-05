@@ -210,6 +210,11 @@ class RpcError(Exception):
         self.data = data
 
 
+class RequestTimeout(TimeoutError):
+    """A request's blocking part not done by its caller's deadline (memory-leak plan D6): answered BUSY, never
+    an internal error. Raised by the offload (`OffloadTimeout`) and the SDK methods' checks only."""
+
+
 def invalid_params(detail: str) -> RpcError:
     return RpcError(ErrorCode.INVALID_PARAMS, f"invalid params: {detail}")
 
