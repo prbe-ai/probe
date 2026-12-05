@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.795.0
+
+- **The Probe service stays quick with thousands of registered chats, also when it checks which ones ran out.**
+  The check that runs on every register and heartbeat (when does the next chat lapse) and the one that drops
+  lapsed chats now look only at the chats that can lapse (heartbeat-only and off ones), not at every running
+  chat registered.
+- **The Probe service stays quick with thousands of registered chats.** Checks it makes on every request
+  (is any agent still running, which chat a caller runs in, which chats to watch) now look only at the chats
+  they are about, not at every chat ever registered: a machine with one Codex app-server holding 1,758 chats
+  no longer pays for all of them on each call.
+- **`probe` commands, updates and the mailbox watch can no longer pile up work in the Probe service.** A
+  stuck command host frees its slot after 30 seconds, and past 256 waiting commands a new one exits busy
+  (75) at once instead of waiting with the rest. Update checks, status reads and the mailbox watch scan
+  sessions off the service's main loop, and the watch slows down when there are many sessions to look at. A mailbox
+  subscription that would take the watch past 512 sessions is refused busy, never silently left out. A command host that
+  stopped answering is killed once it holds no command (or after a day), and a helper the service starts no
+  longer keeps a thread when something it left behind holds its output.
+
 ## 0.794.0
 
 - **The Probe service can no longer pile up stuck work.** Slow work (hook events, status lines, commands,
