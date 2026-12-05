@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.785.0
+
+- **The launcher hands agents CLI 0.783.0 or newer** (launcher 0.56.0): wandb.md's Find runs `wandb find`, which 0.782.0 and older lack.
+
 ## 0.784.0
 
 - **A Full install starts the past-chats review itself.** `probe install --attempt` (Full) queues the same review
