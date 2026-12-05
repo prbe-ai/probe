@@ -42,6 +42,13 @@ SLOW_POLL_S = 0.25
 FENCED_HELLO_S = 0.5
 #: `systemctl` / `launchctl`, at most.
 MANAGER_TIMEOUT_S = 10.0
+#: `_activate` restarts the socket unit at most this often (its stamp file's age), and never while
+#: `service.lock` names a live process: a slow service is no dead one (D7; 12-04: 1,000s of restarts failed the unit).
+SOCKET_RESTART_EVERY_S = 60.0
+SOCKET_RESTART_NAME = "socket-restart.stamp"
+#: The stamp's text: a restart asked, or one `systemctl` refused (callers then spawn a service until it ages out).
+SOCKET_RESTART_ASKED = b"asked\n"
+SOCKET_RESTART_FAILED = b"failed\n"
 
 #: The only variables the service starts with (plan X2): never an agent's
 #: PROBE_TOKEN, endpoint or PYTHONPATH, which would leak the first launcher's
@@ -722,9 +729,81 @@ def _activate() -> str:
     _run_manager(["systemctl", "--user", "reset-failed", *units])
     if _run_manager(["systemctl", "--user", "start", *units]) != 0:
         return Ensured.UNAVAILABLE
-    if _reach(0.5) is None and _run_manager(["systemctl", "--user", "restart", units[0]]) != 0:
-        return Ensured.UNAVAILABLE
+    if _reach(0.5) is None:
+        if _should_restart_socket():
+            if _run_manager(["systemctl", "--user", "restart", units[0]]) != 0:
+                _save_socket_restart(SOCKET_RESTART_FAILED)
+                return Ensured.UNAVAILABLE
+        elif _has_socket_restart_failed():
+            return Ensured.UNAVAILABLE  # the last one failed this minute: the caller spawns one
     return Ensured.STARTING
+
+
+def _should_restart_socket() -> bool:
+    """May `_activate` restart the socket unit nothing answers on? Never while the service holding
+    `service.lock` still runs (slow, not dead: the next connection reaches it), and at most once per
+    SOCKET_RESTART_EVERY_S otherwise (D7). Never raises."""
+    if _is_holder_alive():
+        return False
+    import fcntl  # noqa: PLC0415 -- POSIX only, and only systemd's path comes here
+
+    try:
+        folder = paths.service_dir()
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(folder / SOCKET_RESTART_NAME, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    except OSError:
+        return False  # no stamp, no restart: an unwritable folder never turns this into a restart storm
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # two callers at once: the one holding it restarts
+        info, now = os.fstat(fd), time.time()
+        if info.st_size and 0 <= now - info.st_mtime < SOCKET_RESTART_EVERY_S:
+            return False
+        os.ftruncate(fd, 0)
+        os.write(fd, SOCKET_RESTART_ASKED)
+        os.utime(fd, (now, now))
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _save_socket_restart(outcome: bytes) -> None:
+    """Write how the restart `_should_restart_socket` allowed went (its stamp's text). Never raises."""
+    with contextlib.suppress(OSError):
+        path = paths.service_dir() / SOCKET_RESTART_NAME
+        fd = os.open(path, os.O_WRONLY | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            os.write(fd, outcome)
+            now = time.time()
+            os.utime(fd, (now, now))
+        finally:
+            os.close(fd)
+
+
+def _has_socket_restart_failed() -> bool:
+    """Did the socket restart of the last SOCKET_RESTART_EVERY_S fail, with no live lock holder?"""
+    try:
+        path = paths.service_dir() / SOCKET_RESTART_NAME
+        is_recent = 0 <= time.time() - path.stat().st_mtime < SOCKET_RESTART_EVERY_S
+        return is_recent and path.read_bytes() == SOCKET_RESTART_FAILED and not _is_holder_alive()
+    except OSError:
+        return False
+
+
+def _is_holder_alive() -> bool:
+    """Does the process `service.lock` names (`<pid> <start time>`, `main._name_holder`) still run? One whose
+    start time cannot be read counts as running: a restart then waits for it, never kills it."""
+    try:
+        pid_s, _, started = paths.lock_path().read_text(encoding="utf-8").strip().partition(" ")
+        pid = int(pid_s)
+    except (OSError, ValueError):
+        return False
+    if pid <= 1 or pid == os.getpid():
+        return False
+    if not started.strip():
+        return _pid_runs(pid)
+    return procid.alive(pid, started.strip()) is not False
 
 
 def _ensure_fenced(wait: float, min_version: str | None) -> str:
