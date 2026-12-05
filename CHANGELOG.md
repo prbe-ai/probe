@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.782.0
+
+- **The Probe daemon's questions say who is asking and what for.** Every daemon question now opens with "From the Probe daemon, which records this chat in the background." In Codex, and for any question too long for the question tool, you now see one line yourself, once per question: what the daemon wants (for example, to run a command, with the command) and `probe approvals <id>` to answer it; nothing happens unless you say yes. Kimi Code and Cursor agents pass that same line on word for word, and pi shows it as a notice. `probe approvals <id>` asks only that question, Enter now skips a question instead of saying no, and each question shows how long ago it was asked.
+
 ## 0.781.0
 
 - **The agent install says what it does before and after, and leaves an Auto install chat unrecorded.** Under Auto,
