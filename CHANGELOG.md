@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.780.0
+
+- **`doctor` reads the daemon's AI libraries where the daemon runs.** Run through `npx probe-research` from the launcher's temporary copy, `doctor`, `status --json` and the staff report checked that copy's own environment and said "AI libraries missing" beside a working install; they now ask the installed `probe`'s environment, as `repair` does.
+
 ## 0.779.0
 
 - **`probe exec --detached-launcher`'s hidden-token hint keeps the token's life.** The `probe run token` command it suggests now carries the hand-off's `--token-ttl`, so minting a visible copy no longer stretches every token of the run to the 30-day default.
