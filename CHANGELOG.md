@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.792.0
+
+- **An install's past-work answer is counted even when the agent forgets.** If the agent asks the past-work question and never sends `status --past-work-choice`, `probe whoami` (gpus.md's next step) counts what the answer started or connected, or Not now, once.
+
 ## 0.791.0
 
 - **A Full install looks for W&B itself.** After it starts the past-chats review, `probe install` runs the W&B find `import question` used to run and answers it as `past_work.wandb` (`state`, `review`, `flags`, `reason`; null when out of time). The agent passes the made review's id to `import question`, so it has no W&B search to ask the person about.
