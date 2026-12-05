@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.784.0
+
+- **A Full install starts the past-chats review itself.** `probe install --attempt` (Full) queues the same review
+  as `probe import review --background --sessions all` in Probe's service and answers its id as `past_work:
+  {review, state, reason}`; its account read is bounded to 5 s, and a re-run of the same attempt answers its first
+  review. It reads past chats on this computer and uploads nothing until the person picks. full.md's first
+  after-install step takes that id and runs the command only without one (an older CLI, the menu's Backfill), or
+  when the review is gone (`account_changed`, `review_expired`). Codex had asked its own "review past chats?"
+  question in place of that command in 2 of 4 smokes (install-audit T23b).
+- **The install answer no longer carries `this_chat.restart`, on purpose.** The line that restarts a chat open
+  before the install stays in `this_chat.notice`, said only when the person asks to use Probe in that chat: as its
+  own field, Codex ended installs with "This Codex chat needs a restart" though the notice said not to.
+  `status --json --check` and a counted choice (`--past-work-choice`, `--gpus-choice`, ...) also leave out
+  `hook_shim` and `codex_plugins` (open chats and Codex catching up on their own), which Codex turned into "restart
+  your agent sessions"; plain `status --json` keeps them (install-audit T23c).
+
 ## 0.783.0
 
 - **`probe wandb find` lists your W&B runs, keys and projects without showing a key.** One command answers
