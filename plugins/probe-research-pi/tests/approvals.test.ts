@@ -14,6 +14,7 @@ const FIXTURE = JSON.parse(
 ) as {
   request: Record<string, any>;
   feedback: { policy: string; unsent_outcome: string; old_daemon_void: string };
+  terminal_notice: { summary: string; message: string };
   yes: Record<string, unknown>;
   no: Record<string, unknown>;
 };
@@ -143,6 +144,43 @@ describe("when a question is asked", () => {
     const ui = dialog(FIXTURE.request.question.yes_label);
     expect(await new QuestionAsker().ask(SID, ui, deps(), true)).toBe(0);
     expect(ui.select).not.toHaveBeenCalled();
+  });
+
+  it("tells the researcher about a terminal-only question once, with the hook's words, and never opens the dialog", async () => {
+    const { id } = hold({ facts: { ...FIXTURE.request.facts, summary: FIXTURE.terminal_notice.summary } }, { terminal_only: true });
+    const notify = vi.fn();
+    const ui = { ...dialog(FIXTURE.request.question.yes_label), notify };
+    const asker = new QuestionAsker();
+    expect(await asker.ask(SID, ui, deps(), true)).toBe(0);
+    expect(notify.mock.calls).toEqual([[FIXTURE.terminal_notice.message, "info"]]);
+    expect(await asker.ask(SID, ui, deps(), true)).toBe(0);
+    expect(await asker.ask(SID, ui, deps(), false)).toBe(0);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(ui.select).not.toHaveBeenCalled();
+    expect(answerOf(id)).toBeNull();
+  });
+
+  it("names the holder of an older daemon's terminal-only question, and plain `probe approvals`, its probe taking no id", async () => {
+    hold({}, { terminal_only: true });
+    const notify = vi.fn();
+    expect(await new QuestionAsker().ask(SID, { ...dialog(), notify }, deps(), true)).toBe(0);
+    expect(notify.mock.calls).toEqual([[
+      "The Probe daemon has a question for you. To see it in full and answer, run `probe approvals` in your own terminal. Nothing happens unless you say yes.",
+      "info",
+    ]]);
+  });
+
+  it("tries a notice that failed again at the next prompt", async () => {
+    hold({ facts: { ...FIXTURE.request.facts, summary: FIXTURE.terminal_notice.summary } }, { terminal_only: true });
+    const notify = vi.fn().mockImplementationOnce(() => {
+      throw new Error("no screen yet");
+    });
+    const asker = new QuestionAsker();
+    expect(await asker.ask(SID, { ...dialog(), notify }, deps(), true)).toBe(0);
+    expect(await asker.ask(SID, { ...dialog(), notify }, deps(), true)).toBe(0);
+    expect(await asker.ask(SID, { ...dialog(), notify }, deps(), true)).toBe(0);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(notify.mock.calls[1]).toEqual([FIXTURE.terminal_notice.message, "info"]);
   });
 
   it("skips a question already answered, and never writes over that answer", async () => {

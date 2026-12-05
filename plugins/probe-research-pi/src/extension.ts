@@ -851,7 +851,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
     if (!ctx?.hasUI) return Promise.resolve(0); // print/json mode: `probe approvals` in a terminal
     return asker.ask(
       sessionId,
-      { hasUI: true, select: (title, options) => ctx.ui.select(title, options) },
+      { hasUI: true, select: (title, options) => ctx.ui.select(title, options), notify: (text, level) => ctx.ui.notify(text, level) },
       realApprovalsDeps(),
       atPrompt,
       logLine,

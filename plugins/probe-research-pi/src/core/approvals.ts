@@ -26,6 +26,12 @@
  * asked: the researcher answers with `probe approvals` in a terminal, which a
  * `terminal_only` question always needs.
  *
+ * A `terminal_only` question (too long for a dialog) is never put in the
+ * dialog: the researcher gets one notice per process instead (`ui.notify`),
+ * the same message the answer hook shows elsewhere (`approvals_hook._message`):
+ * who asks and what for (the request's `facts.summary`), then
+ * `probe approvals <id>`. `terminal_notice` in the shared fixture pins both.
+ *
  * FEEDBACK (`feedback.send`, `probe.feedback`): no daemon acts on its answer,
  * so after a yes this starts a detached `probe feedback flush`, which sends it
  * with the researcher's own credential (as the answer hook does on Claude Code),
@@ -39,6 +45,7 @@
 import { join } from "node:path";
 
 import { approvalsDir, type PathEnv } from "./paths.js";
+import { NotifyLevel, type NotifyLevelValue } from "./serverNotices.js";
 
 /** `approvals.WAITING`: the only state a question is asked in. */
 export const REQUEST_WAITING = "waiting";
@@ -110,8 +117,50 @@ function answerPath(env: PathEnv, id: string): string {
   return join(approvalsDir(env), "answers", `${id}.json`);
 }
 
+/** A waiting question answered in a terminal only, and what the researcher is told about it. */
+export interface TerminalQuestion {
+  id: string;
+  message: string;
+}
+
+/** `approvals_hook._holder`: who holds the question. */
+function holder(policy: string): string {
+  return policy === FEEDBACK_POLICY ? "Probe" : "The Probe daemon";
+}
+
+/**
+ * What the researcher is told about a question answered in their terminal, word
+ * for word what `approvals_hook._message` says: who asks and what for (the
+ * daemon's `facts.summary`), then how to answer. No summary: an older daemon's,
+ * whose `probe` takes no id, so the command is plain `probe approvals`.
+ */
+export function terminalMessage(id: string, policy: string, facts: unknown): string {
+  const raw = typeof facts === "object" && facts !== null ? (facts as Record<string, unknown>).summary : undefined;
+  const given = typeof raw === "string" ? raw.split(/\s+/).filter(Boolean).join(" ") : "";
+  const summary = given || `${holder(policy)} has a question for you.`;
+  const command = given ? `probe approvals ${id}` : "probe approvals";
+  return `${summary} To see it in full and answer, run \`${command}\` in your own terminal. Nothing happens unless you say yes.`;
+}
+
 /** The request as a question this session may be asked now, or null. */
 function askable(data: unknown, sessionId: string, nowSeconds: number): HeldQuestion | null {
+  const found = waitingRequest(data, sessionId, nowSeconds);
+  // Too long for a dialog: `probe approvals` prints it whole.
+  if (!found || found.q.terminal_only === true) return null;
+  const { question, yes_label: yesLabel, no_label: noLabel } = found.q;
+  if (typeof question !== "string" || typeof yesLabel !== "string" || typeof noLabel !== "string") return null;
+  return { id: found.id, policy: found.policy, question, yesLabel, noLabel, askedAt: Number(found.req.asked_at) || 0 };
+}
+
+/** The request as a terminal-only question of this session, or null. */
+function terminalOnly(data: unknown, sessionId: string, nowSeconds: number): TerminalQuestion | null {
+  const found = waitingRequest(data, sessionId, nowSeconds);
+  if (!found || found.q.terminal_only !== true) return null;
+  return { id: found.id, message: terminalMessage(found.id, found.policy, found.req.facts) };
+}
+
+/** This session's waiting, unexpired request, read loosely; the callers check its question. */
+function waitingRequest(data: unknown, sessionId: string, nowSeconds: number): { id: string; policy: string; req: Record<string, unknown>; q: Record<string, unknown> } | null {
   if (typeof data !== "object" || data === null) return null;
   const req = data as Record<string, unknown>;
   if (req.state !== REQUEST_WAITING || req.session_id !== sessionId) return null;
@@ -120,12 +169,8 @@ function askable(data: unknown, sessionId: string, nowSeconds: number): HeldQues
   if (req.expires_at && nowSeconds > expiresAt) return null;
   const q = req.question;
   if (typeof q !== "object" || q === null) return null;
-  const { question, yes_label: yesLabel, no_label: noLabel, terminal_only: terminalOnly } = q as Record<string, unknown>;
-  // Too long for a dialog: `probe approvals` prints it whole.
-  if (terminalOnly === true) return null;
-  if (typeof question !== "string" || typeof yesLabel !== "string" || typeof noLabel !== "string") return null;
   const policy = typeof req.policy === "string" ? req.policy : "";
-  return { id: req.id, policy, question, yesLabel, noLabel, askedAt: Number(req.asked_at) || 0 };
+  return { id: req.id, policy, req, q: q as Record<string, unknown> };
 }
 
 function readJson(path: string, deps: ApprovalsDeps): unknown {
@@ -151,6 +196,23 @@ export function heldQuestions(sessionId: string, deps: ApprovalsDeps): HeldQuest
     if (question && !deps.existsSync(answerPath(deps.env, question.id))) out.push(question);
   }
   return out.sort((a, b) => a.askedAt - b.askedAt);
+}
+
+/** This session's waiting terminal-only questions, unanswered, by file name (ids are random). */
+export function terminalQuestions(sessionId: string, deps: ApprovalsDeps): TerminalQuestion[] {
+  let names: string[];
+  try {
+    names = deps.readdirSync(requestsDir(deps.env)).filter((name) => name.endsWith(".json")).sort();
+  } catch {
+    return [];
+  }
+  const nowSeconds = deps.now() / 1000;
+  const out: TerminalQuestion[] = [];
+  for (const name of names) {
+    const found = terminalOnly(readJson(join(requestsDir(deps.env), name), deps), sessionId, nowSeconds);
+    if (found && !deps.existsSync(answerPath(deps.env, found.id))) out.push(found);
+  }
+  return out;
 }
 
 /** The answer file for a pick: yes only for the exact yes label (`Board.answer`). */
@@ -209,15 +271,19 @@ export type AskedValue = (typeof Asked)[keyof typeof Asked];
 export interface AskerState {
   open: boolean;
   asked: Map<string, AskedValue>;
+  /** Terminal-only questions already noticed in this process (absent in an older version's state). */
+  noticed?: Set<string>;
 }
 
 export function newAskerState(): AskerState {
-  return { open: false, asked: new Map() };
+  return { open: false, asked: new Map(), noticed: new Set() };
 }
 
 export interface DialogUI {
   hasUI: boolean;
   select: (title: string, options: string[]) => Promise<string | undefined>;
+  /** pi's `ctx.ui.notify`: a terminal-only question's one notice. */
+  notify?: (text: string, level: NotifyLevelValue) => void;
 }
 
 /**
@@ -230,7 +296,9 @@ export class QuestionAsker {
 
   /** How many answers this call wrote. Never throws. */
   async ask(sessionId: string, ui: DialogUI, deps: ApprovalsDeps, atPrompt: boolean, log: (message: string) => void = () => {}): Promise<number> {
-    if (!ui.hasUI || this.state.open) return 0;
+    if (!ui.hasUI) return 0;
+    this.notice(sessionId, ui, deps, log);
+    if (this.state.open) return 0;
     this.state.open = true;
     let written = 0;
     try {
@@ -268,6 +336,25 @@ export class QuestionAsker {
       return written;
     } finally {
       this.state.open = false;
+    }
+  }
+
+  /** One notice per terminal-only question per process: it never goes in the dialog. Never throws. */
+  private notice(sessionId: string, ui: DialogUI, deps: ApprovalsDeps, log: (message: string) => void): void {
+    if (!ui.notify) return;
+    const noticed = (this.state.noticed ??= new Set());
+    try {
+      for (const q of terminalQuestions(sessionId, deps)) {
+        if (noticed.has(q.id)) continue;
+        try {
+          ui.notify(q.message, NotifyLevel.Info);
+          noticed.add(q.id); // only once it was shown: a failed notice is tried again
+        } catch (err) {
+          log(`question ${q.id}: the notice failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    } catch (err) {
+      log(`terminal questions: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 }
