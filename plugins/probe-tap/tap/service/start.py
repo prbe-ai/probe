@@ -77,6 +77,8 @@ ENV_ALLOWLIST = (
     "PROBE_SERVICE_RECORDER_RETRY_S",
     "PROBE_SERVICE_RESUME_SPREAD_S",
     "PROBE_SERVICE_CLAIM_GRACE_S",
+    # How often `sessions.json` and `recorders.json` are written at most (`batched_writer.INTERVAL_ENV`).
+    "PROBE_SERVICE_SAVE_INTERVAL_S",
     "PROBE_SERVICE_ALERT_POLL_S",
     "PROBE_SERVICE_KEEPER",
     "PROBE_SERVICE_WORKER_POLL_S",
