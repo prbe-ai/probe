@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.791.0
+
+- **A Full install looks for W&B itself.** After it starts the past-chats review, `probe install` runs the W&B find `import question` used to run and answers it as `past_work.wandb` (`state`, `review`, `flags`, `reason`; null when out of time). The agent passes the made review's id to `import question`, so it has no W&B search to ask the person about.
+
 ## 0.790.0
 
 - **`import question --help` no longer says the question is null with no review.** Since T25 the CLI's W&B find makes the question even when no review was given (a chats review that found no past chats is left out). The old line made a Codex install skip the call and ask its own W&B consent question.
