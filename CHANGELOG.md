@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.788.0
+
+- **Launcher 0.57.0: agent calls need CLI 0.787.0.** That release's `import question --wandb-project` is what wandb.md now passes for a W&B project the chat names; an older local CLI hands off instead of answering "No such option".
+
 ## 0.787.0
 
 - **`import question` finds W&B runs itself.** With no W&B review among its ids, it runs `wandb find`'s reads (this folder and the reviewed folders) and makes the W&B review, or carries "Bring in your W&B runs too?" whole (`question`, or `wandb_question` beside the backfill question). `wandb_find` says what it did. `--wandb-project` adds a project the agent knows from its chat. It reads this computer and asks W&B only with a key it finds there; it prints no key, uploads nothing, stays within 30 s and never fails the call.
