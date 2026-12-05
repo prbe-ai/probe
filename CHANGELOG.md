@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.794.0
+
+- **The Probe service can no longer pile up stuck work.** Slow work (hook events, status lines, commands,
+  uploads, hashing, folder checks) now runs on capped pools with a deadline: past it the caller gets a quick
+  "busy" answer and a hook event is queued on disk as on a timeout. When a hook's caller hangs up, the service
+  lets go of its request at once, so a stalled machine no longer collects thousands of open requests.
+- **Long chats catch up without large memory spikes (tap 0.10.100).** Sending a long Codex or Kimi Code chat keeps one copy of its call models per change, not one per line, and hashes the chat once per batch instead of two or more times; rebuilding lost call models reads one line at a time. A journal's leftover snapshots are swept at most once per 10 minutes instead of on every check (at once again when the disk is short). A server answer is capped in size, must arrive within twice the network timeout, and counts as a dropped connection when it ends early.
+
 ## 0.793.0
 
 - **The Probe service stays light on machines with long-running agents.** Chats Probe is off for that
