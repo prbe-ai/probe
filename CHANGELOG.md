@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.781.0
+
+- **The agent install says what it does before and after, and leaves an Auto install chat unrecorded.** Under Auto,
+  the chat the install runs in now starts off unless the person typed `/probe` there (install work is off by the Auto
+  rules) and `this_chat` answers
+  `auto_off`, so Probe never records it unless the agent turns it on; Manual is unchanged. `probe status --json` gains
+  `old_desktop_app` (macOS: an old Probe.app that `probe repair` removes), so the agent says so before repairing, and
+  `probe repair --json` carries what it removed in `done.removed`. Without a systemd user session, the install's
+  `--json` result carries `service_note` ("Probe's service starts with each agent session on this computer"), in
+  plainer words than before. The npm launcher 0.55.2's sign-in line says "Open this link in your browser to approve
+  Probe" when no browser tab opened, and "Approve Probe in the browser tab that opened" when one did.
+- **GPU hosts without systemd are no longer offered.** `probe compute connect --dry-run` no longer offers an ssh host
+  that has GPUs but no systemd (often a container), so registering it no longer fails and rolls back. The GPU check's
+  one ssh round trip also runs two read-only file tests, and such a host is hidden with its reason in plain words:
+  "2 GPUs, but this host has no systemd (often a container), which probe-node needs". A host with probe-node already
+  installed stays shown. `--json` rows add `has_systemd` and `has_probe_node` (null when not read), and
+  `hidden_reason` gains `no_systemd`. The ssh install now checks `sudo -n true` first, before anything changes, and
+  fails with one plain line ("this user cannot run sudo without a password on <host>, which probe-node's install
+  needs", or "sudo is not installed"). The install pages pass the reason on to the person.
+- **A failed update leaves a working Probe service.** After switching back from a release that failed its
+  check, the guard used to wait only 45 s for the old service. A busy Mac took 51 s to start it, so the
+  guard reported "does not answer" just before it came up, and it never restarted one that hung. Now the
+  guard waits while the service lock is held (up to 105 s per start) and starts the service again if the
+  lock is free. Between starts it stops only the rejected version, or the exact process that held the lock
+  without answering for the whole wait. It never stops another version's service, a service started by a
+  newer update, or a holder the lock does not name. It also stops waiting if an uninstall begins. The first
+  update into this release still runs the outgoing release's guard, so this recovery applies from the
+  update after that.
+- **`probe exec` says when your job never started.** When Probe's local service does not answer (exit 69)
+  or stops before the job's program starts (exit 70), `probe exec` prints one plain line on stderr: the
+  cause, then "Your job never started". Exit codes and stdout are unchanged, and a failure after the
+  program started never claims it did not start.
+
 ## 0.780.0
 
 - **`doctor` reads the daemon's AI libraries where the daemon runs.** Run through `npx probe-research` from the launcher's temporary copy, `doctor`, `status --json` and the staff report checked that copy's own environment and said "AI libraries missing" beside a working install; they now ask the installed `probe`'s environment, as `repair` does.
