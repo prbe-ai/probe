@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.787.0
+
+- **`import question` finds W&B runs itself.** With no W&B review among its ids, it runs `wandb find`'s reads (this folder and the reviewed folders) and makes the W&B review, or carries "Bring in your W&B runs too?" whole (`question`, or `wandb_question` beside the backfill question). `wandb_find` says what it did. `--wandb-project` adds a project the agent knows from its chat. It reads this computer and asks W&B only with a key it finds there; it prints no key, uploads nothing, stays within 30 s and never fails the call.
+
 ## 0.786.0
 
 - **`probe status` confirms Codex's plugins on a signed-in Codex in well under a second.** Probe listed every plugin Codex knows, and a signed-in Codex with a cold cache first downloads a 124 MB remote catalog (82 s measured, past Probe's 20 s limit), so status said "not verified yet" and the install's agent was graded as over-claiming. Every list Probe runs (status, the install's check, `probe update`) now asks only Probe's marketplace (`codex plugin list --json -m <marketplace>`, 0.07 s), plus one more scoped list where config.toml holds a plugin from Probe's other install names or the retired capture tap's `prbe-ai`. A Codex that predates `-m` gets the full list, as before.
