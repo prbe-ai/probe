@@ -3,6 +3,7 @@
 from __future__ import annotations
 import hashlib
 import json
+import os
 from pathlib import Path
 from ..credential_scan.events import redact_event
 from ..pinned import open_transcript
@@ -93,9 +94,30 @@ def _continues(stream: dict, payload: dict) -> bool:
 
 
 def prefix_hash(path: Path, end: int) -> str:
+    return build_prefix_digest(path, end).hexdigest()
+
+
+def build_prefix_digest(path: Path, end: int):
+    """The sha256 of `path`'s first `end` bytes, still open (`extend_prefix_hash` goes on from it)."""
     digest = hashlib.sha256()
+    _hash_range(digest, path, 0, end)
+    return digest
+
+
+def extend_prefix_hash(digest, path: Path, start: int, end: int) -> str:
+    """The prefix hash at `end`, from `digest` (the one at `start`) and only the bytes after it:
+    a batch never hashes the whole transcript again (`stage`). `digest` itself is unchanged."""
+    digest = digest.copy()
+    _hash_range(digest, path, start, end)
+    return digest.hexdigest()
+
+
+def _hash_range(digest, path: Path, start: int, end: int) -> None:
     with open_transcript(path) as handle:
-        left = end
+        if os.fstat(handle.fileno()).st_size < end:  # also when no byte is left to read (`start == end`)
+            raise ReconciliationRequired("source truncated inside an acknowledged or pending range")
+        handle.seek(start)
+        left = end - start
         while left:
             chunk = handle.read(min(left, 1024 * 1024))
             if not chunk:
@@ -104,7 +126,6 @@ def prefix_hash(path: Path, end: int) -> str:
                 )
             digest.update(chunk)
             left -= len(chunk)
-    return digest.hexdigest()
 
 
 def complete_line_end(path: Path, end: int) -> int:

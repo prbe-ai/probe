@@ -59,13 +59,15 @@ CALL_MODELS_STATE = "call_models"
 #: How far back the journal reads to rebuild call models it has not saved at
 #: this cursor (a session from an older tap, a cursor the server moved).
 CALL_MODELS_LOOKBACK_BYTES = 16 * 1024 * 1024
+_SKIP_CHUNK_BYTES = 1024 * 1024
 
 
 def _resume_call_models(state: dict, path: Path, sanitize_line, markers: tuple[bytes, ...],
                         at: int) -> CallModels:
     """The call models of `path` up to byte `at`: the saved ones when they
     belong to that cursor, else rebuilt from the lines before it (at most
-    CALL_MODELS_LOOKBACK_BYTES; only lines naming a marker are parsed)."""
+    CALL_MODELS_LOOKBACK_BYTES, one line held at a time; only lines naming a
+    marker are parsed)."""
     saved = state.get(CALL_MODELS_STATE)
     if isinstance(saved, dict) and saved.get("at") == at:
         return CallModels(saved.get("models"))
@@ -74,20 +76,43 @@ def _resume_call_models(state: dict, path: Path, sanitize_line, markers: tuple[b
         return models
     start = max(0, at - CALL_MODELS_LOOKBACK_BYTES)
     try:
-        with open_transcript(path) as handle:
+        with open_transcript(path) as handle, call_models(models):
             handle.seek(start)
-            window = handle.read(at - start)
+            position = start
+            if start > 0:
+                position += _skip_line(handle, at - position)  # may be the tail of a line before the window
+            while position < at:
+                # The longest line `stage` reads is the longest read back: a model it took is never lost.
+                raw = handle.readline(min(MAX_SOURCE_LINE + 1, at - position))
+                if not raw:
+                    break
+                position += len(raw)
+                if len(raw) > MAX_SOURCE_LINE:
+                    if not raw.endswith(b"\n"):
+                        position += _skip_line(handle, at - position)
+                    continue
+                if not any(marker in raw for marker in markers):
+                    continue
+                try:
+                    sanitize_line(json.loads(raw))
+                except Exception:  # noqa: BLE001 -- a line it cannot read costs that line's model
+                    continue
     except OSError:
-        return models
-    lines = window.split(b"\n")
-    if start > 0:
-        lines = lines[1:]  # the first may be the tail of a line before the window
-    with call_models(models):
-        for raw in lines:
-            if not any(marker in raw for marker in markers):
-                continue
-            try:
-                sanitize_line(json.loads(raw))
-            except Exception:  # noqa: BLE001 -- a line it cannot read costs that line's model
-                continue
+        return CallModels()
     return models
+
+
+def _skip_line(handle, left: int) -> int:
+    """Read past the rest of the current line, at most `left` bytes, a chunk at a time: the bytes read."""
+    read = 0
+    while read < left:
+        chunk = handle.readline(min(_SKIP_CHUNK_BYTES, left - read))
+        if not chunk:
+            break
+        read += len(chunk)
+        if chunk.endswith(b"\n"):
+            break
+    return read
+
+
+from .media.media import MAX_SOURCE_LINE  # noqa: E402 -- pieces need each other; the front door loads this one first

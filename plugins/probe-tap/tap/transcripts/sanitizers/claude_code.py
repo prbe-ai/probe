@@ -414,6 +414,8 @@ class CallModels:
 
     def __init__(self, saved: Any = None) -> None:
         self._models: dict[str, str] = {}
+        #: Moves on every change, so a reader copies the models only when they changed (`stage`).
+        self.version = 0
         if isinstance(saved, dict):
             for key, model in saved.items():
                 if isinstance(key, str) and isinstance(model, str) and key and model:
@@ -421,8 +423,11 @@ class CallModels:
 
     def remember(self, key: str, model: str) -> None:
         key, model = key[: self.KEY_CHARS], model[: self.KEY_CHARS]
+        if self._models and next(reversed(self._models)) == key and self._models[key] == model:
+            return  # already the newest, unchanged: a repeated request copies nothing (`stage`)
         self._models.pop(key, None)
         self._models[key] = model
+        self.version += 1
         while len(self._models) > self.LIMIT:
             del self._models[next(iter(self._models))]
 
@@ -430,7 +435,8 @@ class CallModels:
         return self._models.get(key[: self.KEY_CHARS])
 
     def forget(self, key: str) -> None:
-        self._models.pop(key[: self.KEY_CHARS], None)
+        if self._models.pop(key[: self.KEY_CHARS], None) is not None:
+            self.version += 1
 
     def snapshot(self) -> dict[str, str]:
         return dict(self._models)

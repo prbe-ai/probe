@@ -48,7 +48,7 @@ class StageMixin:
             if not state.get("cwd") and cwd and Path(cwd).is_absolute():
                 state["cwd"] = cwd
             # A restarted stream's scanned bytes: checked once, after this batch is read (below).
-            self._validate_source(state, Path(state["path"]), is_scanned_checked=False)
+            checked_end, checked = self._validate_source(state, Path(state["path"]), is_scanned_checked=False)
             pending = self.pending(session_id)
             if pending:
                 _require_safe_pending(pending)
@@ -165,7 +165,9 @@ class StageMixin:
                     "source_line_end": lines,
                     "event_start": state["event_end"],
                     "event_end": event_no,
-                    "prefix_sha256": prefix_hash(path, end),
+                    # Live: on from the prefix just checked, never the whole file again per batch.
+                    "prefix_sha256": prefix_hash(path, end) if historic else extend_prefix_hash(
+                        checked, path, checked_end, end),
                 }
                 if module is not None:
                     # Every protocol-3 batch, finalize included: the gateway requires it.
@@ -265,6 +267,7 @@ class StageMixin:
         Returns (end, event_no, lines, records) where the read stopped."""
         vouch = get_restart_vouch(state)
         timed_off = get_timed_off(state, end) if vouch is not None else False
+        seen_version, seen = (models.version, models.snapshot()) if models is not None else (None, None)
         with call_models(models) if models is not None else nullcontext(), open_transcript(path) as handle:
             handle.seek(end)
             while True:
@@ -382,7 +385,10 @@ class StageMixin:
                 lines += 1
                 records += bool(additions)
                 marks.append(_Mark(len(events), end, lines, event_no, size, records))
-                kept_models.append(models.snapshot() if models is not None else None)
+                if models is not None and models.version != seen_version:
+                    # One copy per change, shared by the lines after it: never one per line.
+                    seen_version, seen = models.version, models.snapshot()
+                kept_models.append(seen)
                 kept_offs.append(timed_off)
                 # Bound reads even when the sanitizer drops everything.
                 if end - state["source_byte_end"] >= 4 * 1024 * 1024:
@@ -440,6 +446,7 @@ from .integrity import (  # noqa: E402 -- pieces need each other; the front door
     _require_safe_pending,
     _scrub_content,
     canonical_payload,
+    extend_prefix_hash,
     prefix_hash,
 )
 from .media.media import (  # noqa: E402 -- pieces need each other; the front door loads this one first

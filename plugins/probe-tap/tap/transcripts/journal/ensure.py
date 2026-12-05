@@ -7,6 +7,8 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -22,6 +24,14 @@ CARRIED_GAPS_STATE = "carried_gaps"
 #: `get_rewrite_facts`' `failure`: the file ends before what was sent or staged, or its bytes differ.
 REWRITE_SHORTER = "shorter"
 REWRITE_CHANGED = "changed"
+#: How often one process sweeps a journal's leftover snapshots (`ensure`): reading every row on every
+#: ensure cost each settle try time that grew with the journal.
+SNAPSHOT_SWEEP_INTERVAL_S = 600.0
+#: The journals this process swept, and when (monotonic). Bounded: past it the oldest entry goes, so that
+#: journal is swept again at its next ensure.
+_SWEPT: dict[str, float] = {}
+_SWEPT_MAX = 64
+_SWEPT_LOCK = threading.Lock()
 
 
 class EnsureMixin:
@@ -77,13 +87,16 @@ class EnsureMixin:
         }
 
     def _validate_source(self, state: dict, path: Path, *, is_scanned_checked: bool = True):
+        """Refuse `path` when it no longer holds what was sent or staged (`SourceRewritten`). Returns
+        `(end, digest)`: the checked end and the prefix hash there, still open (`extend_prefix_hash`)."""
         end, expected = self._get_checked_range(state, is_scanned_checked=is_scanned_checked)
         try:
-            actual = prefix_hash(path, end)
+            digest = build_prefix_digest(path, end)
         except ReconciliationRequired as exc:  # shorter than what was already sent
             raise SourceRewritten(str(exc)) from exc
-        if actual != expected:
+        if digest.hexdigest() != expected:
             raise SourceRewritten("source changed inside an acknowledged or pending range")
+        return end, digest
 
     def _reconcile_finalization(self, state: dict, remote: dict) -> bool:
         """Retire only a no-data completion whose exact boundary is accepted.
@@ -226,7 +239,7 @@ class EnsureMixin:
             # The write lock proves no other producer is still creating these.
             # Not inside a rebuild (`sweep=False`): it can still roll back to
             # the state that names the snapshot it would find unreferenced.
-            if sweep:
+            if sweep and _is_sweep_due(self.directory):
                 states = self.sessions()
                 for item in states:
                     if item.get("historical_complete") and not self.pending(item["session_id"]):
@@ -241,6 +254,7 @@ class EnsureMixin:
                 for orphan in self.directory.glob("tmp*"):
                     if orphan.is_file():
                         orphan.unlink(missing_ok=True)
+                _save_swept(self.directory, is_done=True)  # only once it went through: a failed one runs again
             state = self.get(session_id)
             if state is None:
                 stream = remote.get("stream") or {}
@@ -447,6 +461,7 @@ class EnsureMixin:
                     shutil.disk_usage(self.directory).free
                     < snapshot_end + SNAPSHOT_FREE_RESERVE_BYTES
                 ):
+                    _save_swept(self.directory, is_done=False)  # leftovers may be what fills it: swept next try
                     raise DeliveryPending(
                         "not enough free disk space for the transcript snapshot; "
                         "source and pending uploads retained. Free disk space, then resume"
@@ -498,6 +513,27 @@ class EnsureMixin:
             _validate_history(state, expected_history)
             self._save(state)
             return state
+
+
+def _is_sweep_due(directory: Path) -> bool:
+    """Has this process not swept `directory` in SNAPSHOT_SWEEP_INTERVAL_S? The first ensure of a process
+    sweeps: a tap pass is a new process."""
+    with _SWEPT_LOCK:
+        last = _SWEPT.get(str(directory))
+    return last is None or time.monotonic() - last >= SNAPSHOT_SWEEP_INTERVAL_S
+
+
+def _save_swept(directory: Path, *, is_done: bool) -> None:
+    """Note `directory` swept now, or (`is_done=False`) due at its next ensure."""
+    key = str(directory)
+    with _SWEPT_LOCK:
+        _SWEPT.pop(key, None)
+        if is_done:
+            _SWEPT[key] = time.monotonic()
+            while len(_SWEPT) > _SWEPT_MAX:
+                del _SWEPT[next(iter(_SWEPT))]
+
+
 def _load_sent_end(db_path: Path, session_id: str) -> tuple[int, str] | None:
     """One journal's confirmed cursor for `session_id` and the prefix hash there, or None. Each state table
     is asked on its own: a journal last opened by a tap before protocol 3 has no fragment table."""
@@ -525,7 +561,7 @@ from .errors import (  # noqa: E402 -- pieces need each other; the front door lo
     SourceRewritten,
     _validate_history,
 )
-from .integrity import EMPTY_HASH, complete_line_end, prefix_hash  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .integrity import EMPTY_HASH, complete_line_end, build_prefix_digest, prefix_hash  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .lock import _sync_directory  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .stream_protocol import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     PROTOCOL_FRAGMENTS,

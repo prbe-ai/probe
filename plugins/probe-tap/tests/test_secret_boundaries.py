@@ -1,6 +1,7 @@
 """Synthetic credentials at the actual journal/wire and scanner boundaries."""
 import base64
 import hashlib
+import io
 import json
 from unittest.mock import patch
 
@@ -45,12 +46,11 @@ def test_protocol_two_scrubs_before_pending_and_wire(tmp_path, source, historica
             data = json.loads(request.data)
             receipt = {k: data[k] for k in ('batch_seq', 'source_byte_end', 'source_line_end', 'event_end', 'prefix_sha256')}
             receipt.update(body_sha256=hashlib.sha256(request.data).hexdigest(), finalized=False)
-            class Response:
+            class Response(io.BytesIO):
+                # Reads like http.client.HTTPResponse: sized `read(n)` and `read1(n)`, b'' at the end.
                 status = 202
-                def __enter__(self): return self
-                def __exit__(self, *args): pass
-                def read(self): return json.dumps({'protocol_version': 2, 'receipt': receipt}).encode()
-            return Response()
+                length = None
+            return Response(json.dumps({'protocol_version': 2, 'receipt': receipt}).encode())
         with patch('urllib.request.urlopen', post):
             assert journal.deliver('synthetic', Wire('https://synthetic.invalid', 'synthetic-auth', source))
         assert captured == [body]
