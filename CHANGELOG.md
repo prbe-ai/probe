@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.793.0
+
+- **The Probe service stays light on machines with long-running agents.** Chats Probe is off for that
+  have been quiet for an hour are forgotten until they act again, held chats no longer each keep a thread
+  that checks them every second, and the service's session files are written at most once a second, off
+  its main loop, so one agent with thousands of chats can no longer slow the service down.
+- **The Probe service can no longer take a computer down with its memory.** It now watches its own memory and
+  how quickly it answers: past 1 GiB it writes what it holds to its log, past 3 GiB (or when it stops answering
+  for a minute) it restarts itself cleanly, and with your consent it reports what it saw. Its log now keeps the
+  last five runs instead of one, a slow service is no longer restarted over and over by every caller, and a hook
+  event that could not run in time is queued on the service's own threads with a time limit.
+
 ## 0.792.0
 
 - **An install's past-work answer is counted even when the agent forgets.** If the agent asks the past-work question and never sends `status --past-work-choice`, `probe whoami` (gpus.md's next step) counts what the answer started or connected, or Not now, once.
