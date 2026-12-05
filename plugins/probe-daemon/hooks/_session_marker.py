@@ -1408,7 +1408,8 @@ REMOVAL_WRITES = frozenset({"pin rm"})
 #: own sync, which hooks run in the background and which the switch has never
 #: governed (see `version_check._spawn_session_maintenance`); `project use` only sets the
 #: local default project. `wandb discover` scans a local folder and `wandb key
-#: set|status` and `wandb login` store or check a local credential: none of them talks to Probe.
+#: set|status` and `wandb login` store or check a local credential, and `wandb find` lists where W&B runs and keys
+#: are here (never a key): none of them talks to Probe.
 #: `wandb key request|receive` (the W&B key drop, fixes-1107b T5) hand that local credential over from
 #: the person's browser: they write no record of the work either.
 #: `example keep` ends the live example's hold on this chat (its pins) and marks it
@@ -1418,7 +1419,7 @@ REMOVAL_WRITES = frozenset({"pin rm"})
 #: person asks for (`--directed` in a daemon chat; refused in a `read` or `off` one, D51).
 #: `import cancel` stops a local import the person asked to stop (fixes-1107b T6b): what came in stays.
 UNGATED_COMMANDS = frozenset(
-    {"notes sync", "project use", "wandb discover", "wandb key set", "wandb key status", "wandb login",
+    {"notes sync", "project use", "wandb discover", "wandb find", "wandb key set", "wandb key status", "wandb login",
      "wandb key request", "wandb key receive", "example keep", "import folders", "import review", "import status",
      "import question", "import cancel"}
 )
@@ -2383,6 +2384,7 @@ UPKEEP_FLAG_RULES = {
     "example delete": ("--json", ""),
     "wandb login": ("", ""),
     "wandb discover": ("<root>", ""),
+    "wandb find": ("--folder --json", ""),
     "wandb key set": ("--key", ""),
     "wandb key status": ("", ""),
     "wandb key request": ("--json", ""),
@@ -2440,6 +2442,7 @@ PROBE_UPKEEP = {
     "uninstall": {"--backup-unsent": 0, "--discard-unsent": 0, "--force": 0, "--json": 0, "--offline": 0, "--yes": 0, "-y": 0},
     "update": {"--check": 0, "--plugin": 0, "--yes": 0, "-y": 0},
     "wandb discover": {"<arguments>": 1},
+    "wandb find": {"--folder": 1, "--json": 0},
     "wandb key receive": {"--json": 0, "--request": 1, "--wait": 0},
     "wandb key request": {"--json": 0},
     "wandb key set": {"--key": 1},
