@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.789.0
+
+- No user-facing changes.
+
 ## 0.788.0
 
 - **Launcher 0.57.0: agent calls need CLI 0.787.0.** That release's `import question --wandb-project` is what wandb.md now passes for a W&B project the chat names; an older local CLI hands off instead of answering "No such option".
