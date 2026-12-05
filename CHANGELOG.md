@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.786.0
+
+- **`probe status` confirms Codex's plugins on a signed-in Codex in well under a second.** Probe listed every plugin Codex knows, and a signed-in Codex with a cold cache first downloads a 124 MB remote catalog (82 s measured, past Probe's 20 s limit), so status said "not verified yet" and the install's agent was graded as over-claiming. Every list Probe runs (status, the install's check, `probe update`) now asks only Probe's marketplace (`codex plugin list --json -m <marketplace>`, 0.07 s), plus one more scoped list where config.toml holds a plugin from Probe's other install names or the retired capture tap's `prbe-ai`. A Codex that predates `-m` gets the full list, as before.
+- **An install in a chat open before it no longer hands its agent a restart fact to relay.** The chat's notice said "No Probe hook or `$probe` command reaches this chat until it restarts", and Codex told the person "they'll take effect after a restart". It now tells the agent what to do: the switch word goes through the CLI here, and `inline` works in a new chat. The restart line stays, said only when the person asks.
+- **The install's account read can no longer hang its thread or end a finished install.** Its answer is put once, after the client closes (a second put could block on the full queue), and only an `Exception` is handed back, never a `SystemExit`.
+
 ## 0.785.0
 
 - **The launcher hands agents CLI 0.783.0 or newer** (launcher 0.56.0): wandb.md's Find runs `wandb find`, which 0.782.0 and older lack.
