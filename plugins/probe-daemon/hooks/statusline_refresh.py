@@ -277,8 +277,18 @@ def _captured_ids() -> tuple:
 AGENT_KEYS = _captured_ids()
 
 
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """A 3xx is a failed GET (its HTTPError), never followed: urllib's own handler copies the bearer to
+    whatever host `Location` names."""
+
+    def _refuse(self, *_hook_args):  # urllib's hook: None hands the 3xx on as an HTTPError
+        return None
+
+    http_error_301 = http_error_302 = http_error_303 = http_error_307 = http_error_308 = _refuse
+
+
 def _get(base_url: str, token: str, path: str, params: dict | None = None):
-    """One authenticated GET, decoded. None on any failure — never raises."""
+    """One authenticated GET, decoded. None on any failure (a redirect too) — never raises."""
     url = base_url.rstrip("/") + path
     if params:
         url += "?" + urllib.parse.urlencode(params)
@@ -290,7 +300,7 @@ def _get(base_url: str, token: str, path: str, params: dict | None = None):
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT) as response:
+        with urllib.request.build_opener(_RefuseRedirect()).open(request, timeout=FETCH_TIMEOUT) as response:
             return json.load(response)
     except (urllib.error.URLError, OSError, ValueError, TimeoutError):
         return None

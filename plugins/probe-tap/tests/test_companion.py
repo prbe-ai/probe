@@ -976,7 +976,7 @@ def test_every_api_request_names_the_tap_and_its_version(monkeypatch):
         seen.update({k.lower(): v for k, v in req.header_items()})
         return _Resp()
 
-    monkeypatch.setattr(api_mod.urllib.request, "urlopen", capture)
+    monkeypatch.setattr(api_mod.httpclient, "open_request", capture)
     api_mod.Api("https://api.example.test", "t").get("/v1/projects/x")
     assert seen["x-probe-client"] == "tap"
     assert seen["x-probe-client-version"] == tap.__version__

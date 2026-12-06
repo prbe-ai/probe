@@ -16,6 +16,7 @@ never double-write. Failures are sorted into the few classes the worker acts on:
     429 {"code": "budget_exhausted"} ..... Budget        -> release lease, back off
     429 (other), 409 in-progress ......... Retryable     -> retry within the cycle
     5xx, timeout, connection ............. Retryable
+    3xx (a redirect, never followed) ..... Retryable
     other 4xx ............................ Rejected      -> that proposal fails
 """
 
@@ -29,7 +30,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from tap import __version__
+from tap import __version__, httpclient
 from tap import config as cfg
 
 GATEWAY_PATH = "/v1/companion/complete"
@@ -151,9 +152,12 @@ class Api:
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         timeout = self._bounded(timeout)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - fixed https base
+            with httpclient.open_request(req, timeout=timeout) as resp:  # a 3xx is never followed
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:  # refused, never followed (and its body never read): a write is tried again
+                exc.close()
+                raise Retryable(exc.code, None, f"HTTP {exc.code}: a redirect, not followed") from None
             raw = exc.read() or b""
             try:
                 detail = json.loads(raw)

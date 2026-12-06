@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 import os
 import platform
-import ssl
 import random
 import secrets
+import ssl
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -94,6 +94,36 @@ def tls_context() -> ssl.SSLContext:
     return context
 
 
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """A 3xx is the caller's HTTPError (RETRY), never followed: urllib's own handler copies the request's
+    headers, the bearer included, to whatever host `Location` names. `Location` is never read either."""
+
+    def _refuse(self, *_hook_args):  # urllib's hook: None hands the 3xx on as an HTTPError
+        return None
+
+    http_error_301 = http_error_302 = http_error_303 = http_error_307 = http_error_308 = _refuse
+
+
+def open_request(req: urllib.request.Request, *, timeout: float, context: ssl.SSLContext | None = None):
+    """`urlopen(req, timeout=, context=)` that never follows a redirect: every tap request with a key goes
+    through here. A new opener per call, as `urlopen(context=...)` builds (its proxies from this environment)."""
+    handlers: list = [_RefuseRedirect()]
+    if context is not None:
+        handlers.append(urllib.request.HTTPSHandler(context=context))
+    return urllib.request.build_opener(*handlers).open(req, timeout=timeout)
+
+
+def _read_error_body(exc: urllib.error.HTTPError) -> bytes:
+    """An error answer's body, then its connection closed. A refused redirect's body is never read:
+    it is not ours, and nothing bounds its size."""
+    try:
+        return b"" if 300 <= exc.code < 400 else exc.read()
+    except Exception:
+        return b""
+    finally:
+        exc.close()
+
+
 def post_json(
     url: str,
     body: bytes,
@@ -114,16 +144,13 @@ def post_json(
         req.add_header("Authorization", f"Bearer {bearer}")
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=tls_context()) as resp:
+        with open_request(req, timeout=timeout, context=tls_context()) as resp:
             data = resp.read()
             status = resp.status
             return Response(status=status, body=data, classification=classify(status, False))
     except urllib.error.HTTPError as e:
         # Non-2xx with a response body still goes through here.
-        try:
-            data = e.read()
-        except Exception:
-            data = b""
+        data = _read_error_body(e)
         return Response(
             status=e.code,
             body=data,
@@ -154,15 +181,12 @@ def get_json(
         req.add_header("Authorization", f"Bearer {bearer}")
 
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=tls_context()) as resp:
+        with open_request(req, timeout=timeout, context=tls_context()) as resp:
             data = resp.read()
             status = resp.status
             return Response(status=status, body=data, classification=classify(status, False))
     except urllib.error.HTTPError as e:
-        try:
-            data = e.read()
-        except Exception:
-            data = b""
+        data = _read_error_body(e)
         return Response(
             status=e.code,
             body=data,

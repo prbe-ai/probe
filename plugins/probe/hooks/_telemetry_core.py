@@ -250,6 +250,23 @@ def machine_id() -> str:
         return mid  # ephemeral id this session; still countable, just not stable
 
 
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """The /v1/me bearer never follows a redirect (a 3xx is its HTTPError: the fallback identity):
+    urllib's own handler copies `Authorization` to whatever host `Location` names. Stdlib only, so
+    not `probe.foundation.credential_http`'s twin by import."""
+
+    def _refuse(self, *_hook_args):  # urllib's hook: None hands the 3xx on as an HTTPError
+        return None
+
+    http_error_301 = http_error_302 = http_error_303 = http_error_307 = http_error_308 = _refuse
+
+
+def _open_refusing_redirects(request: urllib.request.Request, *, timeout: float, context: ssl.SSLContext | None = None):
+    """`urlopen(request, timeout=, context=)`, except a 3xx raises its HTTPError."""
+    opener = urllib.request.build_opener(_RefuseRedirect(), urllib.request.HTTPSHandler(context=context))
+    return opener.open(request, timeout=timeout)
+
+
 def resolve_identity(
     cfg: dict,
     *,
@@ -319,7 +336,7 @@ def resolve_identity(
             base_url + "/v1/me",
             headers={"Authorization": f"Bearer {token}", "User-Agent": "probe-client-telemetry"},
         )
-        with urllib.request.urlopen(req, timeout=SEND_TIMEOUT, context=context) as resp:
+        with _open_refusing_redirects(req, timeout=SEND_TIMEOUT, context=context) as resp:
             me = json.load(resp)
         user_id = me.get("user_id")
         if not user_id:

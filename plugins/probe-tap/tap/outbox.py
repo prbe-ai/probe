@@ -186,6 +186,18 @@ def deleted_session_key(session_id: str) -> str:
     return DELETED_SESSION_KEY_PREFIX + session_id
 
 
+_has_logged_redirect = False
+
+
+def _log_redirect(status: int) -> None:
+    """A warning the first time in this process, then debug (the batch is retried on backoff). Never the URL."""
+    global _has_logged_redirect
+    level = logging.DEBUG if _has_logged_redirect else logging.WARNING
+    _has_logged_redirect = True
+    log.log(level, "outbox: the ingest endpoint answered HTTP %d (a redirect): not followed, the batch is kept and "
+            "tried again; check the Probe base URL", status)
+
+
 def session_deleted(resp: httpclient.Response, session_id: str | None = None) -> bool:
     """The server's final "this session was deleted" (410, reason session_deleted).
 
@@ -315,6 +327,8 @@ def drain_once(
             f"ingest token rejected (401) — fix PROBE_INGEST_TOKEN or {cfg.SIGN_IN_HINT}"
         )
 
+    if 300 <= resp.status < 400:
+        _log_redirect(resp.status)
     msg = resp.error or f"http {resp.status}"
     next_at = now + int(httpclient.backoff_seconds(row.attempt_count))
     storage.mark_failure(row.id, next_at, msg)
