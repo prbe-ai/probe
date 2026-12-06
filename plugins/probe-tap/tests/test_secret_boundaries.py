@@ -51,7 +51,7 @@ def test_protocol_two_scrubs_before_pending_and_wire(tmp_path, source, historica
                 status = 202
                 length = None
             return Response(json.dumps({'protocol_version': 2, 'receipt': receipt}).encode())
-        with patch('urllib.request.urlopen', post):
+        with patch('tap.transcripts.journal.wire._open', lambda request, timeout, context: post(request)):
             assert journal.deliver('synthetic', Wire('https://synthetic.invalid', 'synthetic-auth', source))
         assert captured == [body]
         assert journal.pending('synthetic') is None
@@ -70,7 +70,7 @@ def test_old_unsafe_pending_is_blocked_without_changing_receipt_identity(tmp_pat
         digest = hashlib.sha256(unsafe).hexdigest()
         journal.conn.execute('UPDATE pending SET body=?,digest=?', (unsafe, digest))
         with (
-            patch('urllib.request.urlopen', side_effect=AssertionError('must not upload')),
+            patch('tap.transcripts.journal.wire._open', side_effect=AssertionError('must not upload')),
             pytest.raises(ReconciliationRequired, match=r'redact|credential'),
         ):
             if entry == 'stage':

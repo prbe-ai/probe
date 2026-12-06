@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+import logging
 import os
 import ssl
 import threading
@@ -43,6 +44,36 @@ def _env_context() -> ssl.SSLContext:
             while len(_ENV_CONTEXTS) > _ENV_CONTEXTS_MAX:
                 del _ENV_CONTEXTS[next(iter(_ENV_CONTEXTS))]
     return context
+
+
+class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
+    """The ingest and storage routes never redirect: a 3xx is a failed delivery (its HTTPError), never
+    followed, so the bearer token never goes on and the redirect's body is never read. Its `Location` is
+    never parsed either (one that does not read would fail the delivery for good, not for later)."""
+
+    def _refuse(self, *_hook_args) -> None:  # urllib's hook: None passes the 3xx on as an HTTPError
+        return None
+
+    http_error_301 = http_error_302 = http_error_303 = http_error_307 = http_error_308 = _refuse
+
+
+def _open(request: urllib.request.Request, timeout: float, context: ssl.SSLContext):
+    """`urlopen` with this TLS trust, refusing redirects. A new opener per call, as `urlopen` with a
+    context builds one: its proxy handler reads this thread's environment (`_env_context`)."""
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), _RefuseRedirect())
+    return opener.open(request, timeout=timeout)
+
+
+_has_logged_redirect = False
+
+
+def _log_redirect(code: int, what: str) -> None:
+    """A warning the first time in this process, then debug: a route that keeps redirecting is retried."""
+    global _has_logged_redirect
+    if 300 <= code < 400:
+        level = logging.DEBUG if _has_logged_redirect else logging.WARNING
+        _has_logged_redirect = True
+        log.log(level, "transcript %s answered HTTP %d (a redirect): not followed, tried again later", what, code)
 
 
 def _read_answer(
@@ -131,15 +162,17 @@ class Wire:
             },
         )
         try:
-            with urllib.request.urlopen(
-                request, timeout=self.timeout, context=self.context or _env_context()
-            ) as response:
+            with _open(request, self.timeout, self.context or _env_context()) as response:
                 body = json.loads(_read_answer(response, _get_deadline(self.timeout)))
                 if not isinstance(body, dict):
                     raise ValueError("transcript endpoint returned a non-object response")
                 return response.status, body
         except urllib.error.HTTPError as exc:
             self.last_request_retryable = _retryable_status(exc.code)
+            if 300 <= exc.code < 400:
+                _log_redirect(exc.code, f"endpoint {path.split('?', 1)[0]}")
+                exc.close()
+                return exc.code, {"detail": f"redirect (http {exc.code}) not followed"}
             try:
                 body = json.loads(_read_answer(
                     exc, _get_deadline(self.timeout), _SHORT_ANSWER_BYTES, can_truncate=True))
@@ -209,13 +242,12 @@ class Wire:
         self.last_request_error = None
         request = urllib.request.Request(url, data=data, headers=headers, method="PUT")
         try:
-            with urllib.request.urlopen(
-                request, timeout=self.timeout, context=self.context or _env_context()
-            ) as response:
+            with _open(request, self.timeout, self.context or _env_context()) as response:
                 _read_answer(response, _get_deadline(self.timeout), _SHORT_ANSWER_BYTES, can_truncate=True)
                 return response.status
         except urllib.error.HTTPError as exc:
             self.last_request_retryable = _retryable_status(exc.code)
+            _log_redirect(exc.code, "image storage PUT")  # never its URL: the URL is the credential
             exc.close()
             return exc.code
         except (OSError, ValueError) as exc:

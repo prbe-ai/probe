@@ -154,7 +154,9 @@ def _request_failure(wire, code: int) -> str:
 
 
 def _retryable_status(code: int) -> bool:
-    return code in (408, 429) or 500 <= code < 600
+    """A 3xx too: the wire never follows one (`wire._RefuseRedirect`), and a route that redirects is misrouted
+    for now, as a 5xx is."""
+    return code in (408, 429) or 300 <= code < 400 or 500 <= code < 600
 
 
 def _network_interruption(exc: Exception) -> bool:

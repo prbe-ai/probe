@@ -1,6 +1,7 @@
 """send a rewritten chat again from its first byte, as a new stream that replaces the server's (12-02 plan T5)."""
 
 from __future__ import annotations
+import contextlib
 import math
 import time
 import uuid
@@ -106,9 +107,15 @@ class RestartMixin:
                 self._load_other_team_ends(session_id):
             # Lines of it went to another team on this computer: as the old file's bytes, not this one's.
             raise RestartRefused(RESTART_ACCOUNT_SWITCH)
-        since, stretches, anchors = _load_vouched_times(session_id, gaps)
         size = complete_line_end(path, path.stat().st_size)  # a line still being written is read later
+        begun = state.get(COPY_BEGUN_STATE)
+        is_known = type(begun) in (int, float) and math.isfinite(begun)
+        since, stretches, anchors, folded = _load_vouched_times(session_id, gaps)
         scanned = prefix_hash(path, size)
+        # Stretches that ended by `since` hold no line `since` does not (in any file): dropped here, and from
+        # the record once this restart is saved.
+        dead = stretches[:off_times.count_dead(stretches, since)]
+        stretches, anchors = stretches[len(dead):], anchors[len(dead):]
         # Where each stretch began, by position, when its anchor line is there once (the time rule else).
         anchor_ends = off_times.find_anchor_ends(path, anchors, size)
         skipped = off_times.find_off_ranges(path, stretches, since, anchor_ends, size)
@@ -116,8 +123,6 @@ class RestartMixin:
             raise RestartRefused(RESTART_NOTHING_VOUCHED)
         # The server's copy holds lines from before `since` (by when it began, else by this file): a whole
         # restart would drop them, so it keeps that copy, however the file reads now.
-        begun = state.get(COPY_BEGUN_STATE)
-        is_known = type(begun) in (int, float) and math.isfinite(begun)
         keeps_previous = int(stream.get("source_byte_end") or 0) > 0 and (
             should_keep or not is_known or begun < since or (bool(skipped) and off_times.is_begun_before(path, since, size)))
         if keeps_previous and accepts.get(KEEPS_PREVIOUS_OFFER) is not True:
@@ -162,6 +167,7 @@ class RestartMixin:
             state[RESTART_STATE] = {KEEPS_STATE if keeps_previous else "replaces": stream["stream_id"],
                                     "seq": stream["last_seq"] + 1, "skipped": skipped,
                                     "vouch": off_times.get_vouch(since, stretches, anchor_ends), "stale": gaps,
+                                    off_times.FOLDED_KEY: folded + len(dead),
                                     SCANNED: {"stream_id": state["stream_id"], "end": size, "sha256": scanned},
                                     TIMED_OFF: {"at": 0, "off": False}}
             if keeps_previous:
@@ -177,7 +183,10 @@ class RestartMixin:
             if prefix_hash(path, size) != scanned:
                 # Changed again while it was read: its ranges may name other lines (rolled back, tried again).
                 raise ReconciliationRequired("the transcript changed while its restart was read")
-            return body
+        if dead:
+            with contextlib.suppress(OSError), capture_gate.locked(session_id):
+                off_times.save_folded(session_id, dead, folded)  # not folded: kept, the next restart folds
+        return body
 
 
     def refuse_restart(self, session_id: str, body: bytes) -> None:
@@ -225,9 +234,16 @@ def get_stale_gaps(state: dict, path: Path) -> list:
         record = off_times.load_off_times(state["session_id"])
     except (OSError, ValueError):
         return []
-    if record is None or len(record["stretches"]) < known:
+    folded = record.get(off_times.FOLDED_KEY, 0) if record is not None else 0
+    folded_then = restart.get(off_times.FOLDED_KEY, 0)
+    if type(folded) is not int or type(folded_then) is not int or folded < folded_then:
+        return []  # an older writer dropped its count: how many folded since is not known
+    new_from = known - (folded - folded_then)  # where the stretches begun since start, once older ones folded
+    if record is None or new_from < 0 or len(record["stretches"]) < new_from:
         return []  # started again: which stretches are new is not known
-    anchors = off_times.get_anchors(record)[known:]
+    if new_from > 0 and record["stretches"][new_from - 1][1] != vouch["stretches"][known - 1][1]:
+        return []  # its last vouched stretch grew since (an older restart left it open to a merge)
+    anchors = off_times.get_anchors(record)[new_from:]
     if not anchors:
         return stale
     if None in anchors:
@@ -319,12 +335,15 @@ def get_restart_text(state: dict) -> str:
             "its off times read past")
 
 
-def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list]:
-    """`(since, stretches, anchors)` of the session's `.offtimes`, under its gap-file lock. A gap it never timed
-    (an older writer's, or a time not kept) moves `since` to now; a stretch still open there (closed by
-    a writer that did not time it) closes now. Saved, so a later restart vouches no further; used as
-    computed even when the save fails."""
+def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list, int]:
+    """`(since, stretches, anchors, folded)` of the session's `.offtimes`, under its gap-file lock. A gap it
+    never timed (an older writer's, or a time not kept) moves `since` to now; a stretch still open there
+    (closed by a writer that did not time it) closes now. Saved, so a later restart vouches no further
+    and no stretch vouched here grows; used as computed even when the save fails. RestartRefused when a
+    gap opened since the restart looked (`RESTART_GAP_OPEN`): its stretch is not closed here."""
     with capture_gate.locked(session_id):
+        if capture_gate.is_open(capture_gate.read_gaps(session_id)) or capture_gate.is_off(session_id):
+            raise RestartRefused(RESTART_GAP_OPEN)
         try:
             record = off_times.load_off_times(session_id)
         except (OSError, ValueError) as exc:
@@ -334,13 +353,17 @@ def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list]
         is_untimed = any(gap[0] not in marks for gap in capture_gate.normalized(gaps))
         stretches = [list(s) for s in record["stretches"]] if record else []
         anchors = off_times.get_anchors(record) if record else []
+        folded = record.get(off_times.FOLDED_KEY, 0) if record else 0
         is_open = bool(stretches) and stretches[-1][1] is None
         since = now if is_untimed else float(record["since"]) if record else off_times.save_off_times_start()
+        saved = off_times.save_off_time(session_id, since=since, on_at=now if is_open else None, is_restarted=True)
+        if saved is not None:
+            return (saved["since"], [list(s) for s in saved["stretches"]], off_times.get_anchors(saved),
+                    saved[off_times.FOLDED_KEY])
         if is_open:
-            stretches[-1][1] = now
-        if record is None or is_untimed or is_open:
-            off_times.save_off_time(session_id, since=since, on_at=now if is_open else None)
-        return since, stretches, anchors
+            held = record.get(off_times.HELD_UNTIL_KEY)
+            stretches[-1][1] = max(now, held if type(held) in (int, float) else now)
+        return since, stretches, anchors, folded if type(folded) is int else 0
 
 from ..ensure import CARRIED_GAPS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..errors import ReconciliationRequired, RestartRefused, SessionDeleted, SourceRewritten  # noqa: E402 -- pieces need each other; the front door loads this one first

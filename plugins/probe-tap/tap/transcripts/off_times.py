@@ -5,15 +5,26 @@ earlier bytes change. A rewritten chat sent again from byte 0 (`Journal.restart_
 times onto its new file instead, by each line's own `timestamp` (12-02 plan T5, Codex OV1).
 
 The record: `{"v": 1, "sid", "since", "stretches": [[off_at, on_at|null], ...], "marks": [...],
-"anchors": [anchor|null, ...], "transcript": path|null}`, epoch seconds, 0600, replaced whole under the
-session's gap-file lock (`capture_gate.locked`).
+"anchors": [anchor|null, ...], "last_mark", "held_until", "folded", "transcript": path|null}`, epoch
+seconds, 0600, replaced whole under the session's gap-file lock (`capture_gate.locked`).
 `since`: Probe vouches for this chat's off times from then on (this machine's `off-times-since` when
 it began, later when a gap no writer here timed turned up). `marks`: where the gaps this record
 timed start (transcript bytes), so a gap it did not time is told apart. `anchors`, one per stretch: the
 line that ended where its gap began (`load_anchor`), so a restart finds that place by position, not
-time; a key older readers never look at, and older writers drop (the time rule then). Never pruned with settled
-gaps: `session_marker.prune` keeps one holding a stretch or a later `since` whatever its age, so a
-restart never forgets an off stretch.
+time; a key older readers never look at, and older writers drop (the time rule then). `last_mark`,
+`held_until` and `folded` are newer keys too (older writers drop them: no merge, nothing folded since).
+
+Bounded by the chat's own activity, never losing a line (A18). An off whose gap starts where the last
+stretch's did, after the same line, reopens that stretch instead of adding one: no byte was written
+between, so no line lies in the on time that disappears (`last_mark`); it never closes before the end
+it had (`held_until`: a clock set back). A restart judges the record (`last_mark` cleared: a stretch it
+vouched for never grows) and, once its new stream is saved, drops the stretches that ended by `since`
+(a gap no writer here timed moves it): `since` holds their lines back anyway, in any file (`save_folded`).
+Past MAX_STRETCHES (thousands of on-periods, each with chat activity, in one chat) the oldest fold
+into `since`: lines from then are held back, never sent; `marks` keeps as many of the latest.
+`folded` counts the stretches folded off its head, so a restart's count of them still finds the newer
+ones (`restart.get_stale_gaps`). `session_marker.prune` keeps a record holding a stretch or a later
+`since` whatever its age, so a restart never forgets an off stretch.
 
 Stdlib only; imports between the tap-core modules stay relative.
 """
@@ -23,6 +34,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import math
 import os
 import re
@@ -50,6 +62,17 @@ ANCHORS_KEY = "anchors"
 MAX_ANCHOR_BYTES = 4 * 1024 * 1024
 _ANCHOR_CHUNK = 64 * 1024
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+#: The record's key for where its last stretch's gap began, while a later off may reopen that stretch.
+LAST_MARK_KEY = "last_mark"
+#: The record's key for how many stretches were folded into `since` off its head.
+FOLDED_KEY = "folded"
+#: The record's key for the end a reopened last stretch had: it never closes sooner (a clock set back).
+HELD_UNTIL_KEY = "held_until"
+#: Past this many stretches the oldest fold into `since` (their lines held back, never sent).
+MAX_STRETCHES = 4096
+
+log = logging.getLogger(__name__)
+_has_logged_cap = False
 
 
 def get_off_times_file(sid: str, sessions: Path | None = None) -> Path:
@@ -95,12 +118,13 @@ def save_off_times_start(sessions: Path | None = None) -> float:
 def save_off_time(
     sid: str, *, off_at: float | None = None, mark: int | None = None, anchor: dict | None = None,
     on_at: float | None = None, since: float | None = None, sessions: Path | None = None,
-    transcript: object = None,
-) -> bool:
+    transcript: object = None, is_restarted: bool = False,
+) -> dict | None:
     """Add to the session's record, under its gap-file lock: a stretch that opened at `off_at` (its gap
     starting at byte `mark`, after the line `anchor` names), the open one closing at `on_at` (none open:
     Probe vouches from `on_at`), or `since` moved later; `transcript` names its file (kept while that
-    file is there). A record that does not read starts again from now. False when not written."""
+    file is there). A restart passes `is_restarted`: no stretch it vouched for grows. A record that does
+    not read starts again from now. The record written, or None when not written."""
     now = time.time()
     try:
         record = load_off_times(sid, sessions)
@@ -111,24 +135,87 @@ def save_off_time(
     stretches = [list(s) for s in record.get("stretches") or []]
     anchors = get_anchors(record)
     marks = [m for m in record.get("marks") or [] if type(m) is int]
+    last_mark = record.get(LAST_MARK_KEY) if type(record.get(LAST_MARK_KEY)) is int and stretches else None
+    held = record.get(HELD_UNTIL_KEY) if _is_time(record.get(HELD_UNTIL_KEY)) and stretches else None
+    folded = record.get(FOLDED_KEY) if type(record.get(FOLDED_KEY)) is int else 0
     vouched = float(record["since"])
     is_open = bool(stretches) and stretches[-1][1] is None
     if off_at is not None and not is_open:
-        stretches.append([float(off_at), None])
-        anchors.append(anchor if _is_anchor(anchor) and type(mark) is int and mark > 0 else None)
+        kept = anchor if _is_anchor(anchor) and type(mark) is int and mark > 0 else None
+        if kept is not None and mark == last_mark and kept == anchors[-1]:
+            # Its gap starts where the last one's did, after the same line: nothing was written between.
+            # Its end stays held: a clock set back never ends it sooner than it did.
+            held = max(float(held or 0), float(stretches[-1][1]))
+            stretches[-1] = [min(stretches[-1][0], float(off_at)), None]
+        else:
+            stretches.append([float(off_at), None])
+            anchors.append(kept)
+            last_mark, held = (mark if type(mark) is int else None), None
     if off_at is not None and type(mark) is int and mark not in marks:
-        marks.append(mark)
+        marks = [*marks, mark][-MAX_STRETCHES:]  # an older mark dropped: its gap reads untimed (`since` moves)
     if on_at is not None:
         if is_open or (off_at is not None and stretches):
-            stretches[-1][1] = max(float(on_at), stretches[-1][0])
+            stretches[-1][1] = max(float(on_at), stretches[-1][0], float(held or 0))
+            held = None
         else:
             vouched = max(vouched, float(on_at))  # its opening was not timed here
     if since is not None:
         vouched = max(vouched, float(since))
+    if len(stretches) > MAX_STRETCHES:
+        count = len(stretches) - MAX_STRETCHES
+        _log_cap(sid)
+        vouched = max(vouched, *(now if s[1] is None else float(s[1]) for s in stretches[:count]))
+        stretches, anchors, folded = stretches[count:], anchors[count:], folded + count
+    if is_restarted or not stretches:
+        last_mark = None  # a stretch a restart vouched for never grows (`restart.get_stale_gaps`)
+    return _save(sid, record, sessions, transcript, {
+        "since": vouched, "stretches": stretches, "marks": marks, ANCHORS_KEY: anchors,
+        LAST_MARK_KEY: last_mark, HELD_UNTIL_KEY: held if last_mark is not None else None, FOLDED_KEY: folded})
+
+
+def save_folded(sid: str, dead: list, folded: int, sessions: Path | None = None) -> bool:
+    """Drop the leading stretches `dead` (ended by `since`, `count_dead`: a restart judged them), under the
+    session's gap-file lock, when the record still starts with them after `folded` others. Left as it is
+    otherwise (it changed since: the next restart judges it). Written or not."""
+    try:
+        record = load_off_times(sid, sessions)
+    except (OSError, ValueError):
+        return False
+    if not dead or record is None or record.get(FOLDED_KEY, 0) != folded or record["stretches"][:len(dead)] != dead \
+            or any(s[1] is None for s in dead):
+        return False
+    if len(record["stretches"]) == len(dead):
+        record[LAST_MARK_KEY] = None
+    return _save(sid, record, sessions, None, {
+        "since": max(float(record["since"]), *(float(s[1]) for s in dead)),
+        "stretches": record["stretches"][len(dead):], ANCHORS_KEY: get_anchors(record)[len(dead):],
+        FOLDED_KEY: folded + len(dead)}) is not None
+
+
+def _save(sid: str, record: dict, sessions: Path | None, transcript: object, changed: dict) -> dict | None:
     named = str(transcript) if transcript is not None and str(transcript) else record.get("transcript")
-    return _write(sid, {"v": OFF_TIMES_VERSION, "sid": sid, "since": vouched, "stretches": stretches,
-                        "marks": marks, ANCHORS_KEY: anchors,
-                        "transcript": named if isinstance(named, str) else None}, sessions)
+    kept = {key: record.get(key) for key in ("marks", LAST_MARK_KEY, HELD_UNTIL_KEY, FOLDED_KEY)}
+    written = {"v": OFF_TIMES_VERSION, "sid": sid, **kept, **changed,
+               "transcript": named if isinstance(named, str) else None}
+    return written if _write(sid, written, sessions) else None
+
+
+def count_dead(stretches: list, before: float | None) -> int:
+    """How many leading stretches closed at or before `before`: a line naming a time from then on is in
+    none of them, by its time or the latest before it (`find_off_ranges`). None: not known, none."""
+    count = 0
+    while before is not None and count < len(stretches) and stretches[count][1] is not None \
+            and stretches[count][1] <= before:
+        count += 1
+    return count
+
+
+def _log_cap(sid: str) -> None:
+    global _has_logged_cap
+    if not _has_logged_cap:
+        _has_logged_cap = True
+        log.warning("session %s's off times passed %d stretches: the oldest fold into its `since` "
+                    "(their lines are held back, never sent)", sid, MAX_STRETCHES)
 
 
 def get_anchors(record: dict) -> list:
