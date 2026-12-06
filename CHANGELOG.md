@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.796.0
+
+- **Fewer service stalls and broken release builds.** Checks before each merge now refuse new service code that waits on a thread, a stream or a child process with no time limit, or that polls faster than once a second. Changed compiled CLI modules are also run through the release's Cython translation step first, which catches the kind of code that broke a release build in this cycle.
+
 ## 0.795.0
 
 - **The Probe service stays quick with thousands of registered chats, also when it checks which ones ran out.**
