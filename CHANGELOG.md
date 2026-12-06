@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.797.0
+
+- **Probe never sends your key to a host it was redirected to.** Every request that carries a Probe key or
+  token (pings, the SkyPilot policy, telemetry's account check, the status line's refresh, the tap's uploads and
+  the daemon's writes and model calls, cloud machine lookups) now treats a redirect as a failed request instead
+  of following it, so a misconfigured proxy or a redirecting server can no longer hand the key to another host.
+  A Probe address that redirects now fails: the tap keeps the upload, retries it later, and logs the redirect
+  once. Set the address you are redirected to as your Probe base URL. The updater still follows redirects to
+  download packages, but sends a private index's password only to the same host and port, and never passes a
+  proxy's login on to a redirect's target. Tap 0.10.102.
+- **The Probe service closes its last ways to pile up work or hang.** A burst of `probe` commands past the
+  waiting cap exits busy (75) before the service opens anything for it, and a command can no longer start
+  just as an update begins. A status asked right after the service starts never blocks it on a slow home
+  folder, a stuck mailbox wake keeps its place until its thread ends, and a stuck background call no longer
+  holds the service's exit (it waits 3 seconds at most).
+- **A chat's off-times record no longer grows forever.** Turning Probe off and on again with nothing written in between now reopens the last off stretch instead of adding one, a rewritten chat drops stretches older than its first line, and past 4,096 stretches the oldest are folded so their lines stay held back. A line written while Probe was off is still never sent. Tap 0.10.101.
+- **Transcript uploads never follow a redirect.** A 3xx from the ingest or image storage endpoint is now a failed delivery that is tried again later; your sign-in token is never sent on to where it points.
+
 ## 0.796.0
 
 - **Fewer service stalls and broken release builds.** Checks before each merge now refuse new service code that waits on a thread, a stream or a child process with no time limit, or that polls faster than once a second. Changed compiled CLI modules are also run through the release's Cython translation step first, which catches the kind of code that broke a release build in this cycle.
