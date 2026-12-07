@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.798.0
+
+- **Feedback is sent without a question.** `probe feedback send "<text>"` saves the report on this computer and sends it at once, printing `sent to the Probe team (<id>)`, or `saved; Probe sends it shortly` when it cannot go now (session start sends it later). The daemon's writer and reader save theirs and send them in the background. Nothing is sent under `off`; the 1,000-character cap and credential redaction stay. Questions already waiting stay answerable until they expire (Richard, 2026-12-04).
+
 ## 0.797.0
 
 - **Probe never sends your key to a host it was redirected to.** Every request that carries a Probe key or
