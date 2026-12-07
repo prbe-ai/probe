@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.799.0
+
+- **On a Mac, the daemon's `probe` commands reach the server again.** The macOS jail gave the daemon's jailed `probe` child no network at all, so every command that talked to Probe (`probe notes checkout`, `probe project list`, note and decision writes) failed with `nodename nor servname provided, or not known`. A jailed `probe` child now gets name lookup and TCP to the Probe server's port and 443 only, as on Linux; every other jailed command still has no network.
+
 ## 0.798.0
 
 - **Feedback is sent without a question.** `probe feedback send "<text>"` saves the report on this computer and sends it at once, printing `sent to the Probe team (<id>)`, or `saved; Probe sends it shortly` when it cannot go now (session start sends it later). The daemon's writer and reader save theirs and send them in the background. Nothing is sent under `off`; the 1,000-character cap and credential redaction stay. Questions already waiting stay answerable until they expire (Richard, 2026-12-04).
