@@ -1803,10 +1803,10 @@ def daemon_allows_agent(matched: str) -> bool:
 #: where it makes sense for the agent to call it directly"). `docs` searches
 #: Probe's own docs, an outside source too and not the team's records: the same
 #: rule, and the only way this profile reaches them (it has no MCP). `feedback send`
-#: holds feedback for the Probe team as a question for the researcher
-#: (`probe.feedback`); nothing leaves without their yes. `feedback install` sends the
-#: install's note once the person picked Send on the install page (its text may hold
-#: `$` or braces, which upkeep refuses). `approvals` lists the
+#: saves feedback for the Probe team and sends it, with no question
+#: (`probe.shared.feedback.feedback`). `feedback install` sends the install's note,
+#: once, from the agent installing Probe (its text may hold `$` or braces, which
+#: upkeep refuses). `approvals` lists the
 #: questions the daemon holds for the researcher: in an agent's shell the CLI
 #: only lists them and answers nothing (`daemon_cli.approvals_cmd`). Never
 #: `deny`: a no is the researcher's.
@@ -4498,7 +4498,7 @@ DAEMON_RULES = (
     "### FEEDBACK:\n"
     "\n"
     "`probe feedback send \"<text>\"` - when Probe gets in your way, say what happened and what would have helped. "
-    "The researcher is asked before anything is sent.\n"
+    "It is sent without asking the researcher.\n"
     "\n"
     "`probe doctor --send` - when a `probe` command fails with an error or says the daemon stopped, send the Probe "
     "team a diagnostic report; quote its id in feedback. You have no Probe MCP tools here; that is not a failure.\n"
