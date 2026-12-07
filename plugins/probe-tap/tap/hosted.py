@@ -47,6 +47,8 @@ WAITING_LOCAL = "cannot use its local storage"  # this machine's journal, or the
 WAITING_INGESTION_OFF = "Probe ingestion is off"
 WAITING_DELETED = "deleted at the customer's request"
 WAITING_OFF_HERE = "Probe is off for it by its own check"  # the service's row may not say `off`
+#: An older Codex named no transcript (no `transcript_path` key at all) and its rollout is not there yet.
+WAITING_NO_ROLLOUT = "its Codex rollout has not appeared yet"
 #: Its own transcript changed after Probe read it (`SourceRewritten`): it keeps the claim and sends
 #: nothing; `facts` says how (`Journal.get_rewrite_facts`). The loop keeps running, so the chat keeps
 #: its registration and `probe ask`; the service carries it in its `capture_stalled` report.

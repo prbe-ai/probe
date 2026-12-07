@@ -65,6 +65,7 @@ from pathlib import Path
 
 from tap import (
     capture_gate,
+    codex_rollouts,
     handback,
     killswitch,
     outbox,
@@ -80,6 +81,7 @@ from tap.hosted import (
     WAITING_DELETED,
     WAITING_INGESTION_OFF,
     WAITING_LOCAL,
+    WAITING_NO_ROLLOUT,
     WAITING_OFF_HERE,
     WAITING_OTHER_CHAT,
     RECORDED_AGAIN,
@@ -280,17 +282,16 @@ def _quiet_for(path: Path) -> float:
 
 
 def _resolve_codex_transcript(transcript_dir: Path, session_id: str) -> Path | None:
-    """Find Codex's date-partitioned rollout for one session id."""
+    """Find Codex's date-partitioned rollout for one session id: the one Codex writes now when that can be
+    told (`codex_rollouts`), else the first by name."""
     matches = _find_codex_transcripts(transcript_dir, session_id)
     return matches[0] if matches else None
 
 
 def _find_codex_transcripts(transcript_dir: Path, session_id: str) -> list[Path]:
-    """Every rollout for one session id, in name order (the Probe service tries each when the
-    first no longer holds what was sent: `capture_gate.find_matching_sources`)."""
-    if not transcript_dir.is_dir():
-        return []
-    return sorted(transcript_dir.rglob(f"*{session_id}.jsonl"))
+    """Every rollout for one session id, a `thread/revert`'s `<sid>_<id>` file too, the live one first (the
+    Probe service tries each when the first no longer holds what was sent: `capture_gate.find_matching_sources`)."""
+    return codex_rollouts.find_codex_rollouts(transcript_dir, session_id)
 
 
 def _find_live_transcript(paths: list[Path], source: str, session_id: str) -> Path | None:
@@ -358,21 +359,34 @@ def _wait_for_codex_transcript(
     poll_interval_s: float = 2.0,
     max_wait_s: int = 1800,
     stop: object = None,
+    waiting: Callable[[dict | None], None] | None = None,
 ) -> Path | None:
-    """Wait because Codex may fire SessionStart before creating its rollout."""
+    """Wait because Codex may fire SessionStart before creating its rollout. Reached only for a Codex that
+    sends no `transcript_path` at all (an older one): a newer one sends null for a thread it keeps no file
+    for, and that chat is registered with none (`tap record --no-transcript`). Hosted, the wait says why
+    (`WAITING_NO_ROLLOUT`) for as long as it lasts, a timeout included."""
+    if waiting is not None:
+        with contextlib.suppress(Exception):
+            waiting({"text": WAITING_NO_ROLLOUT, "other": None})
     deadline = time.time() + max_wait_s
     while time.time() < deadline:
         if _shutdown_requested or cfg.killswitch_active() or (stop is not None and stop.is_set()):
             return None
-        matches = _find_codex_transcripts(transcript_dir, session_id)
-        if len(matches) > 1:
-            # Two rollouts for its id (a copy, an older Codex): the one its agent holds open for writing, not the
-            # first by name (prod 12-03); none held, the first by name as before (a later time alone is no proof:
-            # a copy made without its times is newer). `_restart_own_chat` judges again once its agent writes.
-            held = [path for path in matches if _list_other_writers(path)]
-            return (_find_live_transcript(held, cfg.capture_source(), session_id) if held else None) or matches[0]
-        if matches:
-            return matches[0]
+        # The one Codex's index or a revert names, from one look; else, of two rollouts for its id (a copy), the
+        # one its agent holds open for writing, not the first by name (prod 12-03); none held, the first by name
+        # as before (a later time alone is no proof: a copy made without its times is newer).
+        # `_restart_own_chat` judges again once its agent writes.
+        found = codex_rollouts.find_live_codex_rollout(transcript_dir, session_id)
+        if found is None:
+            matches = _find_codex_transcripts(transcript_dir, session_id)
+            held = [path for path in matches if _list_other_writers(path)] if len(matches) > 1 else []
+            found = (_find_live_transcript(held, cfg.capture_source(), session_id) if held else None) or (
+                matches[0] if matches else None)
+        if found is not None:
+            if waiting is not None:
+                with contextlib.suppress(Exception):
+                    waiting(None)
+            return found
         time.sleep(poll_interval_s)
     return None
 
@@ -466,12 +480,15 @@ def main(argv: list[str] | None = None, *, hosted: object = None) -> int:
     if transcript_path is None:
         assert args.transcript_dir is not None
         transcript_path = _wait_for_codex_transcript(
-            args.transcript_dir, args.session_id, stop=getattr(hosted, "stop", None)
+            args.transcript_dir, args.session_id, stop=getattr(hosted, "stop", None),
+            waiting=getattr(hosted, "set_waiting", None),
         )
         if transcript_path is None:
             log.info("Codex rollout did not appear before shutdown/timeout")
-            with contextlib.suppress(OSError):
-                cfg.shutdown_sentinel(args.session_id).touch()
+            if hosted is None:
+                with contextlib.suppress(OSError):
+                    cfg.shutdown_sentinel(args.session_id).touch()
+            # Hosted: its reason stays, and the service's guard looks again while its agent runs.
             return 0
 
     active_s, idle_s = cfg.intervals()

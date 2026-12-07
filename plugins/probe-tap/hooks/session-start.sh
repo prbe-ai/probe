@@ -133,6 +133,9 @@ SESSION_ID=$(printf '%s' "$HOOK_INPUT" | python3 -c 'import json,sys; print(json
 # The payload's transcript and folder, a relative one read against the session's folder (an argument:
 # this hook runs in the tap's folder); a payload naming no folder: the session's.
 TRANSCRIPT_PATH=$(printf '%s' "$HOOK_INPUT" | python3 -c 'import json,os,sys; v=json.load(sys.stdin).get("transcript_path"); print(os.path.normpath(os.path.join(sys.argv[1],v)) if isinstance(v,str) and v else "")' "$SESSION_DIR" 2>/dev/null || echo "")
+# Codex sends `transcript_path: null` for a thread it keeps no rollout for (an ephemeral fork or side chat,
+# codex-rs `session.rs` `if config.ephemeral`): "null" here. An older Codex sends no key at all: "".
+TRANSCRIPT_NULL=$(printf '%s' "$HOOK_INPUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("null" if isinstance(d,dict) and "transcript_path" in d and d["transcript_path"] is None else "")' 2>/dev/null || echo "")
 CWD=$(printf '%s' "$HOOK_INPUT" | python3 -c 'import json,os,sys; v=json.load(sys.stdin).get("cwd"); print(os.path.normpath(os.path.join(sys.argv[1],v)) if isinstance(v,str) and v else sys.argv[1])' "$SESSION_DIR" 2>/dev/null || echo "")
 
 if [ -z "$SESSION_ID" ] || { [ "$SOURCE" != "codex" ] && [ -z "$TRANSCRIPT_PATH" ]; }; then
@@ -319,6 +322,9 @@ rm -f "${WATCHER_DIR}/${WATCHER_PREFIX}-watcher-${SESSION_ID}.shutdown" \
 
 if [ -n "$TRANSCRIPT_PATH" ]; then
     TRANSCRIPT_ARGS=(--transcript "$TRANSCRIPT_PATH")
+elif [ -n "$IS_CODEX" ] && [ "$TRANSCRIPT_NULL" = "null" ]; then
+    # No file will ever appear: registered as such, with no recorder and no wait.
+    TRANSCRIPT_ARGS=(--no-transcript)
 else
     TRANSCRIPT_ARGS=(--transcript-dir "${PRBE_CODEX_SESSIONS_DIR:-$HOME/.codex/sessions}")
 fi

@@ -1,6 +1,6 @@
 """Ask the Probe service to record this session (plan A2): the only recorder there is (service-only task 15).
 
-    python -m tap record  --session-id S --cwd C (--transcript T | --transcript-dir D) [--plugin-root R]
+    python -m tap record  --session-id S --cwd C (--transcript T | --transcript-dir D | --no-transcript) [--plugin-root R]
     python -m tap recording --session-id S
     python -m tap finish  --session-id S [--wait SECONDS]
 
@@ -189,6 +189,8 @@ def _params(args) -> dict:
         "cwd": os.path.abspath(str(args.cwd)),
         "transcript": os.path.abspath(str(args.transcript)) if args.transcript else None,
         "transcript_dir": os.path.abspath(str(args.transcript_dir)) if args.transcript_dir else None,
+        # Codex keeps no file for this chat (`transcript_path: null`): registered with no recorder.
+        **({"no_transcript": True} if getattr(args, "no_transcript", False) else {}),
         "tap_root": os.path.abspath(str(root)),
         "tap_version": __version__,
         "env": tap_env(),
@@ -268,6 +270,7 @@ def main(command: str, argv: list[str]) -> int:
         parser.add_argument("--cwd", required=True)
         parser.add_argument("--transcript")
         parser.add_argument("--transcript-dir")
+        parser.add_argument("--no-transcript", action="store_true")
         parser.add_argument("--plugin-root")
         parser.add_argument("--within", type=float, default=None)
     if command == "finish":

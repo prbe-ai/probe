@@ -573,6 +573,7 @@ def test_the_waiting_lines_are_the_ones_the_service_and_the_server_read():
     assert hosted.WAITING_DELETED == "deleted at the customer's request"
     assert hosted.WAITING_OFF_HERE == "Probe is off for it by its own check"
     assert hosted.WAITING_REWRITTEN == "its transcript changed after Probe read it"
+    assert hosted.WAITING_NO_ROLLOUT == "its Codex rollout has not appeared yet"
     controls = hosted.Controls()
     assert controls.waiting is None
     controls.set_waiting({"text": hosted.WAITING_INGESTION_OFF, "other": None})
@@ -1017,3 +1018,43 @@ def test_a_hosted_recordings_log_is_never_opened_through_a_link():
 
     source = inspect.getsource(hosted.record)
     assert "O_NOFOLLOW" in source and "logging.FileHandler" not in source
+
+
+def test_the_old_codex_wait_says_why_and_clears_when_its_rollout_appears(tmp_path):
+    """A Codex that sends no `transcript_path` (an older one): the folder wait says why for as long as it
+    lasts (f90d's row read `Waiting · <no reason>` for 30 min), and clears once its rollout is found."""
+    said = []
+    sid = "019af1c2-0000-7000-8000-00000000f90d"
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    assert tapmain._wait_for_codex_transcript(sessions, sid, poll_interval_s=0.05, max_wait_s=0.2,
+                                              waiting=said.append) is None
+    assert said == [{"text": hosted.WAITING_NO_ROLLOUT, "other": None}]
+    rollout = sessions / "2026" / "12" / "07" / f"rollout-2026-12-07T08-06-52-{sid}_019af1c4-0000-7000-8000-000000000002.jsonl"
+    rollout.parent.mkdir(parents=True)
+    rollout.write_text("{}\n")
+    said.clear()
+    assert tapmain._wait_for_codex_transcript(sessions, sid, poll_interval_s=0.05, max_wait_s=2,
+                                              waiting=said.append) == rollout
+    assert said == [{"text": hosted.WAITING_NO_ROLLOUT, "other": None}, None]
+
+
+def test_a_hosted_codex_wait_that_times_out_never_ends_its_session(tmp_path, monkeypatch):
+    """`tap watch` (no host) ends the session on a timeout (its shutdown sentinel); a hosted one keeps it:
+    its reason stays and the service's guard looks again while its agent runs."""
+    sid = "019af1c2-0000-7000-8000-00000000f91d"
+    monkeypatch.setenv("PROBE_TAP_SOURCE", "codex")
+    # A machine with no Probe config (CI): else `main` stops at "no ingest token" or "no backend base URL".
+    monkeypatch.setattr(cfg, "load_token", lambda: "t")
+    monkeypatch.setattr(cfg, "api_base_url", lambda: "https://api.test")
+    monkeypatch.setattr(tapmain, "_wait_for_codex_transcript", lambda *a, **k: None)
+    sentinel = cfg.shutdown_sentinel(sid)
+    sentinel.unlink(missing_ok=True)
+    argv = ["--session-id", sid, "--transcript-dir", str(tmp_path), "--cwd", str(tmp_path)]
+    try:
+        assert tapmain.main(argv, hosted=hosted.Controls()) == 0
+        assert not sentinel.exists()
+        assert tapmain.main(argv) == 0
+        assert sentinel.exists()
+    finally:
+        sentinel.unlink(missing_ok=True)

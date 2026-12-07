@@ -2365,7 +2365,7 @@ UPKEEP_FLAG_RULES = {
     "login": ("--device --email --team", "--base-url --token --ingest-token --hmac-secret --endpoint-only --context"),
     "logout": ("", ""),
     "whoami": ("", ""),
-    "doctor": ("--fix --send --bundle --out --json", ""),
+    "doctor": ("--fix --send --force --bundle --out --json", ""),
     "repair": ("--json", ""),
     "update": ("--check --yes -y --plugin", "--no-plugin --channel"),
     "status": ("--json --refresh --timeout --check --repaste-choice --past-work-choice --demo-choice --gpus-choice "
@@ -2419,7 +2419,7 @@ AGENT_DENIED_FLAGS = frozenset(
 PROBE_UPKEEP = {
     "capture off": {"--agent": 1, "--json": 0, "--yes": 0, "-y": 0},
     "capture on": {"--agent": 1, "--json": 0, "--no-browser": 0, "--yes": 0, "-y": 0},
-    "doctor": {"--bundle": 0, "--fix": 0, "--json": 0, "--out": 1, "--send": 0},
+    "doctor": {"--bundle": 0, "--fix": 0, "--force": 0, "--json": 0, "--out": 1, "--send": 0},
     "example delete": {"--json": 0},
     "example keep": {"--json": 0},
     "example status": {"--json": 0},
@@ -4501,7 +4501,7 @@ DAEMON_RULES = (
     "It is sent without asking the researcher.\n"
     "\n"
     "`probe doctor --send` - when a `probe` command fails with an error or says the daemon stopped, send the Probe "
-    "team a diagnostic report; quote its id in feedback. You have no Probe MCP tools here; that is not a failure.\n"
+    "team a diagnostic report, once per problem; quote the id it prints in feedback. You have no Probe MCP tools here; that is not a failure.\n"
 )
 #: Above each part; `{part}` is RULES_PART_OF when there is more than one.
 RULES_LEAD = "Probe's rules for this chat, in force while Probe is on or read here{part}:"
