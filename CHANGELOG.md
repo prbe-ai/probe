@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.813.0
+
+- **A slowed team is told even when the slow-down comes while finishing.** When Probe slows a team's metric writes, the SDK now says so once while `finish()` or `probe run end` waits for the queue, and before it returns, even if a later write landed in between. Before, a run that ended while slowed never said why its points waited.
+
 ## 0.812.0
 
 - **A resumed Antigravity chat with Probe on has its daemon from the first prompt.** `agy --conversation <id>`
