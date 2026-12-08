@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.808.0
+
+- **Agents know a plan holds at most 10 steps.** The Probe rules every agent reads (`track-work`) now say so, not only `plan-research-review`, so a plan written outside that review is not refused at `probe plan save`.
+
 ## 0.807.0
 
 - **A write that failed with a 5xx or a lost reply is kept, and lands once.** Every write is sent under a key made before it goes; when the send fails with a 5xx, 408, 429 or a lost reply, the outbox keeps that same write under that same key, so Probe answers the resend from its record instead of writing it twice. `probe decision add`, `probe notes append|edit|push` now queue on these failures too, not only when Probe is unreachable, and so do they when the Probe daemon runs them: the daemon keeps them and resends under the key the command used. A write that may have landed and that Probe cannot recognise when resent (its route is not keyed, its body is over 1 MiB, or the server does not key it) is never resent by itself: it is kept with its body in `probe outbox status`, counted as a lost write until `probe outbox retry <op id>` sends it (a bare `probe outbox retry` skips these, since a resend could write them twice; `probe outbox status` lists them), and so is one whose first send was more than 7 days ago (a queued note append or edit included). The CLI's line after a 5xx says Probe may already have the write, not that it was not delivered, and a write kept for you to check is never followed by "run the command again". An offline run's writes are never counted as sent.
