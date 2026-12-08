@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.812.0
+
+- **A resumed Antigravity chat with Probe on has its daemon from the first prompt.** `agy --conversation <id>`
+  starts no new session in agy's hooks, so Probe picked the chat up again from its prompt, and only if the last such
+  pick-up was over ten minutes ago: a chat resumed sooner ran with no daemon, and a `probe ask` in it was never
+  answered. A new agy process for the chat is now picked up at its first prompt every time. Also, an answer the daemon wrote before agy finished running
+  `probe ask` was counted as shown although agy never shows a hook's reply to a tool; it now waits and arrives when
+  the turn ends.
+
 ## 0.811.0
 
 - **Hook events on macOS no longer start `ps`.** The service reads a process's parent, start time and name
