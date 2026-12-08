@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.811.0
+
+- **Hook events on macOS no longer start `ps`.** The service reads a process's parent, start time and name
+  from the kernel (libproc), and remembers which process is the agent for a minute, so a burst of hook
+  events stays fast. `ps` is kept only as the fallback.
+- **A queued hook event that times out is run once more, never twice.** One the warm host never started
+  runs at once as a fresh process; one that may have run in part is retried once, running only the parts
+  that did not finish, and its usage events keep their ids so they are counted once. A service stopped
+  mid-run picks the event up at its next start. A queued event with no route (Codex's Interrupt) no
+  longer logs a false "dropped" line.
+- **A Codex thread opened before Probe's hooks were approved is named, not called dark.** The service asks
+  Codex to approve the hooks as soon as a thread runs none of them, and when Codex is upgraded. A thread
+  Codex loaded before that approval now says it opened before the approval and to open it in a new Codex
+  window (`loaded_untrusted`), and raises no hooks-dark alert.
+- **A hook event right after the machine wakes knows it woke.** Its timeout report carries `since_wake_s`
+  even before the service's next scan sees the sleep.
+- **No logged metric is lost when Probe's queue is busy.** A `probe.log()` write that finds the outbox's lock held by another process is now saved to disk before `log()` returns, and joins the queue in order as soon as the lock frees: through a close, a process exit, or the process being killed (the next send picks it up). Before, a write held in memory could be dropped after 10 s.
+- **The queue's send holds its lock for milliseconds, not seconds.** It recounts the queue before taking the lock and publishes its count only if nothing changed meanwhile; a lock held over 1 s is logged with where it was held.
+- **Probe keeps its own disk use small.** After each update it clears uv's cache of Probe CLI releases (about 196 MB each, never cleared before) and keeps 3 installed versions (the active one, the one to switch back to, and one more) instead of every version from the last day.
+- **An update waits when the disk is too full.** Before installing, Probe clears its own leftovers, then checks free space where it installs; with under 400 MB it does not start, says why, and the update report names the disk.
+- **Read commands work on a full disk.** The Probe service keeps two command connections ready, so `probe status`, `probe doctor` and other commands still answer when the disk has no room for a new one.
+- **`probe doctor` shows how much space Probe's own files take**, and `probe doctor --send` tells the Probe team which `probe` command failed just before it, with its exit code (its command words only, never its arguments).
+- **`--json` failures print one JSON object on stdout in every command group.** It has `error`, `status` and `code` (plus the server's `message_id`, `action` and the rest when it sent them), alike through the CLI, the `probe` shim, the Probe daemon and the Probe service; the `error:` line stays on stderr and exit codes do not change. Output too big for the service to pass on is an `output_too_large` object instead of a cut value.
+- **Under `--json` nothing waits on a person.** A delete without `--yes` fails at once with a usage error naming `--yes` instead of prompting.
+- **More commands take `--json`.** `token create --json` prints `{"id","name","secret"}`; `artifact download --json -o PATH` prints `{"path","bytes","sha256"}` (it needs `-o`); `probe log --json` says `delivery: sent|queued`, and a write that reached neither Probe nor the outbox is an error object with exit 1; `notes find --json` prints its matches as one value; `run delete --json` prints `{"deleted","kind"}`. Commands whose output is JSON already accept `--json` and change nothing. Streams (`run logs --follow`, `episodes tail`, `outbox watch`, `trial watch`) print one compact line per value on a terminal too.
+- **`run send` takes its JSON payload only in `--args`.** `--json` is now a plain flag; a payload written after the kind (`{...}`) is a usage error that names `--args`.
+- **The Probe daemon keeps every write its `probe` commands queue, not only notes and decisions.** When Probe is unreachable or answers a 5xx, a command the daemon runs in its jail used to lose any queued write but a note or a decision. Now any write it makes to a route Probe keys (a run's fields, a view, a summary, a paper, ...) is kept in this machine's outbox and sent by the daemon under the key the command first sent it with, so Probe answers a resend from its record and writes it once. A delete, a route Probe does not key, or a write under another command's key is still dropped, and the command says to check what landed.
+- **Writes queued under the daemon's key are sent after a restart.** A command the daemon runs outside its jail (an approved one, or on a computer with no jail) queues under the daemon's key, which nothing else holds; the daemon now sends that queue itself, so a crash or a reboot no longer leaves those writes waiting forever.
+
 ## 0.810.0
 
 - **Antigravity is fully set up by the next update when you had imported Probe into it.** If you ran `agy plugin import claude`, the update that swaps those copies for Probe's own Antigravity plugins now also finishes the job, the same way your other coding agents are set up: Probe's rules and the agy status line when your other agents have rules, and session capture when your import included Probe's capture plugin and capture is on for another agent here. The capture key comes from this computer's existing sign-in, with no browser step. Probe notes that your import was the reason (a `.consent.json` beside the key and on the `capture.switched` event). An off you chose, or capture off on this computer, stays off. `agy plugin list` no longer calls Probe's own plugin a Claude Code import.
