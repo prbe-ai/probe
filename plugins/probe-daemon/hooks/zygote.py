@@ -448,13 +448,15 @@ def serve(sock_path: str, service_pid: int) -> int:
                 if pid == 0:
                     break
                 code = os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else (status >> 8)
-                code = 0 if code < 0 else code
+                # Ended by a signal (its deadline's kill): exit 0 as before, and `killed` for a queued
+                # event's retry (the service's queue, T24).
+                reply = {"exit": 0, "killed": True} if code < 0 else {"exit": code}
                 for pending in list(pendings):
                     if pending.child == pid:
                         try:
                             pending.conn.setblocking(True)
                             pending.conn.settimeout(1.0)
-                            pending.conn.sendall((json.dumps({"exit": code}) + "\n").encode())
+                            pending.conn.sendall((json.dumps(reply) + "\n").encode())
                         except OSError:
                             pass
                         pending.close()
@@ -532,7 +534,8 @@ def serve(sock_path: str, service_pid: int) -> int:
                     code = os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_exitcode") else (status >> 8)
                     try:
                         pending.conn.setblocking(True)
-                        pending.conn.sendall((json.dumps({"exit": max(code, 0)}) + "\n").encode())
+                        pending.conn.sendall((json.dumps({"exit": 0, "killed": True} if code < 0 else {"exit": code})
+                                              + "\n").encode())
                     except OSError:
                         pass
                     pending.close()

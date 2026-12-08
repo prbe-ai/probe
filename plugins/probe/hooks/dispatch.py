@@ -231,6 +231,46 @@ def _state_dir() -> str:
     return os.path.join(base, "probe", "hooks", "alive")
 
 
+#: A queued event's id and its run (the Probe service sets them, `queue.EVENT_ID_ENV`): a route that
+#: finished in one attempt is not run again in the next (T24). Marks live FINISHED_KEEP_S.
+EVENT_ID_ENV = "PROBE_HOOK_EVENT_ID"
+FINISHED_KEEP_S = 3600
+
+
+def _get_event_id() -> "str | None":
+    """The queued event's id (32 hex digits), or None: not a queued event's run."""
+    value = os.environ.get(EVENT_ID_ENV, "")
+    return value if len(value) == 32 and all(c in "0123456789abcdef" for c in value) else None
+
+
+def _finished_mark(event_id: str, hook: dict) -> str:
+    import hashlib
+
+    key = hashlib.sha256(str(hook.get("command", "")).encode("utf-8", "surrogateescape")).hexdigest()[:16]
+    return os.path.join(os.path.dirname(_state_dir()), "finished", f"{event_id}.{key}")
+
+
+def is_finished_route(event_id: str, hook: dict) -> bool:
+    """Did this route of the queued event finish in an earlier attempt?"""
+    return os.path.exists(_finished_mark(event_id, hook))
+
+
+def mark_finished_route(event_id: str, hook: dict) -> None:
+    """The route ran to its end: a retry of the event leaves it. Old marks go. Never raises."""
+    path = _finished_mark(event_id, hook)
+    try:
+        folder = os.path.dirname(path)
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "a", encoding="utf-8"):
+            pass
+        cutoff = time.time() - FINISHED_KEEP_S
+        for entry in os.scandir(folder):
+            if entry.is_file() and entry.stat().st_mtime < cutoff:
+                os.unlink(entry.path)
+    except OSError:
+        pass
+
+
 def heartbeat(lane: str, payload: dict) -> None:
     """Prove to the capture plugin that Probe's hooks run in this Codex session."""
     if lane not in HEARTBEAT_LANES or not os.environ.get("PLUGIN_ROOT"):
@@ -1010,7 +1050,7 @@ def _kill_routes(children) -> None:
                 pass
 
 
-def run_all(chosen: list[dict], payload: bytes, deadline: float):
+def run_all(chosen: list[dict], payload: bytes, deadline: float, on_finished=None):
     """Every route as a child, in parallel. -> [(stdout, exit code or None)].
 
     Each route runs in its own process group, so an overrun kills everything it
@@ -1020,7 +1060,7 @@ def run_all(chosen: list[dict], payload: bytes, deadline: float):
     harness's own pipe. A route that has exited counts as done even if something
     it left behind still holds its output pipe. Told to stop (SIGTERM, SIGINT,
     SIGHUP), this kills every route's group first, including one it was still
-    starting."""
+    starting. `on_finished(hook)` is called from a route's thread once it exited."""
     import signal
     import subprocess
     import threading
@@ -1096,6 +1136,8 @@ def run_all(chosen: list[dict], payload: bytes, deadline: float):
                 out, err = child.communicate(timeout=max(min(POLL_S, left), 0.0))
                 results[index] = (out.decode("utf-8", "replace"), child.returncode)
                 errors[index] = err or b""
+                if on_finished is not None and child.returncode >= 0:  # killed by a signal: may have run in part
+                    on_finished(chosen[index])
                 return
             except subprocess.TimeoutExpired as late:
                 if child.poll() is not None:
@@ -1109,6 +1151,8 @@ def run_all(chosen: list[dict], payload: bytes, deadline: float):
                         out, err = late.stdout, late.stderr
                     results[index] = ((out or b"").decode("utf-8", "replace"), child.returncode)
                     errors[index] = err or b""
+                    if on_finished is not None and child.returncode >= 0:
+                        on_finished(chosen[index])
                     return
                 if left <= 0:
                     kill(child)
@@ -1199,8 +1243,9 @@ def main(argv: list[str], payload: "bytes | None" = None):
     if not isinstance(wiring, dict):
         return 0
     chosen = routes(lane, parsed, wiring)
+    event_id = _get_event_id() if kept_only else None
     if kept_only:
-        chosen = [h for h in chosen if record_keeping(h)]
+        chosen = [h for h in chosen if record_keeping(h) and not (event_id and is_finished_route(event_id, h))]
     elif waiting_only:
         chosen = [h for h in chosen if not record_keeping(h)]
     elif lane == "post-tool" and not waiting:
@@ -1216,7 +1261,7 @@ def main(argv: list[str], payload: "bytes | None" = None):
     if lane == "session-end":
         # The harness's clock started before this process did (`serve` set the deadline).
         limit = max(min(limit, _deadline_left()), MIN_SESSION_END_S)
-    if len(chosen) == 1:
+    if len(chosen) == 1 and event_id is None:
         parts = plain_route(chosen[0]["command"])
         if parts is not None and os.path.isfile(os.path.join(HERE, parts[1])):
             own = _own_timeout(chosen[0])
@@ -1224,7 +1269,8 @@ def main(argv: list[str], payload: "bytes | None" = None):
             _deadline(timeout)
             return (parts, payload, timeout)
     _deadline(limit)
-    results = run_all(chosen, payload, time.monotonic() + limit)
+    finished = None if event_id is None else (lambda hook: mark_finished_route(event_id, hook))
+    results = run_all(chosen, payload, time.monotonic() + limit, finished)
     outputs = [out for out, code in results if code == 0]
     try:
         text = merge(LANE_EVENT[lane], outputs)

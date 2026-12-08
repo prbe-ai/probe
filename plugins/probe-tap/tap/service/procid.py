@@ -8,7 +8,10 @@ start time, and that reads as gone, never as alive.
 This is the ONE definition of that pair. The tap's `owner.py` records an
 agent's `{pid, start}` with it at SessionStart and the Probe service checks the
 same pair with it, so both sides must compute the start time the same way (on
-Linux, clock ticks since boot from /proc; elsewhere `ps`'s `lstart` in UTC).
+Linux, clock ticks since boot from /proc; elsewhere `ps`'s `lstart` in UTC). On
+macOS the kernel is read through libproc (`proc_pidinfo`), never by forking `ps`:
+a fork of a large process holds every thread of it (H1/H2, 3ef85fb2: a `ps` fork
+in a 3.2 s late loop). `ps` stays the fallback.
 Moved here from the tap's `owner.py`, which now imports it.
 
 Stdlib only, and synced byte-for-byte into the tap (`tap/service/procid.py`,
@@ -18,6 +21,7 @@ Stdlib only, and synced byte-for-byte into the tap (`tap/service/procid.py`,
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import subprocess
 import sys
@@ -59,6 +63,140 @@ def proc_linux(pid: int) -> Proc | None:
     return Proc(ppid, fields[19], fields[0] == "Z", frozenset(names))
 
 
+#: `PROC_PIDTBSDINFO` and `PROC_PGRP_ONLY` (macOS `<sys/proc_info.h>`), and `SZOMB` (`<sys/proc.h>`).
+_PIDTBSDINFO = 3
+_PGRP_ONLY = 2
+_ZOMBIE = 5
+#: `CTL_KERN`, `KERN_PROCARGS2` (`<sys/sysctl.h>`): argc, then the exec path, then argv.
+_KERN = 1
+_PROCARGS2 = 49
+#: libSystem holds libproc (`proc_pidinfo`, `proc_listpids`, `proc_pidpath`) and `sysctl`.
+_LIBSYSTEM = "/usr/lib/libSystem.B.dylib"
+
+
+@functools.cache
+def _load_libproc():
+    """libSystem through ctypes, loaded once; None when it cannot be (not macOS, no ctypes)."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        import ctypes
+
+        found = ctypes.CDLL(_LIBSYSTEM, use_errno=True)
+        found.proc_pidinfo  # noqa: B018 -- probe for the symbol
+    except (ImportError, OSError, AttributeError):  # a Python built without ctypes, or no libproc
+        return None
+    return found
+
+
+@functools.cache
+def _make_bsdinfo():
+    """`struct proc_bsdinfo` (136 bytes), built once."""
+    import ctypes
+
+    class BsdInfo(ctypes.Structure):
+        _fields_ = [
+            ("flags", ctypes.c_uint32), ("status", ctypes.c_uint32), ("xstatus", ctypes.c_uint32),
+            ("pid", ctypes.c_uint32), ("ppid", ctypes.c_uint32),
+            ("uid", ctypes.c_uint32), ("gid", ctypes.c_uint32), ("ruid", ctypes.c_uint32),
+            ("rgid", ctypes.c_uint32), ("svuid", ctypes.c_uint32), ("svgid", ctypes.c_uint32),
+            ("rfu_1", ctypes.c_uint32), ("comm", ctypes.c_char * 16), ("name", ctypes.c_char * 32),
+            ("nfiles", ctypes.c_uint32), ("pgid", ctypes.c_uint32), ("pjobc", ctypes.c_uint32),
+            ("tdev", ctypes.c_uint32), ("tpgid", ctypes.c_uint32), ("nice", ctypes.c_int32),
+            ("start_tvsec", ctypes.c_uint64), ("start_tvusec", ctypes.c_uint64),
+        ]
+
+    return BsdInfo
+
+
+def render_lstart(seconds: int) -> str:
+    """Epoch seconds as `ps -o lstart=` prints them under `LC_ALL=C TZ=UTC0`, single-spaced as
+    `proc_ps` joins them: `Wed Sep 3 07:43:28 2026` (`asctime`'s names are never the locale's)."""
+    import time
+
+    return " ".join(time.asctime(time.gmtime(seconds)).split())
+
+
+def _read_bsdinfo(pid: int):
+    """(ppid, pgid, start, zombie, comm) from `proc_pidinfo(PROC_PIDTBSDINFO)`, or None (gone, not
+    ours to read, no libproc)."""
+    lib = _load_libproc()
+    if lib is None:
+        return None
+    import ctypes
+
+    info = _make_bsdinfo()()
+    size = ctypes.sizeof(info)
+    try:
+        got = lib.proc_pidinfo(ctypes.c_int(pid), ctypes.c_int(_PIDTBSDINFO), ctypes.c_uint64(0),
+                               ctypes.byref(info), ctypes.c_int(size))
+    except (OSError, ValueError):
+        return None
+    if got != size:
+        return None
+    comm = info.comm.decode("utf-8", "replace")
+    return int(info.ppid), int(info.pgid), render_lstart(int(info.start_tvsec)), info.status == _ZOMBIE, comm
+
+
+def read_args(pid: int) -> list[str] | None:
+    """`pid`'s arguments, exact, from `sysctl KERN_PROCARGS2` on macOS (what `ps` reads); None
+    elsewhere or unreadable (another user's process)."""
+    lib = _load_libproc()
+    if lib is None:
+        return None
+    import ctypes
+
+    try:
+        mib = (ctypes.c_int * 3)(_KERN, _PROCARGS2, pid)
+        size = ctypes.c_size_t(0)
+        if lib.sysctl(mib, 3, None, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0 or not size.value:
+            return None
+        buffer = ctypes.create_string_buffer(size.value)
+        if lib.sysctl(mib, 3, buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+            return None
+    except (OSError, AttributeError, ValueError):
+        return None
+    return parse_procargs(ctypes.string_at(buffer, size.value))
+
+
+def parse_procargs(raw: bytes) -> list[str] | None:
+    """`KERN_PROCARGS2`'s bytes as the argument list: argc (an int), the exec path, its NUL padding,
+    then argc NUL-ended arguments (then the environment, never read). None when malformed."""
+    if len(raw) < 4:
+        return None
+    argc = int.from_bytes(raw[:4], sys.byteorder)
+    rest = raw[4:]
+    end = rest.find(b"\0")
+    if end < 0 or argc <= 0:
+        return None
+    start = end
+    while start < len(rest) and rest[start] == 0:
+        start += 1
+    parts = rest[start:].split(b"\0")[:argc]
+    if len(parts) < argc:
+        return None
+    return [part.decode("utf-8", "replace") for part in parts]
+
+
+def read_process_darwin(pid: int) -> Proc | None:
+    """`proc` from the macOS kernel (libproc), no fork; None when it cannot be read (then `ps`)."""
+    found = _read_bsdinfo(pid)
+    if found is None:
+        return None
+    ppid, _pgid, start, zombie, comm = found
+    names = set()
+    args = read_args(pid)
+    argv0 = args[0] if args else None
+    if argv0:
+        names.add(os.path.basename(argv0))
+    executable = get_executable_path(pid)
+    if executable:
+        names.add(os.path.basename(executable))
+    if not names and comm:
+        names.add(comm)
+    return Proc(ppid, start, zombie, frozenset(names))
+
+
 def proc_ps(pid: int) -> Proc | None:
     try:
         out = subprocess.run(
@@ -98,31 +236,37 @@ def get_executable_path(pid: int) -> str | None:
     with a space ends: the Claude app keeps Claude Code under `~/Library/
     Application Support/`, whose first word is `Application`. No file is
     touched, so no macOS privacy prompt."""
-    if sys.platform != "darwin":
+    lib = _load_libproc()
+    if lib is None:
         return None
+    import ctypes
+
     try:
-        import ctypes
-    except ImportError:  # a Python built without it
+        pidpath = lib.proc_pidpath
+    except AttributeError:
         return None
-    for library in ("/usr/lib/libproc.dylib", "/usr/lib/libSystem.B.dylib"):
-        try:
-            pidpath = ctypes.CDLL(library).proc_pidpath
-        except (OSError, AttributeError):
-            continue
-        pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
-        pidpath.restype = ctypes.c_int
-        buffer = ctypes.create_string_buffer(_PATH_MAX)
-        if pidpath(pid, buffer, _PATH_MAX) <= 0:
-            return None
-        return buffer.value.decode("utf-8", "replace") or None
-    return None
+    pidpath.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    pidpath.restype = ctypes.c_int
+    buffer = ctypes.create_string_buffer(_PATH_MAX)
+    if pidpath(pid, buffer, _PATH_MAX) <= 0:
+        return None
+    return buffer.value.decode("utf-8", "replace") or None
+
+
+def _has_process_folder() -> bool:
+    """Linux's /proc: processes are read from it."""
+    return Path("/proc/self/stat").exists()
 
 
 def proc(pid: int) -> Proc | None:
     if pid <= 0:
         return None
-    if Path("/proc/self/stat").exists():
+    if _has_process_folder():
         return proc_linux(pid)
+    if _load_libproc() is not None:
+        found = read_process_darwin(pid)
+        if found is not None or not exists(pid):
+            return found
     return proc_ps(pid)
 
 
@@ -133,7 +277,7 @@ def members(pgid: int) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
     if pgid <= 1:
         return found
-    if Path("/proc/self/stat").exists():
+    if _has_process_folder():
         try:
             entries = [e for e in os.listdir("/proc") if e.isdigit()]
         except OSError:
@@ -151,6 +295,10 @@ def members(pgid: int) -> list[tuple[int, str]]:
                 if int(fields[2]) == pgid:
                     found.append((int(entry), fields[19]))
         return found
+    if _load_libproc() is not None:
+        listed = _list_group_darwin(pgid)
+        if listed is not None:
+            return listed
     try:
         out = subprocess.run(
             ["ps", "-A", "-ww", "-o", "pid=,pgid=,stat=,lstart="],
@@ -169,6 +317,31 @@ def members(pgid: int) -> list[tuple[int, str]]:
         with contextlib.suppress(ValueError):
             if int(tokens[1]) == pgid:
                 found.append((int(tokens[0]), " ".join(tokens[3:8])))
+    return found
+
+
+def _list_group_darwin(pgid: int) -> list[tuple[int, str]] | None:
+    """`members` from libproc (`proc_listpids(PROC_PGRP_ONLY)`), no fork; None when it cannot list."""
+    import ctypes
+
+    lib = _load_libproc()
+    try:
+        room = lib.proc_listpids(ctypes.c_uint32(_PGRP_ONLY), ctypes.c_uint32(pgid), None, ctypes.c_int(0))
+        if room <= 0:
+            return [] if room == 0 else None
+        count = room // ctypes.sizeof(ctypes.c_int) + 16
+        pids = (ctypes.c_int * count)()
+        got = lib.proc_listpids(ctypes.c_uint32(_PGRP_ONLY), ctypes.c_uint32(pgid), pids,
+                                ctypes.c_int(ctypes.sizeof(pids)))
+    except (OSError, AttributeError, ValueError):
+        return None
+    if got < 0:
+        return None
+    found = []
+    for pid in pids[: got // ctypes.sizeof(ctypes.c_int)]:
+        info = _read_bsdinfo(pid) if pid > 0 else None
+        if info is not None and info[1] == pgid and not info[3]:
+            found.append((int(pid), info[2]))
     return found
 
 

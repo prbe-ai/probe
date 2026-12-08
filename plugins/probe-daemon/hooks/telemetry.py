@@ -104,6 +104,17 @@ ME_CACHE_TTL = _core.ME_CACHE_TTL
 DEFAULT_BASE = _core.DEFAULT_BASE
 STATE_DIR = "/tmp/probe-telemetry"  # per-session funnel flags; pruned after 2 days
 
+#: A queued event's id and when it happened (the Probe service sets both, `queue.EVENT_ID_ENV`): its
+#: events go out under uuid5 ids, stored in the session's state with the count change they come with,
+#: so a retry sends the same rows (PostHog keeps one per uuid) and counts nothing twice (T24).
+EVENT_ID_ENV = "PROBE_HOOK_EVENT_ID"
+EVENT_AT_ENV = "PROBE_HOOK_EVENT_AT"
+EFFECTS_KEY = "effects"
+ENDED_KEY = "ended_by"
+#: Effects kept per session: past the queue's 128 waiting events, so none is dropped before its retry.
+MAX_EFFECTS = 256
+EFFECT_NAMESPACE = "6f1d4f3e-7c51-4d0e-9a57-3b1f0c2e8d41"
+
 #: The `surface` every plugin event carries: one value of the closed list in
 #: contracts/probe_contracts/analytics/surfaces.json (pinned by test_contracts_analytics.py).
 SURFACE = "plugin"
@@ -340,11 +351,48 @@ def load_state(session_id: str) -> dict:
     try:
         with open(_state_path(session_id), encoding="utf-8") as f:
             state = json.load(f)
-        if isinstance(state, dict):
+        if isinstance(state, dict) and ENDED_KEY not in state:
             return state
     except Exception:
-        pass
-    return {"started_at": time.time(), "mcp_used": False, "skills": [], "writes": 0}
+        state = None
+    fresh = {"started_at": time.time(), "mcp_used": False, "skills": [], "writes": 0}
+    if isinstance(state, dict) and isinstance(state.get(EFFECTS_KEY), dict):
+        fresh[EFFECTS_KEY] = state[EFFECTS_KEY]  # an ended session's: a retry of its end sends them again
+    return fresh
+
+
+def get_effect_id() -> str | None:
+    """The queued event this run is (EVENT_ID_ENV), or None: a live event, its effects not kept."""
+    value = os.environ.get(EVENT_ID_ENV, "")
+    return value if 8 <= len(value) <= 64 and value.isalnum() else None
+
+
+def get_kept_effect(state: dict, effect: str | None) -> list | None:
+    """The events an earlier attempt of `effect` stored (its count change already in `state`)."""
+    kept = (state.get(EFFECTS_KEY) or {}).get(effect) if effect else None
+    return kept if isinstance(kept, list) else None
+
+
+def keep_effect(state: dict, effect: str, events: list[dict]) -> list[dict]:
+    """`events` with stable ids (uuid5 of the effect and its index) and the event's own time, stored in
+    `state` beside its count change (one `save_state` writes both). The oldest go past MAX_EFFECTS."""
+    import uuid  # noqa: PLC0415
+    from datetime import datetime, timezone  # noqa: PLC0415
+
+    try:
+        at = float(os.environ.get(EVENT_AT_ENV) or time.time())
+        stamp = datetime.fromtimestamp(at, timezone.utc).isoformat().replace("+00:00", "Z")
+    except (ValueError, OverflowError, OSError):  # not a time a clock can show: now's
+        stamp = datetime.fromtimestamp(time.time(), timezone.utc).isoformat().replace("+00:00", "Z")
+    namespace = uuid.UUID(EFFECT_NAMESPACE)
+    stamped = [{**event, "uuid": str(uuid.uuid5(namespace, f"{effect}:{index}")), "timestamp": stamp}
+               for index, event in enumerate(events)]
+    effects = state.get(EFFECTS_KEY) if isinstance(state.get(EFFECTS_KEY), dict) else {}
+    effects[effect] = stamped
+    while len(effects) > MAX_EFFECTS:
+        effects.pop(next(iter(effects)))
+    state[EFFECTS_KEY] = effects
+    return stamped
 
 
 def save_state(session_id: str, state: dict) -> None:
@@ -445,7 +493,7 @@ def build_batch(events: list[dict], ident: dict, pv: str | None, cv: str | None)
     """Enrich observed events into PostHog batch entries — via the shared core,
     so property names can never drift from the CLI's `wizard.*`/`backfill.*`
     events or app/core/analytics.py. Every event says it came through the plugin (`surface`)."""
-    return _core.build_batch(
+    batch = _core.build_batch(
         [{**event, "properties": {**(event.get("properties") or {}), "surface": SURFACE}} for event in events],
         ident,
         client_kind="plugin",
@@ -454,6 +502,10 @@ def build_batch(events: list[dict], ident: dict, pv: str | None, cv: str | None)
         cli_version=cv,
         machine=_core.machine_id(),
     )
+    for entry, event in zip(batch, events):
+        if isinstance(event.get("uuid"), str):
+            entry["uuid"] = event["uuid"]  # PostHog keeps one row per uuid: a retried event's rows once
+    return batch
 
 
 def send_from_stdin() -> None:
@@ -504,21 +556,27 @@ def handle_session_start(payload: dict) -> None:
     session_id = payload.get("session_id") or ""
     cfg = read_cli_config()
     prune_state()
+    effect = get_effect_id()
+    state = load_state(session_id) if session_id else {}
+    kept = get_kept_effect(state, effect)
+    if kept is not None:
+        spawn_sender(kept)
+        return
+    events = [
+        {
+            "event": EVENT_SESSION_STARTED,
+            "properties": {
+                "session_id": session_id,
+                "session_source": payload.get("source"),
+                "mcp_token_present": bool(cfg.get("mcp_token") or cfg.get("token")),
+            },
+        }
+    ]
     if session_id:
-        state = load_state(session_id)
+        if effect:
+            events = keep_effect(state, effect, events)
         save_state(session_id, state)
-    spawn_sender(
-        [
-            {
-                "event": EVENT_SESSION_STARTED,
-                "properties": {
-                    "session_id": session_id,
-                    "session_source": payload.get("source"),
-                    "mcp_token_present": bool(cfg.get("mcp_token") or cfg.get("token")),
-                },
-            }
-        ]
-    )
+    spawn_sender(events)
 
 
 def handle_post_tool(payload: dict) -> None:
@@ -532,6 +590,11 @@ def handle_post_tool(payload: dict) -> None:
 
     events: list[dict] = []
     state = load_state(session_id)
+    effect = get_effect_id()
+    kept = get_kept_effect(state, effect)
+    if kept is not None:
+        spawn_sender(kept)  # its count change is in the state already
+        return
     changed = False
 
     if is_probe_mcp_tool(tool_name):
@@ -579,6 +642,8 @@ def handle_post_tool(payload: dict) -> None:
                     )
 
     if changed:
+        if effect:
+            events = keep_effect(state, effect, events)
         save_state(session_id, state)
     spawn_sender(events)
 
@@ -588,24 +653,35 @@ def handle_session_end(payload: dict) -> None:
     if not session_id:
         return
     state = load_state(session_id)
+    effect = get_effect_id()
+    kept = get_kept_effect(state, effect)
+    if kept is not None:
+        spawn_sender(kept)
+        return
     duration = max(0, int(time.time() - state.get("started_at", time.time())))
-    spawn_sender(
-        [
-            {
-                "event": EVENT_SESSION_SUMMARY,
-                "properties": {
-                    "session_id": session_id,
-                    "reason": payload.get("reason"),
-                    "duration_seconds": duration,
-                    "mcp_used": bool(state.get("mcp_used")),
-                    "skills_invoked": sorted(state.get("skills", [])),
-                    "skill_invoked": bool(state.get("skills")),
-                    "write_count": state.get("writes", 0),
-                    "write_happened": state.get("writes", 0) > 0,
-                },
-            }
-        ]
-    )
+    events = [
+        {
+            "event": EVENT_SESSION_SUMMARY,
+            "properties": {
+                "session_id": session_id,
+                "reason": payload.get("reason"),
+                "duration_seconds": duration,
+                "mcp_used": bool(state.get("mcp_used")),
+                "skills_invoked": sorted(state.get("skills", [])),
+                "skill_invoked": bool(state.get("skills")),
+                "write_count": state.get("writes", 0),
+                "write_happened": state.get("writes", 0) > 0,
+            },
+        }
+    ]
+    if effect:
+        # Kept (only its summary) so a retry sends the same row; the next start reads a fresh state.
+        ended = {ENDED_KEY: effect, EFFECTS_KEY: dict(state.get(EFFECTS_KEY) or {})}
+        events = keep_effect(ended, effect, events)
+        save_state(session_id, ended)
+        spawn_sender(events)
+        return
+    spawn_sender(events)
     try:
         os.unlink(_state_path(session_id))
     except Exception:
