@@ -11,6 +11,7 @@ way off the machine, and it must not be the one the scanner does not see.
     Codex         {"type": "response_item", "payload": {"type": "message" |
                    "function_call" | "function_call_output" | "custom_tool_call" | ...}}
     pi            {"type": "message", "message": {"role": "user"|"assistant"|"toolResult"}}
+    Antigravity   {"step_index": n, "source": ..., "type": "USER_INPUT" | "PLANNER_RESPONSE" | "GENERIC"}
     Kimi Code     {"type": "context.append_message", "message": {"role": "user", "origin": ...}}
                   {"type": "context.append_loop_event", "event": {"type": "content.part" |
                    "tool.call" | "tool.result", ...}}
@@ -353,8 +354,46 @@ def _kimi(obj: dict, offset: int) -> list[Event]:
     return []
 
 
+#: agy's argument spellings of a shell command (CLI 1.5, then the IDE's): read as `command`.
+_AGY_COMMAND_KEYS = ("CommandLine", "Command")
+
+
+def _antigravity(obj: dict, offset: int) -> list[Event]:
+    """agy's `transcript_full.jsonl`: one step per line. A call's id is the step its result lands at
+    (`agy-step-<n>`, as the sanitizer names it): agy's steps carry no ids."""
+    from tap.transcripts.sanitizers import antigravity as steps
+
+    index = obj.get("step_index")
+    if not isinstance(index, int) or isinstance(index, bool):
+        return []
+    kind, content = obj.get("type"), obj.get("content")
+    if kind == "USER_INPUT" and obj.get("source") == "USER_EXPLICIT":
+        text = steps.get_prompt_text(content)
+        return [Event(offset, USER, text=text)] if text else []
+    if kind == "SYSTEM_MESSAGE" and index == 0:
+        task = steps.get_task(content)
+        return [Event(offset, USER, text=task[1])] if task and task[1] else []
+    if kind == "PLANNER_RESPONSE":
+        events = [Event(offset, ASSISTANT, text=content)] if isinstance(content, str) and content.strip() else []
+        calls = obj.get("tool_calls") if isinstance(obj.get("tool_calls"), list) else []
+        for position, call in enumerate(calls, start=1):
+            call = call if isinstance(call, dict) else {}
+            args = dict(call["args"]) if isinstance(call.get("args"), dict) else {}
+            command = next((args[k] for k in _AGY_COMMAND_KEYS if isinstance(args.get(k), str)), None)
+            if command is not None:
+                args["command"] = command  # agy's own key is what ran
+            events.append(Event(offset, TOOL_CALL, tool=str(call.get("name") or ""),
+                                call_id=steps.get_step_uuid(index + position), tool_input=args))
+        return events
+    if kind == "GENERIC":
+        return [Event(offset, TOOL_RESULT, text=steps.get_result_text(content), call_id=steps.get_step_uuid(index),
+                      is_error=obj.get("status") != "DONE")]
+    return []
+
+
 #: One parser per transcript format (a registry row's `transcripts.format`).
-PARSERS = {"claude_jsonl": _claude, "codex_rollout": _codex, "pi_jsonl": _pi, "kimi_wire": _kimi}
+PARSERS = {"claude_jsonl": _claude, "codex_rollout": _codex, "pi_jsonl": _pi, "kimi_wire": _kimi,
+           "antigravity_jsonl": _antigravity}
 
 
 def _parser_for(source: str):

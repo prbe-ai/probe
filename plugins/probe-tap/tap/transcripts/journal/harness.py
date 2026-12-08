@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..sanitizers import codex as codex_sanitize, kimi_code as kimi_sanitize, pi as pi_sanitize, claude_code as sanitize
+from ..sanitizers import antigravity as antigravity_sanitize, codex as codex_sanitize, kimi_code as kimi_sanitize, pi as pi_sanitize, claude_code as sanitize
 from ..sanitizers.claude_code import CallModels, call_models
 from ..pinned import open_transcript
 #: The sanitizer modules a registry row can name (`capture.sanitizer`). A new
@@ -14,6 +14,7 @@ _SANITIZER_MODULES = {
     "codex_sanitize": codex_sanitize,
     "pi_sanitize": pi_sanitize,
     "kimi_sanitize": kimi_sanitize,
+    "antigravity_sanitize": antigravity_sanitize,
 }
 
 

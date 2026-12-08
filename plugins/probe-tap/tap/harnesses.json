@@ -395,6 +395,85 @@
       "session_id_prefix": null,
       "process_title": null,
       "hook_payload_marker": "cursor_version"
+    },
+    {
+      "id": "antigravity",
+      "label": "Antigravity",
+      "display": "Antigravity session",
+      "aliases": [
+        "agy"
+      ],
+      "binary": "agy",
+      "cli_flag": "antigravity",
+      "family": "hook-plugin",
+      "captured": false,
+      "installable": false,
+      "searchable": false,
+      "route": "antigravity",
+      "icon": "/icons/antigravity.svg",
+      "detect_env": [
+        "ANTIGRAVITY_AGENT"
+      ],
+      "session_env": "ANTIGRAVITY_CONVERSATION_ID",
+      "version_env": null,
+      "pid_env": null,
+      "min_version": null,
+      "home": {
+        "path": ".gemini",
+        "env": "PROBE_ANTIGRAVITY_HOME"
+      },
+      "transcripts": {
+        "root": ".gemini",
+        "session_id": "parent_uuid",
+        "format": "antigravity_jsonl",
+        "watch": "file",
+        "root_env": "PROBE_ANTIGRAVITY_TRANSCRIPTS_DIR",
+        "discovery": "glob",
+        "pattern": "antigravity*/brain/*/.system_generated/logs/transcript_full.jsonl",
+        "follows_home": true
+      },
+      "capture": {
+        "token_env": "PROBE_ANTIGRAVITY_TAP_TOKEN",
+        "plugin_dir_env": "PROBE_ANTIGRAVITY_TAP_PLUGIN_DIR",
+        "plugin_dir": ".gemini/probe/probe-research-tap",
+        "watcher_prefix": "probe-research-tap",
+        "sanitizer": "antigravity_sanitize",
+        "cli_token_fallback": false,
+        "legacy_plugin_dir": null
+      },
+      "plugin": {
+        "root_env": "PLUGIN_ROOT",
+        "manifest_dir": ".antigravity-plugin",
+        "marketplace": ".antigravity-plugin/marketplace.json",
+        "marketplace_source": "string"
+      },
+      "package_dir": null,
+      "instructions": {
+        "global": null,
+        "project": [
+          "AGENTS.md"
+        ]
+      },
+      "team_note": "render",
+      "mcp": null,
+      "question_tool": "ask_question",
+      "lean_profile": "second-plugin",
+      "attribution_requires_pairing": false,
+      "capabilities": {
+        "root_skills": false,
+        "gated_skills": false,
+        "prompt_context": true,
+        "wake": true,
+        "follows_updates": false,
+        "scoped_installs": false
+      },
+      "wake_by": "stop-hook",
+      "statusline": null,
+      "reasoning_setting": null,
+      "hook_output": "antigravity-json",
+      "session_id_prefix": null,
+      "process_title": null,
+      "hook_payload_marker": "artifactDirectoryPath"
     }
   ]
 }

@@ -312,11 +312,14 @@ OFF_PAD_SECONDS = 60.0
 MAX_LINE_BYTES = 64 * 1024 * 1024
 #: A line naming none of these keys names no time: not parsed.
 _TIME_KEY_BYTES = (b'"timestamp"', b'"time"', b'"created_at"')
+#: The keys whose ISO-8601 string is a line's own time.
+_ISO_TIME_KEYS = frozenset({"timestamp", "created_at"})
 
 
 def get_line_time(line: bytes) -> float | None:
     """A transcript line's own time (finite epoch seconds), or None: its top-level `timestamp` (ISO-8601 or
-    epoch: Codex, Claude Code), else Kimi Code's `time` or `created_at` (epoch milliseconds)."""
+    epoch: Codex, Claude Code), else Kimi Code's `time` or `created_at` (epoch milliseconds), or Antigravity's
+    `created_at` (ISO-8601: an ISO `time` is no line's own time anywhere, so it stays unread)."""
     if line.startswith(_TIMESTAMP_FIRST):
         return _to_epoch(_read_leading_value(line[len(_TIMESTAMP_FIRST):]))
     if not any(key in line for key in _TIME_KEY_BYTES):
@@ -329,7 +332,8 @@ def get_line_time(line: bytes) -> float | None:
         return None
     for key in _TIME_KEYS:
         if key in parsed:
-            moment = _to_epoch(parsed[key]) if key == "timestamp" or type(parsed[key]) in (int, float) else None
+            is_read = key in _ISO_TIME_KEYS or type(parsed[key]) in (int, float)
+            moment = _to_epoch(parsed[key]) if is_read else None
             if moment is not None:
                 return moment
     return None

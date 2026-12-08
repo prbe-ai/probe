@@ -110,11 +110,14 @@ DEFAULT_TRANSCRIPT_PATTERN = "**/*.jsonl"
 #: `{"hookSpecificOutput": {"additionalContext": ...}}`; Kimi Code reads
 #: `{"message": ...}` (it injects any other JSON as raw text); Cursor reads its own
 #: fields (`additional_context`, `followup_message`, `permission`), which the
-#: Probe service writes from the routes' Claude-shaped answer.
+#: Probe service writes from the routes' Claude-shaped answer. Antigravity reads strict
+#: protojson per event (`injectSteps`, `decision`): an unknown field drops the whole reply.
 HOOK_OUTPUT_CLAUDE_JSON = "claude-json"
 HOOK_OUTPUT_MESSAGE_JSON = "message-json"
 HOOK_OUTPUT_CURSOR_JSON = "cursor-json"
-HOOK_OUTPUTS = (HOOK_OUTPUT_CLAUDE_JSON, HOOK_OUTPUT_MESSAGE_JSON, HOOK_OUTPUT_CURSOR_JSON)
+HOOK_OUTPUT_ANTIGRAVITY_JSON = "antigravity-json"
+HOOK_OUTPUTS = (HOOK_OUTPUT_CLAUDE_JSON, HOOK_OUTPUT_MESSAGE_JSON, HOOK_OUTPUT_CURSOR_JSON,
+                HOOK_OUTPUT_ANTIGRAVITY_JSON)
 
 #: How Probe's read-only MCP reaches a harness (`mcp`): each kind has ONE
 #: credential resolver (`probe.cli.capabilities.MCP_RESOLVERS`), and

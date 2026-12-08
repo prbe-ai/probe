@@ -31,12 +31,17 @@ FORMAT_CLAUDE = "claude_jsonl"
 FORMAT_CODEX = "codex_rollout"
 FORMAT_PI = "pi_jsonl"
 FORMAT_KIMI = "kimi_wire"
+FORMAT_ANTIGRAVITY = "antigravity_jsonl"
 #: Where each format's identity record lives, and its record type.
 _HEADER_TYPE = {FORMAT_CODEX: "session_meta", FORMAT_PI: "session"}
 #: Kimi Code: the wire's first record, and the identity file in the session folder.
 _KIMI_HEADER_TYPE = "metadata"
 _KIMI_STATE_FILE = "state.json"
 _KIMI_STATE_MAX_BYTES = 1024 * 1024
+#: Antigravity: `<data>/brain/<id>/.system_generated/logs/transcript_full.jsonl` beside agy's own
+#: store of the same conversation, `<data>/conversations/<id>.db`.
+_ANTIGRAVITY_BRAIN = "brain"
+_ANTIGRAVITY_STORE = "conversations"
 
 SAMPLE_BYTES = 2 * 1024 * 1024
 #: `check_identity`'s first read from a Claude transcript's end; without a
@@ -191,6 +196,9 @@ def _identify(path: Path, source: str, session_id: str, *, verdict_only: bool) -
         if fmt == FORMAT_KIMI:
             head_lines = _window(handle, size, SAMPLE_BYTES, tail=False)
             return _kimi_identity(path, head_lines, _harness(source), expected) | {"automated": automated}
+        if fmt == FORMAT_ANTIGRAVITY:
+            head_lines = _window(handle, size, SAMPLE_BYTES, tail=False)
+            return _get_antigravity_identity(path, head_lines, expected) | {"automated": automated}
         if fmt != FORMAT_CLAUDE and fmt not in _HEADER_TYPE:
             raise ReconciliationRequired(f"no identity check for transcript format {fmt!r}")
         # Claude's current leg is its LAST primary record, a sub-agent's (a made id: UUID v5,
@@ -291,6 +299,59 @@ def _same_uuid(value: object, expected: str) -> bool:
         return str(UUID(str(value))) == expected
     except (ValueError, TypeError, AttributeError):
         return False
+
+
+def _get_antigravity_identity(path: Path, head_lines: list[bytes], expected: str) -> dict:
+    """An Antigravity transcript: `<data>/brain/<id>/.system_generated/logs/transcript_full.jsonl`.
+
+    Two producer-written facts must agree with the session being uploaded: the `brain/<id>` folder's
+    own name and agy's conversation store for it, `<data>/conversations/<id>.db`. The file must open
+    with agy's step 0, so a stray file is never taken for a transcript. A subagent names its parent
+    as the sender of its task (step 0), the lineage."""
+    try:
+        first = json.loads(head_lines[0]) if head_lines else None
+    except _UNPARSABLE:
+        first = None
+    if not isinstance(first, dict) or first.get("step_index") != 0:
+        raise ReconciliationRequired("transcript does not open with an Antigravity step")
+    logs = path.parent
+    folder = logs.parent.parent if logs.name == "logs" and logs.parent.name == ".system_generated" else None
+    if folder is None or folder.parent.name != _ANTIGRAVITY_BRAIN or not _same_uuid(folder.name, expected):
+        raise IdentityMismatch("native transcript identity is absent or differs from the filename/session",
+                               other=folder.name if folder is not None else None)
+    store = folder.parent.parent / _ANTIGRAVITY_STORE / f"{folder.name}.db"
+    if not store.is_file():
+        raise ReconciliationRequired("Antigravity has no conversation store for this transcript")
+    proof = {
+        "native_session_id": expected,
+        "identity_method": "producer-record-v1",
+        "observed_lineage": [],
+        "original_author": "unverified",
+    }
+    parent = _get_antigravity_parent(first)
+    if parent is not None and parent != expected:
+        proof["observed_lineage"] = [parent]
+    return proof
+
+
+def read_antigravity_parent(path: Path) -> str | None:
+    """The chat that started an Antigravity subagent (its step 0's sender), or None: a person's own chat."""
+    try:
+        with open_transcript(path) as handle:
+            first = json.loads(handle.readline(SAMPLE_BYTES) or b"null")
+    except (OSError, *_UNPARSABLE):
+        return None
+    return _get_antigravity_parent(first) if isinstance(first, dict) else None
+
+
+def _get_antigravity_parent(first: dict) -> str | None:
+    """The conversation that sent a subagent its task (step 0's `sender=`), or None."""
+    from .sanitizers.antigravity import get_task  # noqa: PLC0415 -- only for this format
+
+    if first.get("type") != "SYSTEM_MESSAGE":
+        return None
+    task = get_task(first.get("content"))
+    return _to_uuid(task[0]) if task is not None else None
 
 
 def _kimi_identity(path: Path, head_lines: list[bytes], harness, expected: str) -> dict:

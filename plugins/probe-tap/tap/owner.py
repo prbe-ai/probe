@@ -45,7 +45,7 @@ from tap.service import procid
 #: app runs hooks below its extension host; pi titles its RPC mode `pi-rpc`.
 OWNER_ALIASES = frozenset({  # harness-literal-ok: process titles
     "agent", "cursor", "Cursor", "Cursor Helper", "Cursor Helper (Plugin)",
-    "pi-rpc",  # harness-literal-ok: process titles
+    "pi-rpc", "antigravity",  # harness-literal-ok: process titles (the Antigravity App and IDE)
 })
 #: Added only when the registry cannot be read, so recording never stops on a
 #: half-written tap folder (the service's `caller.AGENT_NAMES` rule).
@@ -116,13 +116,38 @@ def find_owner(start_pid: int) -> Owner | None:
     return None
 
 
+#: The agent process the Probe service verified as a proxied hook's caller (`proxy.OWNER_PID_ENV`;
+#: the service sets it, never the caller): that process is the owner, never one found by name.
+VERIFIED_PID_ENV = "PROBE_SERVICE_OWNER_PID"
+
+
+def find_verified_owner(start_pid: int, raw: str) -> Owner | None:
+    """The process the service verified (`raw`, its pid), when it is an ancestor of `start_pid`;
+    else None. Its name is whatever the kernel calls it: the service checked what it is."""
+    if not raw.isdigit() or int(raw) <= 1:
+        return None
+    wanted = int(raw)
+    info = _proc(start_pid)
+    for _ in range(MAX_WALK):
+        if info is None or info.ppid <= 1:
+            return None
+        pid = info.ppid
+        info = _proc(pid)
+        if info is None:
+            return None
+        if pid == wanted:
+            return None if info.zombie else Owner(pid, info.start, next(iter(sorted(info.names)), "agent"))
+    return None
+
+
 def record(session_id: str, start_pid: int) -> Owner | None:
     """Find the owner and write it where the daemon reads it; None if unknown.
 
     Rewritten on every SessionStart, so a session resumed in a new agent
     process hands the running daemon its new owner.
     """
-    owner = find_owner(start_pid)
+    verified = os.environ.get(VERIFIED_PID_ENV, "").strip()
+    owner = find_verified_owner(start_pid, verified) if verified else find_owner(start_pid)
     path = cfg.owner_file(session_id)
     if owner is None:
         # A stale record would end the session when an unrelated old process
