@@ -1,0 +1,32 @@
+{
+  "name": "probe",
+  "owner": {
+    "name": "Probe",
+    "url": "https://github.com/prbe-ai"
+  },
+  "metadata": {
+    "description": "Probe for Antigravity. `probe wizard --agent antigravity` writes these into ~/.gemini/config/plugins; Probe never uses `agy plugin install`."
+  },
+  "plugins": [
+    {
+      "name": "probe",
+      "source": "./plugins/probe",
+      "description": "Probe's skills, the probe switch and a read-only Probe MCP for Antigravity; writes go through the `probe` CLI."
+    },
+    {
+      "name": "probe-daemon",
+      "source": "./plugins/probe-daemon",
+      "description": "The daemon profile (installed by `probe wizard` in place of probe): the Probe daemon records and reads for Antigravity."
+    },
+    {
+      "name": "probe-tap",
+      "source": "./plugins/probe-tap",
+      "description": "Session capture; the Probe service runs it, Antigravity loads nothing from it."
+    },
+    {
+      "name": "probe-hooks",
+      "source": "./plugins/probe-hooks",
+      "description": "Probe's hook proxy: Probe's probe-hooks plugin in Antigravity is a copy of it plus a hooks.json written at install, which hands each hook event to the Probe service. Its files never change."
+    }
+  ]
+}

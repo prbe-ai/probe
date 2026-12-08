@@ -8,7 +8,7 @@ description: Record ML work in Probe - track ALL related work (training runs, ev
 You are the main agent, the researcher's coding agent, and you record your own
 work. Check `probe session status` first: if it is `read` or `off`, write
 nothing, say so once and carry on. Never move the switch (`probe session
-track`); only the researcher does, with `/probe`. When you run code that opens no runs of its
+track`); only the researcher does, with `/probe <state>`. When you run code that opens no runs of its
 own, `probe exec` opens its run itself, in the project or experiment it names: no `run start` first.
 
 Each command's flags are in `probe <command> --help`; shapes and recipes are in `track-work/reference.md` (reference §N below). Probe's read tools (`entity`, `search`, `metrics`, `browse`, `query_sql`, `find_papers`) run as `probe mcp call <tool> '<json args>'`; `probe mcp tools` lists them.

@@ -1,6 +1,6 @@
 {
   "name": "probe-tap",
-  "version": "0.10.104",
+  "version": "0.10.105",
   "description": "Ships sanitized per-session Codex rollouts to Probe.",
   "author": {
     "name": "Probe",

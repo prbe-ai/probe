@@ -127,7 +127,7 @@ plugin is added to the central prbe-ai marketplace, the install becomes `probe-r
   | `transcripts off` | chosen; `probe capture on` turns them back on |
   | `service down`, `status unavailable` | `probe doctor`; `probe statusline show` says what the line saw |
 
-  `probe statusline show [--session <id>] [--agent kimi_code|cursor_agent] [--json]` prints the line the service
+  `probe statusline show [--session <id>] [--agent kimi_code|cursor_agent|antigravity] [--json]` prints the line the service
   draws for a session, why a hidden line is hidden, and every note with its reason and fix.
 
   `statusLine` is a single global slot in the user's settings and there is no

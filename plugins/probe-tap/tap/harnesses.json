@@ -406,8 +406,8 @@
       "binary": "agy",
       "cli_flag": "antigravity",
       "family": "hook-plugin",
-      "captured": false,
-      "installable": false,
+      "captured": true,
+      "installable": true,
       "searchable": true,
       "route": "antigravity",
       "icon": "/icons/antigravity.svg",
@@ -420,7 +420,8 @@
       "min_version": null,
       "home": {
         "path": ".gemini",
-        "env": "PROBE_ANTIGRAVITY_HOME"
+        "env": "PROBE_ANTIGRAVITY_HOME",
+        "skills": "config/skills"
       },
       "transcripts": {
         "root": ".gemini",
@@ -455,20 +456,20 @@
         ]
       },
       "team_note": "render",
-      "mcp": null,
+      "mcp": "antigravity-plugin",
       "question_tool": "ask_question",
       "lean_profile": "second-plugin",
       "attribution_requires_pairing": false,
       "capabilities": {
         "root_skills": false,
-        "gated_skills": false,
+        "gated_skills": true,
         "prompt_context": true,
         "wake": true,
         "follows_updates": false,
         "scoped_installs": false
       },
       "wake_by": "stop-hook",
-      "statusline": null,
+      "statusline": "antigravity-cli-settings",
       "reasoning_setting": null,
       "hook_output": "antigravity-json",
       "session_id_prefix": null,

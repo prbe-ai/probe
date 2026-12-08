@@ -107,7 +107,9 @@ def _gated_root() -> Path | None:
             _harness_registry.CAPABILITY_GATED_SKILLS):
         return None
     home = harness.home_dir()
-    return None if home is None else home / "skills"
+    # The row's `home.skills` where its own folder is not `skills/` (Antigravity: `config/skills`, beside Gemini
+    # CLI's `~/.gemini/skills`), as `gated_skills.get_own_skills_dir` reads it.
+    return None if home is None else home / ((harness.home or {}).get("skills") or "skills")
 
 
 def _skills_root() -> Path | None:
