@@ -374,7 +374,7 @@ The machine a training run got goes on THAT run, as `probe link` keys
 ## 10. PLANS
 
 A plan file's line 1 is `Status: draft` or `Status: approved <YYYY-MM-DD>`, line 2 `Project: <slug>`;
-each `###` under `## Steps` is a stage with a `Stage: <key>` and a `Done when:` line.
+each `###` under `## Steps` is a stage with a `Stage: <key>` and a `Done when:` line, at most 10 stages.
 
 ```bash
 probe plan save research-plans/2026-11-27-rl.md        # again after each edit or approval

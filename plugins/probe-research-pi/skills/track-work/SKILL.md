@@ -85,6 +85,7 @@ Create them first (an experiment only when runs share one question), each with a
 ## Plans
 
 - Save a research plan that has a `Project:` line with `probe plan save` whenever it is written, changed or approved.
+- A plan has at most 10 steps: each `###` under `## Steps` is one. Merge steps to fit, and put cost, checks and other side sections under their own `##`.
 - Starting work for a plan step: pass its stage. `probe plan show` lists them.
 - Progress or a blocker: `probe plan update`. Done only when its `Done when` is met: say how and cite the run or checkpoint.
 
