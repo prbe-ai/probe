@@ -271,8 +271,12 @@ def test_the_fast_path_requires_a_marker_of_this_users():
     another user cannot be made without privileges here, so the check itself
     is pinned."""
     text = (HOOKS / "ensure-daemon.sh").read_text()
-    assert 'if [ -f "$HOSTF" ] && [ ! -L "$HOSTF" ] && [ -O "$HOSTF" ] && [ -s "$HOSTF" ]; then' in text
+    # Not for a new agent process (NEW_OWNER), and otherwise only this user's marker, never a link.
+    assert 'if [ -z "$NEW_OWNER" ] && [ -f "$HOSTF" ] && [ ! -L "$HOSTF" ] && [ -O "$HOSTF" ] && [ -s "$HOSTF" ]; then' in text
+    # own_pid (every pid file and `.hosted` read), the `.owner` record and the heal marker: the same checks.
     assert '{ [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -s "$1" ]; } || return 0' in text
+    assert '{ [ -f "$OWNF" ] && [ ! -L "$OWNF" ] && [ -O "$OWNF" ] && [ -s "$OWNF" ]; } || return 0' in text
+    assert 'if [ -f "$MARKER" ] && [ ! -L "$MARKER" ] && [ -O "$MARKER" ]; then' in text
 
 
 @pytest.mark.parametrize("content", ["0", "1"])

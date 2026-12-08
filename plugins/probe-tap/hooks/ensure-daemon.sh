@@ -73,6 +73,9 @@ else
     SID="${SID%$'\r'}"
 fi
 [ -n "$SID" ] || exit 0
+# One file name, whichever parse gave it: every watcher file and marker path
+# below is built from it, and the heal may remove the marker it names.
+case "$SID" in */* | . | ..) exit 0 ;; esac
 
 # Codex only (the branch below): say so when Probe's own hooks are not running
 # in this session (hooks/probe-hooks-trust.sh). Printed only where this hook
@@ -129,14 +132,50 @@ fi
 if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
     quiet_exit
 fi
+# A new agent process carries on this session: a resume. Antigravity fires no
+# session start for one (`agy --conversation <id>`: its first prompt's
+# PreInvocation is the first event), so this hook is all that records it again.
+# The session's last recording ended with the process before (its `.hosted`
+# marker goes then, or soon after), and the ten-minute bound below would hold
+# the heal back for a resume within ten minutes of the last one: the chat ran
+# unrecorded, with no daemon, until a later heal. NEW_OWNER: the agent the
+# Probe service verified for this event (PROBE_SERVICE_OWNER_PID) is not the
+# one the session's `.owner` record names (`tap owner`, which the heal below
+# rewrites, so the next prompt takes the fast path again), and that one is
+# gone. Two live processes on one session (two terminals) are not a resume:
+# neither takes the session from the other. Pid only: a reused pid falls back
+# to the ten-minute bound. Read with bash's own `read`, a regex and `kill -0`:
+# no process. No record, or no verified agent: unknown, and the hook goes on
+# as before.
+VERIFIED=""
+case "${PROBE_SERVICE_OWNER_PID:-}" in '' | *[!0-9]*) ;; *) VERIFIED="$PROBE_SERVICE_OWNER_PID" ;; esac
+OWNF="${WATCHER_DIR}/${PREFIX}-watcher-${SID}.owner"
+# OWNER_REC: the pid the `.owner` record names, else empty.
+OWNER_REC=""
+read_owner() {
+    local line=""
+    OWNER_REC=""
+    { [ -f "$OWNF" ] && [ ! -L "$OWNF" ] && [ -O "$OWNF" ] && [ -s "$OWNF" ]; } || return 0
+    IFS= read -r -n 512 line <"$OWNF" 2>/dev/null || true
+    [[ "$line" =~ \"pid\"[[:space:]]*:[[:space:]]*([0-9]+) ]] && OWNER_REC="${BASH_REMATCH[1]}"
+    return 0
+}
+NEW_OWNER=""
+if [ -n "$VERIFIED" ]; then
+    read_owner
+    if [ -n "$OWNER_REC" ] && [ "$OWNER_REC" != "$VERIFIED" ] && ! kill -0 "$OWNER_REC" 2>/dev/null; then
+        NEW_OWNER=1
+    fi
+fi
 # The Probe service records it (plan A2): its pid, in the marker `tap record`
 # wrote. A service that restarted resumes the session under a new pid; the cold
 # path below (at most every ten minutes) asks it again and rewrites the marker.
 # Only a marker of this user's naming a real pid (`own_pid`): pid 1 is init,
-# never the service.
+# never the service. Not for a new agent process (NEW_OWNER): the marker may
+# still name the service while it finishes the old process's recording.
 HOSTF="${WATCHER_DIR}/${PREFIX}-watcher-${SID}.hosted"
 HOSTED_GONE=""
-if [ -f "$HOSTF" ] && [ ! -L "$HOSTF" ] && [ -O "$HOSTF" ] && [ -s "$HOSTF" ]; then
+if [ -z "$NEW_OWNER" ] && [ -f "$HOSTF" ] && [ ! -L "$HOSTF" ] && [ -O "$HOSTF" ] && [ -s "$HOSTF" ]; then
     own_pid "$HOSTF"
     PID="$OWN_PID"
     if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
@@ -180,7 +219,12 @@ esac
 # (tap/config.py::heal_marker). The marker names the tap version that wrote it,
 # and only this version's own marker holds: an older tap's (empty before 0.10.74)
 # never holds back the first heal on a newly installed tap, so a fix reaches an
-# open chat at its next prompt (11-09). ensure_capture heals pi only, which never
+# open chat at its next prompt (11-09). After the version, the marker names the
+# agent process it healed for (`<version> <pid>`): a new one (NEW_OWNER) heals
+# once, not on every prompt (a tap that cannot record, off or signed out, never
+# rewrites `.owner`). A new one's heal stamps `<version> retry` first, held 30 s,
+# and the ten-minute marker only once the service took the session: a heal that
+# failed or was cut short is tried again soon. ensure_capture heals pi only, which never
 # runs this hook, so its empty marker never meets this check. Read with bash's
 # own `read`: no process on this path either.
 TAP_VER=""
@@ -192,7 +236,10 @@ if [ -f "$ROOT/tap/__init__.py" ]; then
     done <"$ROOT/tap/__init__.py"
 fi
 MARKER="$STATE/heal/$SID"
-if [ -f "$MARKER" ]; then
+MARKED_FOR=""
+# Only a marker of this user's that is not a link holds anything back, whatever
+# it says after the version (an agent's pid, or `retry`): any other is no marker.
+if [ -f "$MARKER" ] && [ ! -L "$MARKER" ] && [ -O "$MARKER" ]; then
     MARKED=""
     [ -s "$MARKER" ] && { IFS= read -r -n 64 MARKED <"$MARKER" 2>/dev/null || true; }
     NOW=$(date +%s)
@@ -207,11 +254,31 @@ if [ -f "$MARKER" ]; then
     # belt: no `||` chain can ever put prose into the arithmetic again.
     THEN=$(stat -c %Y "$MARKER" 2>/dev/null || stat -f %m "$MARKER" 2>/dev/null || echo 0)
     case "$THEN" in '' | *[!0-9]*) THEN=0 ;; esac
-    [ $((NOW - THEN)) -lt 600 ] && [ -z "$HOSTED_GONE" ] && [ "$MARKED" = "$TAP_VER" ] && quiet_exit
+    case "$MARKED" in *" "*) MARKED_FOR="${MARKED#* }" ;; esac
+    HOLD_S=600
+    [ "$MARKED_FOR" = retry ] && HOLD_S=30
+    if [ $((NOW - THEN)) -lt "$HOLD_S" ] && [ -z "$HOSTED_GONE" ] && [ "${MARKED%% *}" = "$TAP_VER" ] \
+        && { [ -z "$NEW_OWNER" ] || [ "$MARKED_FOR" = "$VERIFIED" ] || [ "$MARKED_FOR" = retry ]; }; then
+        quiet_exit
+    fi
 fi
 
 mkdir -p "$STATE/heal" 2>/dev/null || true
-printf '%s' "$TAP_VER" >"$MARKER" 2>/dev/null || true
+# A marker that is a link, not a regular file (a FIFO would block the write) or
+# not this user's goes: the writes below never follow one, and the next prompt
+# reads the marker they write. One that cannot be removed is not written.
+if [ -L "$MARKER" ] || { [ -e "$MARKER" ] && { [ ! -f "$MARKER" ] || [ ! -O "$MARKER" ]; }; }; then
+    rm -f "$MARKER" 2>/dev/null || true
+    { [ -L "$MARKER" ] || [ -e "$MARKER" ]; } && MARKER=/dev/null
+fi
+HEALED="$TAP_VER${VERIFIED:+ $VERIFIED}"
+RETRYING=""
+{ [ -n "$NEW_OWNER" ] || [ "$MARKED_FOR" = retry ]; } && RETRYING=1
+if [ -n "$RETRYING" ]; then
+    printf '%s retry' "$TAP_VER" >"$MARKER" 2>/dev/null || true
+else
+    printf '%s' "$HEALED" >"$MARKER" 2>/dev/null || true
+fi
 
 # Never `exec`, and never propagate session-start.sh's status. This hook is
 # fail-open by contract, and on UserPromptSubmit an exit code of 2 BLOCKS the
@@ -224,5 +291,16 @@ if [ -n "$REGISTRY_ENV" ]; then
     printf '%s' "$HOOK_INPUT" | TAP_HEAL=1 TAP_RECORD_WITHIN_S=3 TAP_SESSION_DIR="$SESSION_DIR" "$ROOT/hooks/session-start.sh" >/dev/null || true
 else
     printf '%s' "$HOOK_INPUT" | TAP_HEAL=1 TAP_RECORD_WITHIN_S=3 TAP_SESSION_DIR="$SESSION_DIR" "$ROOT/hooks/session-start.sh" || true
+fi
+# A new agent's heal holds ten minutes once the service records the session
+# (`.hosted` names a live service), or when the tap stopped before taking the
+# session at all (`.owner` still names another process: off, signed out).
+# Otherwise its retry marker stays. Its stdout is the hook's reply: print nothing.
+if [ -n "$RETRYING" ]; then
+    own_pid "$HOSTF"
+    read_owner
+    if { [ -n "$OWN_PID" ] && kill -0 "$OWN_PID" 2>/dev/null; } || [ "$OWNER_REC" != "$VERIFIED" ]; then
+        printf '%s' "$HEALED" >"$MARKER" 2>/dev/null || true
+    fi
 fi
 exit 0

@@ -181,6 +181,145 @@ def test_a_gone_service_is_started_again_without_the_ten_minute_wait(hook_env):
         marker.unlink(missing_ok=True)
 
 
+#: An agent process that has exited: above any kernel's pid_max, so `kill -0` always fails.
+GONE_PID = 999999998
+#: The fake plugin has no `tap/__init__.py`: its tap version, the first word of each marker, is empty.
+NO_VERSION = ""
+
+
+@pytest.fixture
+def resume_env(hook_env, tmp_path):
+    """A watcher folder of the test's own (PROBE_TAP_WATCHER_DIR) holding the session's `.owner` record,
+    and the Probe service's verified agent (PROBE_SERVICE_OWNER_PID) for the new process: 4343."""
+    watcher = tmp_path / "watcher"
+    watcher.mkdir()
+    env = {**hook_env["env"], "PROBE_TAP_WATCHER_DIR": str(watcher), "PROBE_SERVICE_OWNER_PID": "4343"}
+    base = f"probe-research-tap-watcher-{SID}"
+    return {**hook_env, "env": env, "owner": watcher / f"{base}.owner", "hosted": watcher / f"{base}.hosted"}
+
+
+def _write_owner(path: Path, pid: int) -> None:
+    """The session's `.owner` record as `tap owner` writes it."""
+    path.write_text(json.dumps({"pid": pid, "start": "123", "name": "agy"}), encoding="utf-8")
+
+
+def _heal_does(env: dict, script: str) -> None:
+    """The heal's session-start.sh: logs `ran`, then `script` (what `tap owner` / `tap record` leave)."""
+    start = Path(env["env"]["PLUGIN_ROOT"]) / "hooks" / "session-start.sh"
+    start.write_text(f"#!/bin/sh\necho ran >> {env['spawn_log']}\n{script}\n", encoding="utf-8")
+
+
+def _ran(env: dict) -> int:
+    return env["spawn_log"].read_text(encoding="utf-8").count("ran") if env["spawn_log"].exists() else 0
+
+
+def _marker(env: dict) -> str:
+    return (env["state"] / "heal" / SID).read_text(encoding="utf-8")
+
+
+def test_a_resume_in_a_new_agent_process_heals_at_once(resume_env):
+    """An Antigravity resume (`agy --conversation <id>`) fires no session start: its first prompt's heal
+    is all that records the chat again. Its last recording ended with the agent process before, and a
+    heal within ten minutes held this one back: the resumed chat ran with no daemon (T14, 12-08). A new
+    verified agent process heals at once, a fresh marker or not; recorded, the bound holds again."""
+    _write_owner(resume_env["owner"], GONE_PID)
+    (resume_env["state"] / "heal").mkdir()
+    (resume_env["state"] / "heal" / SID).write_text(f"{NO_VERSION} {GONE_PID}", encoding="utf-8")
+    _heal_does(resume_env, f"printf '{{\"pid\": 4343}}' > {resume_env['owner']}; echo {os.getpid()} > {resume_env['hosted']}")
+    for _ in range(2):
+        result = _run({"session_id": SID}, resume_env["env"])
+        assert result.returncode == 0, result.stderr
+    assert _ran(resume_env) == 1, "a fresh marker held a resume, or the same agent healed twice"
+    assert _marker(resume_env) == f"{NO_VERSION} 4343"
+
+
+def test_a_resume_heals_while_the_service_still_finishes_the_last_recording(resume_env):
+    """The `.hosted` marker goes only once the last process's recording ended (its worker's queue first):
+    a resume right after it names a live service, and the new agent process heals anyway."""
+    resume_env["hosted"].write_text(str(os.getpid()), encoding="utf-8")
+    _write_owner(resume_env["owner"], os.getpid())
+    assert _run({"session_id": SID}, resume_env["env"]).returncode == 0 and _ran(resume_env) == 0
+    _write_owner(resume_env["owner"], GONE_PID)
+    assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
+    assert _ran(resume_env) == 1
+
+
+def test_a_failed_registration_is_tried_again_in_thirty_seconds(resume_env):
+    """`tap owner` named the new agent, but the service did not take the session: the ten-minute marker
+    would hold every later prompt back, the owner now matching. A retry marker holds 30 s instead."""
+    _write_owner(resume_env["owner"], GONE_PID)
+    _heal_does(resume_env, f"printf '{{\"pid\": 4343}}' > {resume_env['owner']}")
+    assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
+    assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
+    assert (_ran(resume_env), _marker(resume_env)) == (1, f"{NO_VERSION} retry")
+    stale = time.time() - 31
+    os.utime(resume_env["state"] / "heal" / SID, (stale, stale))
+    assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
+    assert _ran(resume_env) == 2
+
+
+def test_a_heal_marker_that_is_a_link_is_replaced_not_followed(resume_env, tmp_path):
+    """A linked marker holds nothing back, though its target reads as a fresh one, and the heal writes
+    its own in its place: the target keeps its content, and the next prompt is held by the new one."""
+    target = tmp_path / "elsewhere"
+    target.write_text(f"{NO_VERSION} retry", encoding="utf-8")
+    (resume_env["state"] / "heal").mkdir()
+    (resume_env["state"] / "heal" / SID).symlink_to(target)
+    _write_owner(resume_env["owner"], GONE_PID)
+    assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
+    assert _ran(resume_env) == 1, "a linked marker held the heal back"
+    assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
+    assert _ran(resume_env) == 1
+    assert target.read_text(encoding="utf-8") == f"{NO_VERSION} retry"
+    assert not (resume_env["state"] / "heal" / SID).is_symlink()
+
+
+def test_a_heal_marker_that_is_a_fifo_never_blocks_the_prompt(resume_env):
+    (resume_env["state"] / "heal").mkdir()
+    os.mkfifo(resume_env["state"] / "heal" / SID)
+    _write_owner(resume_env["owner"], GONE_PID)
+    assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
+    assert _ran(resume_env) == 1 and (resume_env["state"] / "heal" / SID).is_file()
+
+
+@pytest.mark.parametrize("sid", ["../../escape", "a/b", "..", "."])
+def test_a_session_id_that_is_not_one_file_name_is_left_alone(hook_env, sid):
+    """A registry harness's or the parsed payload's id builds every path the hook writes and removes."""
+    assert _run({"session_id": sid}, {**hook_env["env"], "PROBE_SERVICE_OWNER_PID": "4343"}).returncode == 0
+    assert not hook_env["spawn_log"].exists()
+
+
+def test_a_tap_that_cannot_record_heals_once_per_new_agent(resume_env):
+    """Off or signed out, session-start.sh stops before `tap owner`: the record keeps naming the old
+    process, and the marker naming this one holds its later prompts back."""
+    _write_owner(resume_env["owner"], GONE_PID)
+    assert [_run({"session_id": SID}, resume_env["env"]).returncode for _ in range(3)] == [0, 0, 0]
+    assert _ran(resume_env) == 1
+
+
+def test_a_second_live_agent_on_the_session_is_not_a_resume(resume_env):
+    """Two terminals on one chat: the recorded owner still runs, so neither takes the session."""
+    _write_owner(resume_env["owner"], os.getpid())
+    assert [_run({"session_id": SID}, resume_env["env"]).returncode for _ in range(2)] == [0, 0]
+    assert _ran(resume_env) == 1
+
+
+@pytest.mark.parametrize("owner_env", ["", "not-a-pid"])
+def test_no_verified_agent_keeps_the_ten_minute_bound(resume_env, owner_env):
+    """No agent the service verified (an older service, a hook run elsewhere): unknown, never a new one."""
+    _write_owner(resume_env["owner"], GONE_PID)
+    env = {**resume_env["env"], "PROBE_SERVICE_OWNER_PID": owner_env}
+    assert [_run({"session_id": SID}, env).returncode for _ in range(2)] == [0, 0]
+    assert _ran(resume_env) == 1
+
+
+@pytest.mark.parametrize("content", ["", "{}", '{"pid": "x"}', "garbage"])
+def test_an_unreadable_owner_record_keeps_the_ten_minute_bound(resume_env, content):
+    resume_env["owner"].write_text(content, encoding="utf-8")
+    assert [_run({"session_id": SID}, resume_env["env"]).returncode for _ in range(2)] == [0, 0]
+    assert _ran(resume_env) == 1
+
+
 def test_the_turn_end_hook_starts_a_gone_service_in_the_background(hook_env, tmp_path):
     """A long autonomous turn has no prompt: its Stop hook starts the service
     again (`tap service ensure`: it resumes every session it recorded), and
