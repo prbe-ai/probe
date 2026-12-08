@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.822.0
+
+- **The full-sub-notes advice now keeps an agent on the right note.** The `edit-notes` skill tells an agent to run every step with the same `--project`, `--experiment` or `--run` as the refused create, to rename a folded sub-note only after its neighbour's push lands, and no longer says "delete" for moving a note's text up.
+- **`probe compute node id:X` takes only a node id.** An `id:` that is not a UUID is now a usage error before any request, instead of a path the server could read as another route under the node.
+- **A file Probe doesn't answer for waits in the outbox with its bytes, not as a pointer to this machine.** An
+  upload that gets a 5xx or no answer (`log_artifact(sync=True)`, `PROBE_ASYNC=0`, rollout attachments), a file
+  over 64 MiB logged before Probe said whether it takes uploads in parts, and Miles' dashboard export are copied
+  into the outbox and sent once Probe answers. `artifact add` to a project, experiment, workspace or Shared, and
+  `shared add`, queue the file the same way (exit 0, said queued; `shared add` prints `{"queued": true, "op_id":
+  ...}`); a project named by slug still needs Probe's lookup, so name it by `id:<uuid>` to queue it. An older
+  queued project or Shared file is sent before a newer one, so it never replaces it. A file the server refuses
+  still fails, as before, and is not queued. Harbor task files are queued too, so a job ending in an outage
+  still stores them. `trial add` of one trial and `trial reconcile` now queue while Probe is down when the run is
+  named by id under a live `probe run start` (they still exit 1 when the run's attempt is unknown or its lease
+  expired), and a file the outbox holds reads `queued` in the trial's capture, not failed; a job directory
+  still needs Probe, because its environments are registered from Probe's answer. A Harbor job's `harbor` record
+  keeps its guard when Probe stops answering mid-capture. A queued big file whose login expires
+  before Probe comes back waits for `probe login` with its bytes kept, never turned into a pointer. A `run start`
+  whose lease ran out keeps its attempt on its next write, as before, but `trial add` and `trial reconcile` while
+  Probe is down still exit 1 until Probe has answered that the run is still on that attempt.
+
 ## 0.821.0
 
 - **`experiment set --metric … --json` says whether the write reached the server.** Its answer gains `delivery`, as
