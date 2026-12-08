@@ -16,12 +16,16 @@ OVERSIZE_LINE_SUBTYPE = "oversize_line"
 #: upload this journal holds at most (over it, an image keeps its placeholder).
 IMAGE_MEDIA_TYPES = ("image/gif", "image/jpeg", "image/png", "image/webp")
 MEDIA_MAX_BYTES = 5 * 1024**3
-#: An image whose upload keeps failing for reasons that may pass (no network,
-#: the door's 503, storage's 5xx) holds its batch back until it has failed
-#: this many times over at least this long; then it is given up (the engine
-#: shows it as not available) and the batch goes. Capture never stalls on one.
+#: An image whose upload keeps failing for reasons that may pass (the door's
+#: 503, storage's 5xx) holds its batch back until it has failed this many times
+#: over at least this long; then it is given up (the engine shows it as not
+#: available) and the batch goes. Capture never stalls on one. A door that was
+#: never reached (offline) is an outage, not a failure: it spends no try (B-5).
 MEDIA_RETRY_MIN_ATTEMPTS = 3
 MEDIA_RETRY_WINDOW_SECONDS = 3600
+#: A storage PUT that never reached storage spends no try either, but storage blocked for this long while
+#: the door answers (a firewall, a proxy) gives the image up: the batch never waits on it forever.
+MEDIA_UNREACHED_STORAGE_SECONDS = 24 * 3600
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}\Z")
 
 
@@ -176,9 +180,12 @@ class MediaUploadMixin:
           410 session_deleted    -> the session's deletion (SessionDeleted)
           503, 5xx, no answer    -> wait: DeliveryPending, the batch waits
         Done or final drops the image's row; a final one keeps the batch going
-        (the engine shows that image as not available). Waiting is bounded
-        (MEDIA_RETRY_MIN_ATTEMPTS over MEDIA_RETRY_WINDOW_SECONDS), then the
-        image is given up, so capture never stalls on one image.
+        (the engine shows that image as not available). Waiting on an answered
+        failure is bounded (MEDIA_RETRY_MIN_ATTEMPTS over
+        MEDIA_RETRY_WINDOW_SECONDS), then the image is given up, so capture
+        never stalls on one image. A door never reached spends no try and
+        restarts the window; storage never reached spends no try, bounded by
+        MEDIA_UNREACHED_STORAGE_SECONDS.
         """
         waiting = [
             row[0]
@@ -202,9 +209,12 @@ class MediaUploadMixin:
             return  # another drainer finished it
         media_type, data = row[0], bytes(row[1])
         code, answer = wire.media(session_id, digest, len(data), media_type)
+        # Offline (a flight, a sleep): nothing reached the door, so the outage spends no try (B-5).
+        is_outage = code == 0 and getattr(wire, "is_last_request_unreached", False) is True
         if deleted_response(code, answer, session_id):
             raise SessionDeleted(session_id, newly=self.mark_deleted(session_id))
         status = answer.get("status") if code == 200 else None
+        is_storage_unreached = False
         if status == "upload":
             try:
                 target = _put_target(answer, data, getattr(wire, "base_url", ""))
@@ -216,8 +226,10 @@ class MediaUploadMixin:
                     return self._media_settled(session_id, digest)  # not an answer to follow
             if unresolved is not None:
                 failure, retryable = f"image storage host did not resolve ({unresolved})", True
+                is_storage_unreached = True
             else:
                 stored = wire.put(target[0], data, target[1])
+                is_storage_unreached = stored == 0 and getattr(wire, "is_last_request_unreached", False) is True
                 if 200 <= stored < 300 or (400 <= stored < 500 and stored not in (408, 429)):
                     return self._media_settled(session_id, digest)
                 failure, retryable = f"image upload to storage failed (http {stored})", (
@@ -237,8 +249,15 @@ class MediaUploadMixin:
             ).fetchone()
             if row is None:
                 return
-            attempts, first = row[0] + 1, row[1] if row[1] is not None else time.time()
-            if attempts >= MEDIA_RETRY_MIN_ATTEMPTS and time.time() - first >= MEDIA_RETRY_WINDOW_SECONDS:
+            now = time.time()
+            attempts, first = row[0] + 1, row[1] if row[1] is not None else now
+            if is_outage:  # the give-up window starts again once it answers
+                attempts, first, is_given_up = row[0], None, False
+            elif is_storage_unreached:
+                attempts, is_given_up = row[0], now - first >= MEDIA_UNREACHED_STORAGE_SECONDS
+            else:
+                is_given_up = attempts >= MEDIA_RETRY_MIN_ATTEMPTS and now - first >= MEDIA_RETRY_WINDOW_SECONDS
+            if is_given_up:
                 self.conn.execute(
                     "DELETE FROM media WHERE session_id=? AND sha256=?", (session_id, digest)
                 )

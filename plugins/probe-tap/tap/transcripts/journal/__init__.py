@@ -68,6 +68,7 @@ from .media.media import (
     MEDIA_MAX_BYTES as MEDIA_MAX_BYTES,
     MEDIA_RETRY_MIN_ATTEMPTS as MEDIA_RETRY_MIN_ATTEMPTS,
     MEDIA_RETRY_WINDOW_SECONDS as MEDIA_RETRY_WINDOW_SECONDS,
+    MEDIA_UNREACHED_STORAGE_SECONDS as MEDIA_UNREACHED_STORAGE_SECONDS,
     _SHA256_HEX as _SHA256_HEX,
     oversize_line_event as oversize_line_event,
     _rest_of_line as _rest_of_line,

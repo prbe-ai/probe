@@ -11,8 +11,8 @@ log = logging.getLogger(__name__)
 
 class Unresolved(Exception):
     """The PUT host did not resolve: no PUT is made, and the image waits like
-    any network failure (bounded by MEDIA_RETRY_*), since every attempt asks
-    the door for a fresh URL."""
+    storage never reached (spends no try, bounded by MEDIA_UNREACHED_STORAGE_SECONDS),
+    since every attempt asks the door for a fresh URL."""
 
 
 def _resolve_host(host: str) -> list[str]:

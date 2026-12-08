@@ -5,7 +5,7 @@ Covers:
   - re-pair auto-revokes the prior server-side device (AFTER the new pair
     succeeds), tolerates a 401/again-gone, warns-but-succeeds on a flaky
     revoke, and does NOT touch the old token when the new pair fails;
-  - `tap revoke` wipes local state even when the server call fails (offline).
+  - `tap revoke` keeps the token and local state until the server revokes it (C7).
 
 All network is mocked through tap.httpclient.post_json. The isolated fixture
 pins PROBE_BASE_URL (so pair skips iss-derivation) and points the probe CLI
@@ -269,42 +269,54 @@ def _seed_paired_state() -> None:
         storage.close()
 
 
-def test_revoke_wipes_local_even_when_server_fails(_isolated_plugin_dir: Path, capsys) -> None:
-    """A 5xx / network blip on the server-side revoke must not block the local
-    wipe — uninstall has to succeed offline. Token file, meta, and the queued
-    outbox are all cleared, and revoke still returns 0."""
+@pytest.mark.parametrize("answer", ["5xx", "offline"])
+def test_an_offline_revoke_keeps_the_token(_isolated_plugin_dir: Path, capsys, answer) -> None:
+    """C7: the token is kept until the server answers 2xx. Before, a failed revoke wiped it anyway,
+    so the device token stayed valid on the server and nothing here could revoke it again."""
     from tap import config as cfg
+    from tap import httpclient
     from tap.revoke import run
     from tap.storage import Storage
 
     _seed_paired_state()
+    calls: list[str] = []
 
     def fake_post(url, body, *, bearer=None, timeout=30.0):
         assert url.endswith("/agent-tap/revoke")
         assert bearer == "device-token"
+        calls.append(url)
+        if answer == "offline":
+            return httpclient.Response(0, b"", httpclient.Classification.RETRY, "network is unreachable")
         return _retry_response()
 
     with mock.patch("tap.revoke.httpclient.post_json", side_effect=fake_post):
         rc = run()
 
-    assert rc == 0
-    assert not cfg.token_file().exists(), "local token must be wiped even on server failure"
-    err = capsys.readouterr().err
-    assert "server-side revoke failed" in err
-
+    assert rc == 1
+    assert cfg.token_file().exists(), "kept: the revoke can be run again"
+    assert "device token is kept" in capsys.readouterr().err
     storage = Storage(cfg.state_db_path())
     try:
-        assert storage.get_meta("device_id") == ""
-        assert storage.get_meta("customer_id") == ""
-        assert storage.get_meta("paired_at") == ""
-        assert storage.outbox_row_count() == 0
+        assert storage.get_meta("device_id") == "dev-1"
+        assert storage.outbox_row_count() == 1
+    finally:
+        storage.close()
+
+    def ok(url, body, *, bearer=None, timeout=30.0):
+        return _success_response(b'{"ok":true}')
+
+    with mock.patch("tap.revoke.httpclient.post_json", side_effect=ok):
+        assert run() == 0
+    assert not cfg.token_file().exists(), "wiped once the server revoked it"
+    storage = Storage(cfg.state_db_path())
+    try:
+        assert storage.get_meta("device_id") == "" and storage.outbox_row_count() == 0
     finally:
         storage.close()
 
 
-def test_revoke_wipes_local_when_base_url_unset(_isolated_plugin_dir: Path, monkeypatch) -> None:
-    """No host on record (env cleared, none pinned) → we can't reach the server,
-    but the local wipe still happens and revoke returns 0."""
+def test_revoke_with_no_base_url_keeps_the_token(_isolated_plugin_dir: Path, monkeypatch, capsys) -> None:
+    """No host on record (env cleared, none pinned): the server cannot be asked, so nothing is wiped."""
     from tap import config as cfg
     from tap.revoke import run
 
@@ -317,8 +329,27 @@ def test_revoke_wipes_local_when_base_url_unset(_isolated_plugin_dir: Path, monk
     with mock.patch("tap.revoke.httpclient.post_json", side_effect=boom):
         rc = run()
 
-    assert rc == 0
-    assert not cfg.token_file().exists()
+    assert rc == 1
+    assert cfg.token_file().exists()
+    err = capsys.readouterr().err
+    assert err.count("PROBE_BASE_URL") == 1, "said once (note 11's nit)"
+    assert str(cfg.token_file()) in err, "how to clear it: it fails the same way every time (note 11)"
+
+
+def test_a_revoke_refused_by_a_proxy_says_how_to_clear_it(_isolated_plugin_dir: Path, capsys) -> None:
+    """Note 11: a lasting 4xx that is not the server's answer (a proxy's 403) fails every run; the only
+    way out, deleting the token file, is named. The token is still kept (the server was not asked)."""
+    from tap import config as cfg
+    from tap import httpclient
+    from tap.revoke import run
+
+    _seed_paired_state()
+    refused = httpclient.Response(403, b"", httpclient.Classification.POISON, "status 403")
+    with mock.patch("tap.revoke.httpclient.post_json", return_value=refused):
+        rc = run()
+    assert rc == 1 and cfg.token_file().exists()
+    err = capsys.readouterr().err
+    assert str(cfg.token_file()) in err and "revoke the device in the dashboard" in err
 
 
 def test_repair_and_uninstall_say_which_one_they_are(_isolated_plugin_dir: Path) -> None:
@@ -361,3 +392,18 @@ def test_repair_and_uninstall_say_which_one_they_are(_isolated_plugin_dir: Path)
 if __name__ == "__main__":
     import sys
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_a_rate_limited_revoke_is_retried_not_cleared_by_hand(_isolated_plugin_dir: Path, capsys) -> None:
+    """F8: a 429 (or a 408) is POISON to the drain but passes: no "fails the same way" advice."""
+    from tap import config as cfg
+    from tap import httpclient
+    from tap.revoke import run
+
+    _seed_paired_state()
+    limited = httpclient.Response(429, b"", httpclient.classify(429, False), "status 429")
+    with mock.patch("tap.revoke.httpclient.post_json", return_value=limited):
+        rc = run()
+    assert rc == 1 and cfg.token_file().exists()
+    err = capsys.readouterr().err
+    assert "this can be run again" in err and str(cfg.token_file()) not in err

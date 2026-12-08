@@ -460,6 +460,8 @@ def build_batch(
         }
         if e.get("timestamp"):
             entry["timestamp"] = e["timestamp"]
+        if e.get("uuid"):  # a record resent under its own uuid counts once
+            entry["uuid"] = e["uuid"]
         batch.append(entry)
     return batch
 

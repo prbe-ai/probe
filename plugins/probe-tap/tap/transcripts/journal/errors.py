@@ -159,6 +159,18 @@ def _retryable_status(code: int) -> bool:
     return code in (408, 429) or 300 <= code < 400 or 500 <= code < 600
 
 
+def _is_unreached(exc: Exception) -> bool:
+    """Nothing reached a server: the outbox's `unreachable` (B-5: a connect error, a TLS handshake, a
+    connect timeout). urllib wraps what fails before an answer (connect, handshake, send) in URLError;
+    a timeout or reset while reading the answer comes bare, may have reached the server, and is not this."""
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else None
+    if isinstance(reason, (socket.gaierror, ConnectionRefusedError, TimeoutError, ssl.SSLError)):
+        return True
+    return isinstance(reason, OSError) and reason.errno in {
+        errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH,
+    }
+
+
 def _network_interruption(exc: Exception) -> bool:
     """Only connectivity failures; malformed responses and local files stay errors."""
     if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, Exception):

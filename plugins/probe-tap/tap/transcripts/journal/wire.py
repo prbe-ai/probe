@@ -128,6 +128,8 @@ class Wire:
         # and the Probe service tell the session's agent one the server's registry wrote (R12).
         self.on_refusal = on_refusal
         self.last_request_retryable = False
+        #: The last request (ingest or storage PUT) never reached its server (`_is_unreached`): no answer.
+        self.is_last_request_unreached = False
         self.last_request_error = None
 
     def _forward_refusal(self, code: int, body: dict, path: str, sent: bytes | None) -> None:
@@ -150,7 +152,7 @@ class Wire:
 
     def _request(self, path: str, body: bytes | None = None) -> tuple[int, dict]:
         sent = body
-        self.last_request_retryable = False
+        self.last_request_retryable = self.is_last_request_unreached = False
         self.last_request_error = None
         request = urllib.request.Request(
             self.base_url + path,
@@ -184,6 +186,7 @@ class Wire:
             return exc.code, body
         except (OSError, ValueError) as exc:
             self.last_request_retryable = _network_interruption(exc)
+            self.is_last_request_unreached = _is_unreached(exc)
             cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
             self.last_request_error = type(cause).__name__
             return 0, {"detail": str(exc)}
@@ -238,7 +241,7 @@ class Wire:
         gave, with exactly its headers (the store refuses a body, length, type
         or checksum other than the signed ones). Never the bearer token: the
         URL is the credential. The HTTP status, or 0 without a response."""
-        self.last_request_retryable = False
+        self.last_request_retryable = self.is_last_request_unreached = False
         self.last_request_error = None
         request = urllib.request.Request(url, data=data, headers=headers, method="PUT")
         try:
@@ -252,6 +255,7 @@ class Wire:
             return exc.code
         except (OSError, ValueError) as exc:
             self.last_request_retryable = _network_interruption(exc)
+            self.is_last_request_unreached = _is_unreached(exc)
             cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
             self.last_request_error = type(cause).__name__
             return 0
@@ -260,6 +264,7 @@ from .errors import (  # noqa: E402 -- pieces need each other; the front door lo
     ReconciliationRequired,
     SessionDeleted,
     _network_interruption,
+    _is_unreached,
     _request_failure,
     _retryable_status,
     deleted_response,
