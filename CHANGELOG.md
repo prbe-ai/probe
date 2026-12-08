@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.814.0
+
+- **Antigravity installed outside `~/.local/bin` is recorded again.** The Probe service looked for `agy` only on its own short PATH, so an `agy` installed with Homebrew, the installer's `--dir` or a link into the App had every hook event refused and its chats recorded nothing. The service now looks for `agy` on your login shell's PATH (read at most once a minute, and only when a hook is not already recognised), still trusting only the exact folder holding `agy`.
+- **Run writes are kept while Probe is down.** `probe run set`, `run expect`, `run move`, `link`, `log --sync`,
+  `log --derived`, `metrics backfill`, `span add --sync`, `artifact add --sync --uri`, `edge add`, `views create`/`rename`/`update`, `run edit --yes`, `run revert` and the link write of
+  `probe import wandb` are queued when Probe is unreachable or answers 5xx, sent under the same key, and land once
+  it answers. A run named by its id is not read first when Probe is down. A run petname, or an `edge add` end's
+  slug or petname, that Probe could not look up is queued as typed and looked up when the write is sent; a
+  `name:` ref, an `id:` that is not a uuid and a ref no lookup could answer (a space, a `/`, `key=value`) are
+  refused. These still need Probe and say so in one line, exit 1: `run move --to`, `run set --status` (never
+  queued: a late correction could close a run reopened since), an experiment version, `trial expand`,
+  `trial add` and `trial reconcile` (their files would stay on this machine, and a job's `harbor` record
+  needs Probe's checks), `artifact add --sync` of a local file (use `--async` to queue it with its bytes) and the status
+  `probe import wandb` sets. A queued `run edit` is not waited on. A queued write whose petname lookup Probe does
+  not answer at send time stays queued instead of failing.
+
 ## 0.813.0
 
 - **A slowed team is told even when the slow-down comes while finishing.** When Probe slows a team's metric writes, the SDK now says so once while `finish()` or `probe run end` waits for the queue, and before it returns, even if a later write landed in between. Before, a run that ended while slowed never said why its points waited.
