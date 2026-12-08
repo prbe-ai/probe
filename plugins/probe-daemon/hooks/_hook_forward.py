@@ -110,6 +110,18 @@ LIFEBOAT_DIR = (".local", "state", "probe", "lifeboat")
 LIFEBOAT_WRAPPER = "lifeboat.sh"
 LIFEBOAT_STAMP = "session.stamp"
 LIFEBOAT_EVERY_S = 3600.0
+#: The newest frozen hand-off, a byte copy of the CLI's (`make sync-lifeboat-handoff`), placed as the
+#: lifeboat's `current/handoff.py` when that holds an older HANDOFF_VERSION (`place_lifeboat_handoff`).
+LIFEBOAT_HANDOFF = "_lifeboat_handoff.py"
+LIFEBOAT_CURRENT = ("current", "handoff.py")
+#: When the hook last started a hand-off placement (`start_lifeboat_handoff_placement`): at most one an hour.
+LIFEBOAT_PLACE_STAMP = "handoff-place.stamp"
+#: The forwarder's own argument for its detached placement child (the last lines of this file).
+PLACE_HANDOFF_ARG = "--place-lifeboat-handoff"
+LIFEBOAT_ACTED_STAMP = ".acted"
+UNINSTALL_BARRIER = (".local", "state", "probe", "uninstall", "barrier.json")
+#: The lifeboat's own rule (`probe.service.updater.lifeboat._HANDOFF_VERSION`), read in a file's head.
+HANDOFF_VERSION_HEAD = 128 * 1024
 #: A Codex session's hooks run (`hooks/probe-hooks-trust.sh` of the capture plugin reads it): its
 #: start and prompts touch `$XDG_STATE_HOME/probe/hooks/alive/<session id>`, kept HEARTBEAT_KEEP_S.
 HEARTBEAT_LANES = ("session-start", "prompt")
@@ -400,6 +412,115 @@ def launch_lifeboat() -> bool:
         return False
 
 
+def read_handoff_version(path: str) -> "int | None":
+    """`HANDOFF_VERSION = N` as a hand-off file spells it (read, never imported), or None."""
+    import re  # noqa: PLC0415
+
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(HANDOFF_VERSION_HEAD)
+    except OSError:
+        return None
+    found = re.search(rb"^HANDOFF_VERSION(?:\s*:\s*int)?\s*=\s*(\d+)\s*(?:#.*)?$", head, re.MULTILINE)
+    return int(found.group(1)) if found else None
+
+
+def _handoff_placement_due() -> bool:
+    """The quick part of `place_lifeboat_handoff`'s checks (no process, no self-test): a lifeboat the CLI
+    made, private, no uninstall running, and this plugin's copy newer than its `current/handoff.py`."""
+    home = os.path.expanduser("~")
+    folder = os.path.join(home, *LIFEBOAT_DIR)
+    slot = os.path.join(folder, LIFEBOAT_CURRENT[0])
+    target = os.path.join(slot, LIFEBOAT_CURRENT[1])
+    if not os.path.isfile(target) or not _private(folder) or not _private(slot):
+        return False
+    if os.path.exists(os.path.join(home, *UNINSTALL_BARRIER)):
+        return False
+    mine, theirs = read_handoff_version(os.path.join(_HERE, LIFEBOAT_HANDOFF)), read_handoff_version(target)
+    return mine is not None and theirs is not None and mine > theirs
+
+
+def start_lifeboat_handoff_placement() -> bool:
+    """T13 (b), from the session-start hook: when the lifeboat's hand-off is older than this plugin's
+    copy, start `place_lifeboat_handoff` in a detached child (this file run with PLACE_HANDOFF_ARG) and
+    return at once, at most once an hour. The hook never waits on the copy's self-test (hooks never
+    block). True when a child was started. Never raises."""
+    try:
+        if not _handoff_placement_due():
+            return False
+        folder = os.path.join(os.path.expanduser("~"), *LIFEBOAT_DIR)
+        stamp = os.path.join(folder, LIFEBOAT_PLACE_STAMP)
+        if _fresh(stamp, LIFEBOAT_EVERY_S):
+            return False
+        with open(stamp, "a"):
+            pass
+        os.utime(stamp, None)
+        import subprocess  # noqa: PLC0415
+
+        env = {k: v for k, v in os.environ.items() if k not in OWNED_ENV}
+        subprocess.Popen(  # noqa: S603 -- this file, run as the detached placement child
+            [sys.executable, "-I", "-S", os.path.abspath(__file__), PLACE_HANDOFF_ARG], stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, cwd="/", close_fds=True,
+            start_new_session=True,
+        )
+        return True
+    except Exception:  # noqa: BLE001 -- fail open: the session goes on, the keeper runs the old copy
+        return False
+
+
+def place_lifeboat_handoff() -> bool:
+    """T13: a machine whose own release can never finish an update (hand-off v6's 300 s uv cap on a
+    slow link) runs only that release's code; this plugin updates apart from it. When the lifeboat's
+    `current/handoff.py` (which its keeper runs every minute) is older than this plugin's copy, the
+    copy takes its place -- only on a machine the CLI gave a lifeboat (never created here), not while
+    an uninstall runs, and only once it passes `--selftest` (the wrapper falls back to `known-good/`
+    if it fails under its own pythons). Runs only in the detached child `start_lifeboat_handoff_placement`
+    starts, never in a hook (its self-test takes seconds). True when it was placed. Never raises."""
+    trial = None
+    try:
+        home = os.path.expanduser("~")
+        folder = os.path.join(home, *LIFEBOAT_DIR)
+        slot = os.path.join(folder, LIFEBOAT_CURRENT[0])
+        target = os.path.join(slot, LIFEBOAT_CURRENT[1])
+        source = os.path.join(_HERE, LIFEBOAT_HANDOFF)
+        if not _handoff_placement_due():  # the hook's own quick checks, so the two never drift
+            return False
+        mine = read_handoff_version(source)
+        with open(source, "rb") as handle:
+            data = handle.read()
+        trial = os.path.join(slot, f".{LIFEBOAT_CURRENT[1]}.{os.getpid()}.plugin")
+        fd = os.open(trial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        import subprocess  # noqa: PLC0415
+
+        done = subprocess.run(  # noqa: S603 -- this plugin's own copy of the frozen hand-off
+            [sys.executable, "-I", "-S", trial, "--selftest"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20, check=False,
+        )
+        if done.returncode != 0:
+            return False
+        # Read again after the self-test's seconds: a CLI may have placed a newer copy, or an uninstall begun.
+        theirs = read_handoff_version(target)
+        if theirs is None or mine <= theirs or os.path.exists(os.path.join(home, *UNINSTALL_BARRIER)):
+            return False
+        os.replace(trial, target)
+        trial = None
+        try:
+            os.unlink(os.path.join(slot, LIFEBOAT_ACTED_STAMP))  # proof is per copy (`lifeboat._place`)
+        except OSError:
+            pass
+        return True
+    except Exception:  # noqa: BLE001 -- fail open: the session goes on, the keeper runs the old copy
+        return False
+    finally:
+        if trial is not None:
+            try:
+                os.unlink(trial)
+            except OSError:
+                pass
+
+
 def heartbeat(lane: str, payload: dict) -> None:
     """Prove to the capture plugin that Probe's hooks run in this Codex session (its `PLUGIN_ROOT`):
     `$XDG_STATE_HOME/probe/hooks/alive/<session id>`, touched; a session start prunes old ones."""
@@ -483,6 +604,8 @@ def forward(root: str, lane: str, options: list, payload: bytes, *, deadline: fl
     heartbeat(lane, parsed)
     if service_off(os.environ):
         return 0  # never ask, start or spool: Probe's hooks are switched off here
+    if lane == "session-start":
+        start_lifeboat_handoff_placement()
     try:
         cwd = os.getcwd()
     except OSError:
@@ -586,3 +709,7 @@ def forward_wait(root: str, payload: bytes, *, until: float, harness: "str | Non
             continue  # nothing yet: the next slice
         return emit(answer)
     return 0
+
+
+if __name__ == "__main__" and sys.argv[1:] == [PLACE_HANDOFF_ARG]:
+    sys.exit(0 if place_lifeboat_handoff() else 1)
