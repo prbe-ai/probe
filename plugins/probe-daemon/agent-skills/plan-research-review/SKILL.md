@@ -226,7 +226,7 @@ team's Probe history in a public repo: ask before committing it.
 3. **Provenance map** - the Step 2 table.
 4. **Decision ledger** - id, value, source (researcher D<N>, `repo:path:line`, paper §).
 5. **Approved deviations** - reason and approving D-number.
-6. **Steps** - at most 6. Combine related work and put reproduction first when relevant.
+6. **Steps** - at most 10. Combine related work and put reproduction first when relevant.
    Use plain step names as `###` headings. Give each step its config, seeds, compute, cost,
    a stable lowercase `Stage: <key>`, and one short, checkable `Done when:` sentence on one line.
    Use `##` for overall cost, checks and other side sections.
