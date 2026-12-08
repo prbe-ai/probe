@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import contextlib
+import hashlib
 import math
 import time
 import uuid
@@ -40,6 +41,9 @@ RESTART_UNTIMED = "off_times_unreadable"  # its `.offtimes` is there and does no
 RESTART_WRONG_FILE = "wrong_file"  # another file of it is there too (R8): which one is the chat is not known
 RESTART_REFUSED = "refused"  # the server's 409 for the restart batch (another device's session, ...)
 RESTART_NOTHING_VOUCHED = "nothing_vouched"  # every line would be read past: the server keeps what it has
+#: Its agent ended while Probe is off, and no anchor line ties the new file's bytes to the part written before Probe
+#: went off (alerts 12-07 T12): no line of it is sent; the caller finalizes the server's copy as it is.
+RESTART_UNTIED = "untied"
 #: Lines from before Probe kept off times would be read past while the server holds a copy, and the server
 #: cannot keep its copy under the new stream (no `accepts.restart_keeps_previous`): the new stream would
 #: hide what the server already has, so the server keeps it (12-02 plan T5, D2).
@@ -58,6 +62,7 @@ RESTART_WORDS = {
     RESTART_WRONG_FILE: "another file of it is there too",
     RESTART_REFUSED: "the server refused the fresh copy",
     RESTART_NOTHING_VOUCHED: "every line may have been written while Probe was off",
+    RESTART_UNTIED: "its new file cannot be tied to what was written before Probe went off",
     RESTART_KEEPS_HISTORY: "the server keeps its earlier copy",
 }
 
@@ -76,6 +81,7 @@ class RestartMixin:
         should_finalize: bool = False,
         should_send_images: bool = False,
         should_keep: bool = False,
+        is_ended_off: bool = False,
     ) -> bytes | None:
         """The session's file changed under what was sent (`SourceRewritten`): send it whole again as a new
         stream naming the server's (`replaces_stream_id`, its first batch only). Every line Probe cannot
@@ -85,8 +91,11 @@ class RestartMixin:
         so a retry after a crash sends that same batch. `should_keep`: kept whatever its times say (its stream
         was sent from another file). `should_finalize`: its agent ended, so the chat is finalized once sent
         (saved as its `finalize_requested`: a request an earlier loop left never carries on). Returns it (None:
-        nothing to send yet).
-        RestartRefused (`RESTART_*`) when it cannot be done: parked."""
+        nothing to send yet). `is_ended_off`: its agent ended while Probe is off for it (alerts 12-07 T12): its
+        off stretch stays open, only lines before its anchor line AND stamped before the stretch's padded start
+        are sent, and the gap must reopen at the file's end before any upload (`GAP_REOPEN_STATE`).
+        RestartRefused (`RESTART_*`) when it cannot be done: parked (`RESTART_UNTIED`/`RESTART_NOTHING_VOUCHED`
+        with `is_ended_off`: finalized as sent, `finalize_as_sent`)."""
         accepts = remote.get("accepts")
         if not (isinstance(accepts, dict) and accepts.get("restart") is True):
             raise RestartRefused(RESTART_NOT_OFFERED)
@@ -97,8 +106,10 @@ class RestartMixin:
             raise RestartRefused(RESTART_NO_STREAM)
         # The gap file too: a verdict that stood down (an older service gates) carries none of its gaps.
         gaps = capture_gate.normalized([*gaps, *capture_gate.read_gaps(session_id)])
-        if capture_gate.is_open(gaps) or capture_gate.is_off(session_id):
+        is_off_now = capture_gate.is_open(gaps) or capture_gate.is_off(session_id)
+        if is_off_now and not is_ended_off:
             raise RestartRefused(RESTART_GAP_OPEN)
+        is_held = is_off_now and is_ended_off
         if state.get("deleted"):
             raise SessionDeleted(session_id, newly=False)
         previous = state.get(RESTART_STATE) if isinstance(state.get(RESTART_STATE), dict) else {}
@@ -110,7 +121,7 @@ class RestartMixin:
         size = complete_line_end(path, path.stat().st_size)  # a line still being written is read later
         begun = state.get(COPY_BEGUN_STATE)
         is_known = type(begun) in (int, float) and math.isfinite(begun)
-        since, stretches, anchors, folded = _load_vouched_times(session_id, gaps)
+        since, stretches, anchors, folded = _load_vouched_times(session_id, gaps, is_held=is_held)
         scanned = prefix_hash(path, size)
         # Stretches that ended by `since` hold no line `since` does not (in any file): dropped here, and from
         # the record once this restart is saved.
@@ -118,13 +129,27 @@ class RestartMixin:
         stretches, anchors = stretches[len(dead):], anchors[len(dead):]
         # Where each stretch began, by position, when its anchor line is there once (the time rule else).
         anchor_ends = off_times.find_anchor_ends(path, anchors, size)
+        held = None
+        if is_held and stretches and stretches[-1][1] is None:
+            # Still off (T12): a line goes only when the open stretch's anchor ties it to before Probe went off,
+            # and stamped before the stretch's padded start (no anchor lifts that); the rest is read past.
+            held = get_held_from(anchor_ends)
+            if held is None:
+                raise RestartRefused(RESTART_UNTIED)
+            anchor_ends = [*anchor_ends[:-1], None]  # earlier stretches keep their anchors; the open one its pad
+        elif is_held:
+            raise RestartRefused(RESTART_NOTHING_VOUCHED)  # off, and no stretch here times when it went off
         skipped = off_times.find_off_ranges(path, stretches, since, anchor_ends, size)
-        if size and capture_gate.normalized(skipped) == [[0, size]]:
+        if held is not None and held < size:
+            skipped = capture_gate.normalized([*skipped, [held, size]])
+        if size and is_covered(skipped, size):
             raise RestartRefused(RESTART_NOTHING_VOUCHED)
         # The server's copy holds lines from before `since` (by when it began, else by this file): a whole
         # restart would drop them, so it keeps that copy, however the file reads now.
+        # A held restart reads past lines the server holds (inside the off stretch's pad): it keeps that copy too.
         keeps_previous = int(stream.get("source_byte_end") or 0) > 0 and (
-            should_keep or not is_known or begun < since or (bool(skipped) and off_times.is_begun_before(path, since, size)))
+            should_keep or held is not None or not is_known or begun < since
+            or (bool(skipped) and off_times.is_begun_before(path, since, size)))
         if keeps_previous and accepts.get(KEEPS_PREVIOUS_OFFER) is not True:
             # Lines from before `since` are read past: the engine would rebuild the chat without them (DESIGN.md, D2).
             raise RestartRefused(RESTART_KEEPS_HISTORY)
@@ -170,6 +195,11 @@ class RestartMixin:
                                     off_times.FOLDED_KEY: folded + len(dead),
                                     SCANNED: {"stream_id": state["stream_id"], "end": size, "sha256": scanned},
                                     TIMED_OFF: {"at": 0, "off": False}}
+            if held is not None:
+                # Nothing past the scanned end is sent while the stretch stays open (`get_restart_held`), and the
+                # caller reopens the gap there before any upload (`GAP_REOPEN_STATE`, `clear_gap_reopen`).
+                state[RESTART_STATE][HELD_STATE] = {"from": size, "off_at": stretches[-1][0]}
+                state[GAP_REOPEN_STATE] = {"stream_id": state["stream_id"], "at": size}
             if keeps_previous:
                 state.pop(COPY_BEGUN_STATE, None)  # kept for good: every later restart keeps it too
             else:
@@ -188,6 +218,38 @@ class RestartMixin:
                 off_times.save_folded(session_id, dead, folded)  # not folded: kept, the next restart folds
         return body
 
+
+    def finalize_as_sent(self, session_id: str) -> bytes | None:
+        """Its agent ended while Probe is off and its rewritten file cannot be tied to what was sent (T12,
+        `RESTART_UNTIED`/`RESTART_NOTHING_VOUCHED`): stage a batch finalizing the server's copy as it is,
+        sending no line. A batch already pending goes first. None: finalized already, or nothing sent."""
+        with self.transaction():
+            state = self.get(session_id)
+            if state is None or state.get("finalized") or state.get("last_seq", -1) < 0:
+                return None
+            if state.get("deleted"):
+                raise SessionDeleted(session_id, newly=False)
+            pending = self.pending(session_id)
+            if pending:
+                return pending
+            protocol = _stream_protocol(state)
+            module = self._fragment_builder(protocol)
+            version = _stream_fragment_version(state, module) if module is not None else None
+            encoded = canonical_payload(_scrub_content(make_finalize_body(state, protocol, version)))
+            self.conn.execute("INSERT INTO pending(session_id,body,digest) VALUES(?,?,?)",
+                              (session_id, encoded, hashlib.sha256(encoded).hexdigest()))
+            state["finalize_requested"] = True
+            self._save(state)
+            return encoded
+
+    def clear_gap_reopen(self, session_id: str, stream_id: str) -> None:
+        """The gap of restarted stream `stream_id` reopened at its scanned end (`GAP_REOPEN_STATE`): uploads go on."""
+        with self.transaction():
+            state = self.get(session_id)
+            reopen = state.get(GAP_REOPEN_STATE) if state is not None else None
+            if isinstance(reopen, dict) and reopen.get("stream_id") == stream_id:
+                state.pop(GAP_REOPEN_STATE, None)
+                self._save(state)
 
     def refuse_restart(self, session_id: str, body: bytes) -> None:
         """The server answered the restart batch `body` 409: drop it and say so in its restart state, so
@@ -285,7 +347,7 @@ def get_restart_vouch(state: dict) -> dict | None:
     """What a restarted stream's timed lines are judged by again as they are staged (`off_times.is_time_off`)."""
     restart = state.get(RESTART_STATE)
     vouch = restart.get("vouch") if isinstance(restart, dict) else None
-    return vouch if isinstance(vouch, dict) else None
+    return get_closed_vouch(state, vouch) if isinstance(vouch, dict) else None
 
 
 def add_replaced_stream(state: dict, body: dict) -> None:
@@ -335,14 +397,15 @@ def get_restart_text(state: dict) -> str:
             "its off times read past")
 
 
-def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list, int]:
+def _load_vouched_times(session_id: str, gaps: list, *, is_held: bool = False) -> tuple[float, list, list, int]:
     """`(since, stretches, anchors, folded)` of the session's `.offtimes`, under its gap-file lock. A gap it
     never timed (an older writer's, or a time not kept) moves `since` to now; a stretch still open there
     (closed by a writer that did not time it) closes now. Saved, so a later restart vouches no further
     and no stretch vouched here grows; used as computed even when the save fails. RestartRefused when a
-    gap opened since the restart looked (`RESTART_GAP_OPEN`): its stretch is not closed here."""
+    gap opened since the restart looked (`RESTART_GAP_OPEN`): its stretch is not closed here. `is_held` (its
+    agent ended while off, T12): an open stretch stays open, here and in the record."""
     with capture_gate.locked(session_id):
-        if capture_gate.is_open(capture_gate.read_gaps(session_id)) or capture_gate.is_off(session_id):
+        if not is_held and (capture_gate.is_open(capture_gate.read_gaps(session_id)) or capture_gate.is_off(session_id)):
             raise RestartRefused(RESTART_GAP_OPEN)
         try:
             record = off_times.load_off_times(session_id)
@@ -354,7 +417,7 @@ def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list,
         stretches = [list(s) for s in record["stretches"]] if record else []
         anchors = off_times.get_anchors(record) if record else []
         folded = record.get(off_times.FOLDED_KEY, 0) if record else 0
-        is_open = bool(stretches) and stretches[-1][1] is None
+        is_open = bool(stretches) and stretches[-1][1] is None and not is_held
         since = now if is_untimed else float(record["since"]) if record else off_times.save_off_times_start()
         saved = off_times.save_off_time(session_id, since=since, on_at=now if is_open else None, is_restarted=True)
         if saved is not None:
@@ -365,9 +428,10 @@ def _load_vouched_times(session_id: str, gaps: list) -> tuple[float, list, list,
             stretches[-1][1] = max(now, held if type(held) in (int, float) else now)
         return since, stretches, anchors, folded if type(folded) is int else 0
 
+from .ended_off import GAP_REOPEN_STATE, HELD_STATE, get_closed_vouch, get_held_from, is_covered, make_finalize_body  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..ensure import CARRIED_GAPS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..errors import ReconciliationRequired, RestartRefused, SessionDeleted, SourceRewritten  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..harness import CALL_MODELS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
-from ..integrity import EMPTY_HASH, complete_line_end, prefix_hash  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..integrity import EMPTY_HASH, _scrub_content, canonical_payload, complete_line_end, prefix_hash  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..missing_source import SOURCE_GONE_AT, SOURCE_GONE_NOTE  # noqa: E402 -- pieces need each other; the front door loads this one first
-from ..stream_protocol import _record_terms, negotiate  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..stream_protocol import _record_terms, _stream_fragment_version, _stream_protocol, negotiate  # noqa: E402 -- pieces need each other; the front door loads this one first

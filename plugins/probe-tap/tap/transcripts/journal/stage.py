@@ -67,6 +67,10 @@ class StageMixin:
             stale = get_stale_gaps(state, path)
             # A restarted stream's older gaps are the old file's bytes: read past here by their times.
             skip = [gap for gap in gate.gaps if gap not in stale] if stale else gate.gaps
+            held = get_restart_held(state)
+            if held is not None:
+                # An ended chat restarted while Probe is off (T12): nothing past its scanned end while it stays off.
+                skip = capture_gate.normalized([*skip, [held, None]])
             carried = capture_gate.normalized(state.get(CARRIED_GAPS_STATE) or [])
             if carried:
                 # An account switch: what this computer sent another team of this chat stays there.
@@ -456,6 +460,7 @@ from .media.media import (  # noqa: E402 -- pieces need each other; the front do
     named_media,
     oversize_line_event,
 )
+from .restart.ended_off import get_restart_held  # noqa: E402 -- pieces need each other
 from .restart.restart import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     add_replaced_stream,
     get_restart_scanned,

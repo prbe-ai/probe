@@ -43,6 +43,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .line_identity import get_canonical_digest, get_unmigrated_bytes
 from .pinned import open_transcript
 
 OFF_TIMES_SUFFIX = ".offtimes"
@@ -60,6 +61,8 @@ _MILLISECONDS_FROM = 10**11
 ANCHORS_KEY = "anchors"
 #: A line longer than this is never an anchor: hashing it would stall the look that opens a gap.
 MAX_ANCHOR_BYTES = 4 * 1024 * 1024
+#: How much longer (or shorter) a rewritten anchor line may read than the line saved (alerts 12-07 T12).
+MIGRATION_SLACK_BYTES = 512
 _ANCHOR_CHUNK = 64 * 1024
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 #: The record's key for where its last stretch's gap began, while a later off may reopen that stretch.
@@ -68,6 +71,8 @@ LAST_MARK_KEY = "last_mark"
 FOLDED_KEY = "folded"
 #: The record's key for the end a reopened last stretch had: it never closes sooner (a clock set back).
 HELD_UNTIL_KEY = "held_until"
+#: An anchor's key for its line's canonical digest (`line_identity`): the same line in a migrated copy.
+CANONICAL_KEY = "canonical"
 #: Past this many stretches the oldest fold into `since` (their lines held back, never sent).
 MAX_STRETCHES = 4096
 
@@ -142,7 +147,7 @@ def save_off_time(
     is_open = bool(stretches) and stretches[-1][1] is None
     if off_at is not None and not is_open:
         kept = anchor if _is_anchor(anchor) and type(mark) is int and mark > 0 else None
-        if kept is not None and mark == last_mark and kept == anchors[-1]:
+        if kept is not None and mark == last_mark and _is_same_anchor(kept, anchors[-1]):
             # Its gap starts where the last one's did, after the same line: nothing was written between.
             # Its end stays held: a clock set back never ends it sooner than it did.
             held = max(float(held or 0), float(stretches[-1][1]))
@@ -248,7 +253,11 @@ def load_anchor(path: object, mark: object) -> dict | None:
         return None
     if len(line) != mark - start or get_line_time(line) is None:
         return None  # a line naming no time (a blank, `{}`) is too easily another line
-    return {"sha256": hashlib.sha256(line).hexdigest(), "length": len(line)}
+    anchor = {"sha256": hashlib.sha256(line).hexdigest(), "length": len(line)}
+    canonical = get_canonical_digest(line)
+    if canonical is not None:
+        anchor[CANONICAL_KEY] = canonical  # found again in a copy Codex rewrote (`find_anchor_ends`, T12)
+    return anchor
 
 
 def _find_line_start(handle, newline: int) -> int | None:
@@ -406,29 +415,49 @@ def _get_anchor_ends(vouch: dict, offset: int | None) -> list[tuple[list, int | 
             for index, stretch in enumerate(vouch.get("stretches") or ())]
 
 
+def _is_same_anchor(anchor: dict, other: dict | None) -> bool:
+    """One line's anchor, whichever tap saved it (one before 0.10.104 kept no canonical digest)."""
+    drop = lambda a: {k: v for k, v in (a or {}).items() if k != CANONICAL_KEY}  # noqa: E731
+    return other is not None and drop(anchor) == drop(other)
+
+
 def find_anchor_ends(path: Path, anchors: list, size: int | None = None) -> list:
     """Where each anchor line (`load_anchor`) ends in `path`'s first `size` bytes when it is there exactly
-    once; None when it is not, or twice or more (which one is not known: the time rule)."""
-    wanted: dict[int, list[int]] = {}
+    once; None when it is not, or twice or more (which one is not known: the time rule). A line Codex
+    rewrote (`codex migrate-rollouts`) is the same line by its canonical digest, or its bytes without what
+    the migration inserted (`line_identity`, alerts 12-07 T12)."""
+    by_bytes: dict[tuple[int, str], list[int]] = {}
+    by_canonical: dict[str, list[int]] = {}
     for index, anchor in enumerate(anchors):
         if _is_anchor(anchor):
-            wanted.setdefault(anchor["length"], []).append(index)
+            by_bytes.setdefault((anchor["length"], anchor["sha256"]), []).append(index)
+            if isinstance(anchor.get(CANONICAL_KEY), str):
+                by_canonical.setdefault(anchor[CANONICAL_KEY], []).append(index)
     ends: list = [None] * len(anchors)
-    if not wanted:
+    if not by_bytes:
         return ends
+    lengths = {length for length, _sha in by_bytes}
+    # A migration grows a line by a few bytes (`ordinal`, a `null` or two): only lines near an anchor's length
+    # are parsed for their canonical digest.
+    shortest, longest = min(lengths) - MIGRATION_SLACK_BYTES, max(lengths) + MIGRATION_SLACK_BYTES
     counts = [0] * len(anchors)
     with open_transcript(path) as handle:  # a pinned one: never a link or FIFO (`pinned`)
         for offset, line, length in _read_lines(handle):
             if size is not None and offset + length > size:
                 break
-            indexes = wanted.get(length)
-            if not indexes or len(line) != length:
+            if len(line) != length or not shortest <= length <= longest:
                 continue
-            digest = hashlib.sha256(line).hexdigest()
-            for index in indexes:
-                if anchors[index]["sha256"] == digest:
-                    counts[index] += 1
-                    ends[index] = offset + length
+            found: set[int] = set()
+            if length in lengths:
+                found.update(by_bytes.get((length, hashlib.sha256(line).hexdigest()), ()))
+            unmigrated = get_unmigrated_bytes(line)
+            if unmigrated != line and len(unmigrated) in lengths:
+                found.update(by_bytes.get((len(unmigrated), hashlib.sha256(unmigrated).hexdigest()), ()))
+            if by_canonical and line.startswith(b"{"):
+                found.update(by_canonical.get(get_canonical_digest(line) or "", ()))
+            for index in found:  # one line counts once per anchor, however it matched
+                counts[index] += 1
+                ends[index] = offset + length
     return [end if counts[index] == 1 else None for index, end in enumerate(ends)]
 
 
