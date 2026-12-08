@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.818.0
+
+- **`probe notes create` takes `--text`.** A sub-note's starting body can be given as literal text, so the Probe daemon's writer (which can't pipe or heredoc into a probe command) can create a sub-note with its body in one call. The daemon's refusal of a heredoc or pipe into a probe command now says to pass the text with a flag or a FILE instead of calling a lone command chained.
+- **`--json` on the sign-in, context and session commands.** `login`, `logout`, `context list|show|use|delete`,
+  `token revoke`, `session state|default|control|initialize|owed|export|delete|home set|show|clear`,
+  `statusline install`, `update` and `capy sync|disconnect` take `--json` and print one JSON value. `login --json`
+  prints the account and team it signed in to; it never waits on a browser, so without `--token` it says to pass one
+  (or `--endpoint-only`), or to sign in with `probe wizard --action login --json`. `logout --json` says whether the
+  key was revoked, and the line an agent relays about it comes inside the value as `notices`, never as a second
+  line on stdout. `update --json` prints once, at the end, which versions moved from what to what, and
+  `update --check --json` lists each part's installed and latest version. `session delete --json` never asks: a
+  session not yet asked for says to run it in a terminal. A refused value (`session state sideways`) or a failed
+  write is an error, never a text line on stdout.
+- **Launcher 0.59.0.** `npx probe-research` passes `--json` through to `login`, `logout`, `session control`,
+  `session default` and `update`.
+- **`--json` on the daemon, MCP, outbox and import commands.** `approvals`, `deny`, `daemon install`,
+  `companion authorize|feedback`, `mcp status|env|headers|tools|call|token set|token unset`, `outbox
+  drain|retry|discard|adopt|pause|resume`, `flush`, `sync`, `backfill`, `import wandb`, `feedback send|flush`,
+  `service check-now` and `wandb discover|login|key set|key status` take `--json` and print one JSON value: the
+  counts an outbox drain delivered and left, the questions waiting for an answer, the feedback record and whether
+  it went. A refusal is one error object. Nothing waits under `--json`: `approvals` lists without asking,
+  `mcp token set` says to pass `--token` and `companion authorize` to run with `--no-browser` instead of opening
+  a browser, `wandb key set` and `wandb login` name `--key` or `WANDB_API_KEY` instead of the hidden key prompt, and
+  `backfill` needs its folder. Inside the Probe daemon, `draft edit`, `file preview`, `mcp tools|call` and
+  `feedback send` take `--json` too and print the CLI's own value or error object.
+- **Launcher 0.60.0.** `npx probe-research` passes `--json` through to `wandb discover`, `wandb key set`,
+  `wandb key status` and `wandb login`.
+- **`probe notes find --all` searches every note of an entity.** It ranks matching paragraphs from the main note and all its sub-notes together, each labelled with the note it is in, so a full entity's evidence can be found without opening each tab. `probe notes list` now says how many sub-notes there are (`count`), how much room each has left (`remaining_tokens`), and, when every slot is used, that the list is complete and how to make room without deleting a sub-note.
+
 ## 0.817.0
 
 - **`--json` on the notes and summary commands.** `notes show|write|append|edit|create|rename|delete|checkout|push|
