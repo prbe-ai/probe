@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.817.0
+
+- **`--json` on the notes and summary commands.** `notes show|write|append|edit|create|rename|delete|checkout|push|
+  team|status|sync|audit-advisory`, `summary checkout|push|edit|append`, `visuals set`, `draft edit` and `agent-rules
+  refresh` take `--json`. `notes show` and `notes team` print the note as `text` with its version; writes add the
+  note's `id`, its page's `url` and whether it was sent or queued (`delivery`); a note change that could be neither
+  sent nor kept is an error, never a success. Every refusal (an `--old` that matches nothing, a note that moved, a
+  page over its limit) prints one error object. Nothing waits under `--json`: `notes delete` says to pass `--yes`,
+  and `notes write` with no text and a terminal on stdin says to give `--text`, a file, or pipe it in
+  (`notes write -` still reads piped text).
+- **Launcher 0.58.0: a one-prompt install inside Antigravity (agy) names Antigravity and runs CLI 0.814.0 or newer.** The npm launcher on npm was still 0.57.0, which has no Antigravity row, so a sign-in started in agy reached the approval page and the install analytics as "no agent", and an older Probe already on the computer ran the install as it was. 0.58.0 ships the Antigravity row and raises the CLI the agent's calls and the sign-in run to 0.814.0, the first release that installs into agy, finishes its setup on update, picks a resumed chat back up and trusts an agy found on your login PATH. It also ships two updates to the list of Probe commands an agent may run (`doctor --force`, `whoami --json`). A test now fails when the launcher's files change without a new launcher version, so a launcher fix can no longer sit on main unpublished.
+
 ## 0.816.0
 
 - **`probe doctor` reads Antigravity and Cursor right after an install.** The Versions block shows the plugin and transcript tap Probe wrote, instead of "not installed"; an update that ran before the install no longer leaves "no Probe plugins installed" under Last attempt; and "Who records" lists only the agents Probe is in (or where you chose the daemon), not every agent it supports.
