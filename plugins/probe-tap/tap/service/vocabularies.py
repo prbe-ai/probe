@@ -253,6 +253,8 @@ class DeferReason:
     SETUP_RUNNING = "setup_running"
     #: An `action.run` of this service is running.
     ACTION_RUNNING = "action_running"
+    #: A volume the CLI install writes has too little free space (T21: `cli_install.failed_step = disk`).
+    LOW_DISK = "low_disk"
     #: Sent by no service since Windows went (service-only D16); kept because API v1 only grows.
     UNSUPPORTED = "unsupported"
 
