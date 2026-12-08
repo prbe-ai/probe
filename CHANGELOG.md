@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.810.0
+
+- **Antigravity is fully set up by the next update when you had imported Probe into it.** If you ran `agy plugin import claude`, the update that swaps those copies for Probe's own Antigravity plugins now also finishes the job, the same way your other coding agents are set up: Probe's rules and the agy status line when your other agents have rules, and session capture when your import included Probe's capture plugin and capture is on for another agent here. The capture key comes from this computer's existing sign-in, with no browser step. Probe notes that your import was the reason (a `.consent.json` beside the key and on the `capture.switched` event). An off you chose, or capture off on this computer, stays off. `agy plugin list` no longer calls Probe's own plugin a Claude Code import.
+
 ## 0.809.0
 
 - **Probe's status line joins the line before it instead of taking a row of its own.** When Probe chained its
