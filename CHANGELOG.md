@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.815.0
+
+- **`--json` on the project, workspace and access-group commands.** `project use|set|delete|contributors|reference
+  add|remove|code detach`, `workspace list|create|delete|use|set` and `access-group add|remove|delete` now print one
+  JSON value under `--json`: the project or workspace, a delete as `{"deleted", "kind"}` (with the trash date for a
+  project), and `[]` for a team with no workspaces yet. `project delete --json` and `workspace delete --json` without
+  `--yes` stop and say to pass it instead of asking. A refusal (a person's best pick, a workspace limit) is one error
+  object; `workspace limit --json`'s own failure object also carries `error` and `status`, and on a terminal it
+  needs `--yes` instead of changing the limit unasked.
+- **`--json` on the file, data, plan and compute commands.** `artifact add|delete`, `shared delete`, `dataset
+  download`, `episodes export`, `views update|delete`, `paper remove|find`, `plan save|update|cite|uncite`,
+  `decision add|remove`, `docs`, `ask`, `file preview` and `compute disconnect|enroll-token revoke|job` now print one
+  JSON value under `--json`: the saved record with whether it was sent or queued, a delete as `{"deleted", "kind"}`,
+  and for exports where the files went (`path`, `bytes`, counts; never the bytes themselves). `probe docs "..." --json`
+  and `probe cli search "..." --json` read `--json` as the flag, not part of the question. `compute connect --json`
+  prints once, at the end: the plans and what happened to each target, even when one fails part way; without
+  `--yes` it stops and says to pass it instead of asking.
+- **A debug log sent while Probe is down is kept and sent later.** When `probe doctor --bundle --send` cannot reach Probe (no answer, a timeout, a server error, or an expired upload link), the zip now waits in the outbox (`probe outbox status`) and is sent once Probe answers. It exits 0, and its `--json` last line is a new, third shape: `{"id": null, "queued": true, "op_id": ..., "bytes", "files", "skipped", "path"}` (a script reading `id: null` with exit 0 should take it as "sent later"). Before, it failed with exit 1 and nothing tried again. A refusal that would come back the same (too large, over the hourly limit) and a signed-out machine still fail with exit 1 as before. A debug log whose upload finished but whose last step went unanswered is finished later, never sent twice; once sent, the outbox's copy is deleted.
+- **Automatic diagnostic reports and the install's note survive an outage.** A report the Probe service could not send, and the note the installing agent leaves for the Probe team, are now saved on this computer and sent at the next session start, with the login they were tried with, including from a chat where Probe is off. A report is sent then only if diagnostic reports are still allowed. Before, they were lost.
+- **A run opens and records while Probe is down.** When `probe.init()` cannot reach Probe (or Probe answers with a 5xx, 408 or 429) and no run came back, the run now opens as `local:<key>` and everything it logs waits in the outbox; the outbox creates the run once Probe answers, sends what it logged under the run's real id, and the run beats from then on so it is not marked lost while the job still runs. It used to raise after `PROBE_INIT_TIMEOUT_SEC` and the job ran unrecorded. A refusal (a missing project, a bad token) still raises, and so does a run whose create came back. `PROBE_INIT_FALLBACK=offline` still makes a `probe sync` folder instead.
+- **`probe exec` starts the job while Probe is unreachable.** The job's own `probe.init()` joins the same waiting run, also when it names the project or experiment (it is refused only when one plainly differs from what the launcher was given), and its `name=` is applied once Probe answers. Its exit code is queued with its close. `--project id:<uuid>`, the active project beside `--experiment`, and a session's project wait the same way. It used to exit 1 without starting the job.
+- **Ranks and TRL's other processes join without asking Probe first.** A torch rank, a TRL rank past 0 and the async-GRPO rollout process now join with the run's epoch and no request, so an unreachable Probe no longer costs them their rows; their lease registers once Probe answers. A rank on another node finds a run still waiting in rank 0's outbox once its create lands, also one opened with `on_conflict="supersede"`, asking again at most once a minute. The sidecar proxy, the points sender, Harbor and verl join a waiting run the same way.
+- **`probe run child` and `probe run fork` work while Probe is unreachable** with the parent named as you would online: its id, its slug or petname, or a run still waiting in the outbox. The new run waits in the outbox with its parent link and lands in the parent's project or experiment once Probe answers; a fork keeps its fork step. A SkyPilot launch while Probe is down still starts unlinked, and Miles, verl and SkyRL still switch themselves off: their workers need a run token only Probe can issue. `probe run start` is not deferred yet.
+- **`run.url` is empty until a waiting run is created**, then links to its page, so a script never saves a link that goes nowhere. If the run's create is refused (a parent or project that does not exist), what it recorded is set aside with it, naming the reason and the fix, instead of waiting forever; `probe outbox retry` of the create brings all of it back once it lands, a child or fork refused with it and that run's own writes included.
+- **The script's name for a `probe exec` run is kept when Probe is down.** It waits in the outbox instead of being dropped.
+- **A project or experiment created when a run opens is created once,** even when the answer to its create was lost: the create now goes under its own key.
+- **One run the server refuses no longer holds up the outbox's other runs.**
+
 ## 0.814.0
 
 - **Antigravity installed outside `~/.local/bin` is recorded again.** The Probe service looked for `agy` only on its own short PATH, so an `agy` installed with Homebrew, the installer's `--dir` or a link into the App had every hook event refused and its chats recorded nothing. The service now looks for `agy` on your login shell's PATH (read at most once a minute, and only when a hook is not already recognised), still trusting only the exact folder holding `agy`.

@@ -1,6 +1,6 @@
 {
   "name": "probe-daemon",
-  "version": "0.408.0",
+  "version": "0.409.0",
   "description": "Probe for Antigravity, daemon profile: the Probe daemon records and reads the team's work for this agent. Installs instrument-code, plan-research-review, visualize-progress and the guard's skills; no MCP. Probe's hooks are in its probe-hooks plugin.",
   "author": {
     "name": "Probe",
