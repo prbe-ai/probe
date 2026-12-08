@@ -408,7 +408,7 @@
       "family": "hook-plugin",
       "captured": false,
       "installable": false,
-      "searchable": false,
+      "searchable": true,
       "route": "antigravity",
       "icon": "/icons/antigravity.svg",
       "detect_env": [

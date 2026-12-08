@@ -2,18 +2,18 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://prbe.ai/schemas/probe-events-1.schema.json",
   "title": "probe-events/1",
-  "description": "One sanitized coding-agent session event: the `raw` of each `{line_no, raw}` in a protocol-2 session batch. All four tap sanitizers emit it (tap_core/sanitize.py for Claude Code, codex_sanitize.py, pi_sanitize.py, kimi_sanitize.py) in Claude Code's user / assistant / system shape. It describes exactly what they emit from tap 0.9.11 on, not what a harness writes: every key is allow-listed and typed, and anything else stays on the researcher's machine. Optional fields are absent, never null, unless their type says null. Out of contract: a transcript line that is not a JSON object. The Claude Code and Codex sanitizers return it unchanged (the legacy batch builder keeps an unparseable line as a raw string on purpose; the protocol-2 journal drops lines that do not parse), and real transcripts have none. Clients from before 0.9.11 send no `inference_id`, `usage` or `origin`, and clients from before 0.9.9 sent more keys than this schema allows; a reader must accept both. Held by agent/tests/test_probe_events_contract.py.",
+  "description": "One sanitized coding-agent session event: the `raw` of each `{line_no, raw}` in a protocol-2 session batch. All five tap sanitizers emit it (tap_core/sanitize.py for Claude Code, codex_sanitize.py, pi_sanitize.py, kimi_sanitize.py, antigravity_sanitize.py) in Claude Code's user / assistant / system shape. It describes exactly what they emit from tap 0.9.11 on, not what a harness writes: every key is allow-listed and typed, and anything else stays on the researcher's machine. Optional fields are absent, never null, unless their type says null. Out of contract: a transcript line that is not a JSON object. The Claude Code and Codex sanitizers return it unchanged (the legacy batch builder keeps an unparseable line as a raw string on purpose; the protocol-2 journal drops lines that do not parse), and real transcripts have none. Clients from before 0.9.11 send no `inference_id`, `usage` or `origin`, and clients from before 0.9.9 sent more keys than this schema allows; a reader must accept both. Held by agent/tests/test_probe_events_contract.py.",
   "type": "object",
   "required": ["type"],
   "additionalProperties": false,
   "properties": {
     "type": {
       "type": "string",
-      "description": "Codex, pi and Kimi emit `user`, `assistant` or `system`. Claude Code also forwards its own other event types (`attachment`, `queue-operation`, `mode`, ...) reduced to the keys below; the renderer shows only a string `content` for those."
+      "description": "Codex, pi, Kimi and Antigravity emit `user`, `assistant` or `system`. Claude Code also forwards its own other event types (`attachment`, `queue-operation`, `mode`, ...) reduced to the keys below; the renderer shows only a string `content` for those."
     },
     "subtype": {
       "type": "string",
-      "description": "On `system` events. Harness-defined and open: Claude Code's own (`compact_boundary`, `local_command`, `away_summary`, ...); Codex `session_start`, `turn_context`, `compaction`; pi `session_meta`, `compaction`, `branch_summary`, `label`, `model_change`, `thinking_level_change`, `session_info`, `custom:<customType>`, `unknown:<type>`, `unknown:message:<role>`, `unparsed`; Kimi `session_meta`, `compaction`, `shell_output`, `skill_activation`, `clear`, `undo`. Every harness, from tap 0.9.17: `oversize_line`, standing in for a transcript line too long to read (over 64 MiB), its size in `content`."
+      "description": "On `system` events. Harness-defined and open: Claude Code's own (`compact_boundary`, `local_command`, `away_summary`, ...); Codex `session_start`, `turn_context`, `compaction`; pi `session_meta`, `compaction`, `branch_summary`, `label`, `model_change`, `thinking_level_change`, `session_info`, `custom:<customType>`, `unknown:<type>`, `unknown:message:<role>`, `unparsed`; Kimi `session_meta`, `compaction`, `shell_output`, `skill_activation`, `clear`, `undo`; Antigravity `compaction`. Every harness, from tap 0.9.17: `oversize_line`, standing in for a transcript line too long to read (over 64 MiB), its size in `content`."
     },
     "timestamp": {
       "type": ["string", "null"],
