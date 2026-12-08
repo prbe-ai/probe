@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.816.0
+
+- **`probe doctor` reads Antigravity and Cursor right after an install.** The Versions block shows the plugin and transcript tap Probe wrote, instead of "not installed"; an update that ran before the install no longer leaves "no Probe plugins installed" under Last attempt; and "Who records" lists only the agents Probe is in (or where you chose the daemon), not every agent it supports.
+- **`--json` on the run commands that printed text.** `run start`, `run fork` and `run child` print the new run
+  with its link (`run start` alone still prints the bare id); `run end`, `link`, `span add`, `metrics backfill` and
+  `snapshot` say where their write went (`delivery: sent` or `queued`); `run token --json` holds the token;
+  `run delete`, `experiment delete` and `metrics delete` print what went and need `--yes`; `run config`,
+  `run reproduce --export`, `metrics plot`, `snapshot-show`, `snapshot-restore` and `snapshot-prune-refs` print
+  one object, and a run `run end` could not close is an error object. `probe exec` takes `--json` only before the
+  program: `probe exec python train.py --json` still hands `--json` to the program. `run resume` takes it only
+  before RUN (`run resume --json RUN --print`): `run resume RUN --print --json` is now refused (exit 2) before it
+  writes anything, where it used to rewind the run and print the exports. `run set --json` and
+  `experiment set --json` print the updated run or experiment (the stage link when only `--stage` changed).
+- **Writes that print JSON already say where they went under `--json`.** `run set`, `run move`, `run expect`,
+  `edge add`, `views create`, `views rename`, `views update`, `run edit --yes` and `run revert` add
+  `delivery: sent` or `queued`; a write neither Probe nor the outbox kept is the `not_delivered` error object
+  (exit 1). A queued `run set` names the run as typed (`run`), and gives `id` only when that was an id. Without
+  `--json` their output is unchanged.
+
 ## 0.815.0
 
 - **`--json` on the project, workspace and access-group commands.** `project use|set|delete|contributors|reference
