@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.823.0
+
+- **Miles, verl, SkyRL and the other RL adapters record while Probe is down.** Their run now waits in the outbox like any `probe.init()` run, where they used to switch themselves off. The Ray workers start with no token (none can exist before the run is created), keep what they log in their own outbox, and once the run is created the launcher hands them its run token through Ray's internal key-value store; each worker then sends what it kept. Each worker moves only its own writes. A worker that ends before all of them moved (Ray stopped it first, the token came too late, or the move could not finish) leaves them on that machine, which has no credential: the run's loss report names that machine, the folder and how many, with how to send them (sign in there, then `probe outbox drain`), and a worker that reaches its close says so too. A worker that closes once the token is already there takes it and sends its writes instead. A worker Ray restarted sends what its stopped predecessor left on the same machine while it runs; its `finish()` does not wait for that, and the loss report names what it did not send. When two jobs share a Ray machine, each sends only its own job's writes; the other job's wait there for that job's token. Files waiting to be scanned move and send with the rest. Big files (multipart uploads) stay in the worker's outbox and are sent from there with the run's token once a worker on that machine holds it; until then the loss report names them, saying a login's `probe outbox drain` there must send them within 7 days of when they were queued. A worker's `finish()` that takes the token at its close moves all its writes before it returns, however many there are. `log()` never waits on Ray's key-value store, so a slow or restarting Ray head does not slow training, and a worker's `finish()` and the launcher's release wait on it only within their own time limits. Only writes left on the same machine (the same Ray node and container, not just the same hostname) are taken over. When the job's script shuts Ray down before the launcher ends (as a Miles script may), the loss report still names each worker's writes, as the launcher last read them, rather than one line with the count unknown, plus one line for workers that started after that last read when the token was not handed over yet; a clean run reports no loss. Trials a SkyRL worker staged before its token arrived publish on the run once it does. The token leaves Ray's key-value store when the job ends.
+- **A run that waited for Probe never resumes or rewinds an earlier run.** With an `external_id` and the default `on_conflict` (or `"resume"`, or `probe.Rewind(step)`), a run that opened while Probe was down lands as a retry of the earlier run (`<id>-r2`, linked to it), and one line on stderr says so. It used to raise. A resume landing hours later could have taken over a newer attempt, and a rewind deletes points. A run whose create Probe refused before the failure still raises.
+- **The Ray workers' run token is retried.** A 5xx or lost answer when the launcher asks for the workers' token is retried inside `PROBE_INIT_TIMEOUT_SEC`; one failed request used to leave every worker recording nothing. When Probe refuses it (a project-bound key), the launcher says the workers will record nothing, once, instead of asking again every 5 seconds. When Probe refuses the launcher's own credential (401), the launcher waits for you to sign in again on that machine (`probe login`) and then hands the workers their token; when that credential is the launcher's `PROBE_TOKEN`, it says the job needs a fresh one instead. The workers' token lives a day and the launcher renews it while it runs, so a launcher killed without warning leaves no token alive for 30 days.
+- **A Ray launcher's release of its workers survives an outage.** When Probe does not answer it, it waits in the outbox and is sent with the run's data, so the run ends then instead of minutes later at the server's sweep.
+- **A `probe exec` run that waited for Probe keeps the job's real end time.** Its end was recorded when the queued close reached Probe, which could be minutes or hours after the job ended. The job's end is now stamped when it exits and sent ahead of the close. `probe.init()` runs already kept theirs.
+- **Project, paper, plan and catalog writes are kept while Probe is down.** `probe project create`/`set`/`move`,
+  `project set --best`, `project reference add`, `experiment create`/`fork`/`set`/`move`, `group create`/`set`,
+  `workspace set --best`, `example conclude`, `paper add`/`update`, `source add`, `dataset add`, `dataset use`,
+  `checkpoint use`, `episodes export --register`, `artifact move`/`version-add`, `plan save`/`update`/`cite`/
+  `uncite` and `--stage` are queued when Probe is unreachable or answers 5xx, sent under the same key, and land
+  once it answers. A create is queued under the slug you chose and prints `queued (op …)` as its id; a later
+  write naming that slug lands after it. A project or experiment slug Probe could not look up is queued as typed
+  and looked up when the write is sent. `dataset add` queues its manifest and then its registration, in that
+  order. A queued `plan save` carries the revision it read, so a plan changed meanwhile refuses it instead of
+  being overwritten. These still need Probe and say so in one line, exit 1: `plan save` when its revision
+  cannot be read, `project create` whose workspace is not known by id here, a workspace, move target, evidence
+  or `dataset add --run` named other than by id, `dataset add --upload`/`--from`, `plan cite`/`uncite` whose record Probe cannot look up, and
+  `experiment set --stage` whose experiment Probe did not look up. Every queued line now ends with its op id.
+- **A write queued behind a queued create goes to what that create made.** A `project set`, `paper add`,
+  `experiment create`, its summary, `group create`, a best pick, a metric, a `decision add` target, an `edge add`
+  end, a `notes append`/`edit`/`push` or a run opened while Probe was down naming a project or experiment still
+  waiting to be created waits for it and is sent with the id it made, never to a teammate's project that took
+  the slug meanwhile. A create that gave up after a day of no answer or 5xx still holds them: they are sent once
+  it is retried and lands. If Probe refuses the create, those writes are set aside with it and say why once; `probe
+  outbox retry` brings them back once it lands. A refused or set-aside create holds nothing: later commands look its
+  slug up as they would online. While Probe answers but the create still waits, any command that looks its slug up
+  (`artifact add`/`move`, `run move`, `pane`, `pin`, summaries, folder, W&B and transcript imports, and the same
+  reads answered by the Probe daemon or the local MCP server) exits 1 instead of reaching whoever holds the slug now. `probe.init(project=…)`, `probe exec`, `probe run start` and `probe.Client().run()` send that
+  create first, including one that failed and waits for its automatic retry: the run opens in what it made, or,
+  refused, in the existing project with a warning; while it still gets no answer, the run waits behind it, and a run
+  that cannot wait (a resume, an `external_id`, a hand-off) fails with the same `TransportError` as with Probe down,
+  never making a second project of that name. A run that waited behind a create refused because a teammate took the
+  name meanwhile goes into that project instead of being set aside: the job prints where it went when the run lands,
+  and `probe outbox status` lists it under `home_notes` for 7 days. An experiment made for such a run leaves the
+  outbox with it, so `probe outbox retry` no longer fails on it; if the teammate already had that experiment too, or
+  made it before Probe answered your run's create of it, the run (and every other run of yours waiting on it, as in
+  a sweep) goes into theirs and the writes you queued for yours stay set aside, never sent to theirs. Panes, pins, charts, `ensure_project` and
+  `ensure_experiment` in a training script send the create first too, at most once a minute per process; still
+  unanswered, they fail as with Probe down, said once, never with a held-name error.
+  Discarding a create sets aside everything down its chain for good, for runs too,
+  instead of holding it in the queue. A dataset's registration waits for its manifest the same way.
+- **`project set --metric`/`--best ""`, `experiment set --metric`, `workspace set --best ""` and `project reference
+  remove` are queued while Probe is down** (keyed from idempotency list version 2). `experiment create --stage`
+  keeps its stage when queued. Every queued write's `--json` says `"queued": true` with its `"op_id"` (a queued
+  create's is the create's own), a write that could not be kept never says `queued`, and a
+  queued write wakes the outbox at once. `paper add --relates-to`/`--via` and `artifact version-add
+  --from-artifact` refuse a value that is no id before anything is queued.
+
 ## 0.822.0
 
 - **The full-sub-notes advice now keeps an agent on the right note.** The `edit-notes` skill tells an agent to run every step with the same `--project`, `--experiment` or `--run` as the refused create, to rename a folded sub-note only after its neighbour's push lands, and no longer says "delete" for moving a note's text up.
