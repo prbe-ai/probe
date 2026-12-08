@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ... import capture_gate, off_times
+from ...line_identity import get_canonical_digest
+from ...pinned import open_transcript
 
 #: A session's state while its stream is (or was last) restarted: `{"replaces": the server's stream id a whole
 #: restart replaces, or "keeps": the one a restart that keeps the server's copy replaces, "seq": the restart
@@ -147,8 +149,11 @@ class RestartMixin:
         # The server's copy holds lines from before `since` (by when it began, else by this file): a whole
         # restart would drop them, so it keeps that copy, however the file reads now.
         # A held restart reads past lines the server holds (inside the off stretch's pad): it keeps that copy too.
+        # A sub-agent whose own lines' start is only estimated keeps it where the server can (never parked on it).
+        inherited_end, is_estimated = get_restart_inherited_end(state, path, self.source)
         keeps_previous = int(stream.get("source_byte_end") or 0) > 0 and (
             should_keep or held is not None or not is_known or begun < since
+            or (is_estimated and accepts.get(KEEPS_PREVIOUS_OFFER) is True)
             or (bool(skipped) and off_times.is_begun_before(path, since, size)))
         if keeps_previous and accepts.get(KEEPS_PREVIOUS_OFFER) is not True:
             # Lines from before `since` are read past: the engine would rebuild the chat without them (DESIGN.md, D2).
@@ -186,6 +191,14 @@ class RestartMixin:
                 # would finalize after every catch-up while its agent runs, as `ensure` clears for a live loop).
                 finalize_requested=should_finalize,
             )
+            if inherited_end is not None:
+                # Where a sub-agent's own lines start in this file, by what its stream sent (a migration renumbers it).
+                state.update({INHERITED_END_STATE: inherited_end, INHERITED_STREAM_STATE: state["stream_id"],
+                              INHERITED_PINNED_STATE: state["stream_id"]})
+            if is_estimated:
+                state[INHERITED_ESTIMATED_STATE] = state["stream_id"]  # said by `get_restart_text`
+            else:
+                state.pop(INHERITED_ESTIMATED_STATE, None)
             # Read past by every tap that knows carried ranges (fixes-1107b T7), an older one too.
             state[CARRIED_GAPS_STATE] = skipped
             # Kept: the server keeps what it has and adds these lines after it (identical ones dropped).
@@ -378,10 +391,19 @@ def _is_keeping(restart: dict) -> bool:
 
 #: A whole restart's log line (`get_restart_text`), and the line when the journal cannot be read.
 RESTART_WHOLE_TEXT = "sent again whole as a new stream, its off times read past"
+#: Added when a sub-agent's own lines were placed by its new header alone (`get_restart_inherited_end`).
+INHERITED_ESTIMATED_TEXT = ("; inherited start estimated from header: a few of its first own lines may be missing "
+                            "(the server's earlier copy is kept where it can be)")
 
 
 def get_restart_text(state: dict) -> str:
     """How its last restart sent the chat again, in plain words (the tap's and the service's log line)."""
+    stream = state.get("stream_id")
+    estimated = INHERITED_ESTIMATED_TEXT if stream and state.get(INHERITED_ESTIMATED_STATE) == stream else ""
+    return _get_restart_kind_text(state) + estimated
+
+
+def _get_restart_kind_text(state: dict) -> str:
     restart = state.get(RESTART_STATE)
     if not (isinstance(restart, dict) and _is_keeping(restart)):
         return RESTART_WHOLE_TEXT
@@ -428,10 +450,53 @@ def _load_vouched_times(session_id: str, gaps: list, *, is_held: bool = False) -
             stretches[-1][1] = max(now, held if type(held) in (int, float) else now)
         return since, stretches, anchors, folded if type(folded) is int else 0
 
+def get_restart_inherited_end(state: dict, path: Path, source: str) -> tuple[int | None, bool]:
+    """Where the own lines of a sub-agent's rewritten file start, by what its stream sent, and whether it is only
+    the new header's estimate. (None, False): its harness copies no history in, or the stream read no header. The
+    header alone does not say: a Codex migration renames it to the line count and drops lines. Its first own line
+    (`INHERITED_ANCHOR_STATE`) is found by what it says; a file numbered on past the old start (a revert's: its
+    header's `ordinal` is its base's end) holds none of the parent's lines. Neither (a store from before tap 0.10.105
+    rewritten before this tap read it, its first own line gone, or found twice): the header's start, capped at the
+    old one (a migration only drops lines, so the true start is never past it). It may read past a few of the first
+    own lines, never a parent's; the chat keeps being sent (`INHERITED_ESTIMATED_STATE`)."""
+    read_inherited_end, sent = _get_inherited_end_reader(source), state.get(INHERITED_END_STATE)
+    if read_inherited_end is None or type(sent) is not int:
+        return None, False
+    if sent == 0:
+        return 0, False  # nothing was read past: none is now
+    get_ordinal = _get_line_ordinal_reader(source) or (lambda raw, line_no: line_no)
+    anchor = state.get(INHERITED_ANCHOR_STATE)
+    with open_transcript(path) as handle:
+        header = handle.readline(MAX_SOURCE_LINE + 1)
+        if get_ordinal(header, 0) + 1 >= sent:
+            return sent, False
+        found = []  # a parent line identical to it would be found too: placed only when found once
+        for line_no in range(1, sent + 1 if isinstance(anchor, str) else 1):  # a migration only drops lines
+            raw = handle.readline(MAX_SOURCE_LINE + 1)
+            if not raw.endswith(b"\n"):
+                break
+            if get_canonical_digest(raw) == anchor:
+                found.append(get_ordinal(raw, line_no))
+        if len(found) == 1:
+            return found[0], False
+        handle.seek(0)
+        now = read_header_inherited_end(handle, read_inherited_end)
+    return (sent if now is None else min(sent, now)), True
+
+
 from .ended_off import GAP_REOPEN_STATE, HELD_STATE, get_closed_vouch, get_held_from, is_covered, make_finalize_body  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..ensure import CARRIED_GAPS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..errors import ReconciliationRequired, RestartRefused, SessionDeleted, SourceRewritten  # noqa: E402 -- pieces need each other; the front door loads this one first
-from ..harness import CALL_MODELS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..harness import CALL_MODELS_STATE, _get_inherited_end_reader, _get_line_ordinal_reader  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..integrity import EMPTY_HASH, _scrub_content, canonical_payload, complete_line_end, prefix_hash  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..media.media import MAX_SOURCE_LINE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from ..missing_source import SOURCE_GONE_AT, SOURCE_GONE_NOTE  # noqa: E402 -- pieces need each other; the front door loads this one first
+from ..stage import (  # noqa: E402 -- pieces need each other; the front door loads this one first
+    INHERITED_ANCHOR_STATE,
+    INHERITED_END_STATE,
+    INHERITED_ESTIMATED_STATE,
+    INHERITED_PINNED_STATE,
+    INHERITED_STREAM_STATE,
+    read_header_inherited_end,
+)
 from ..stream_protocol import _record_terms, _stream_fragment_version, _stream_protocol, negotiate  # noqa: E402 -- pieces need each other; the front door loads this one first

@@ -48,6 +48,12 @@ def _get_inherited_end_reader(source: str):
     return getattr(_SANITIZER_MODULES[_harness(source).capture.sanitizer], "get_inherited_end", None)
 
 
+def _get_line_ordinal_reader(source: str):
+    """The harness's reader of the number `get_inherited_end` counts a line by (`get_line_ordinal`), or
+    None: a line's place in the file."""
+    return getattr(_SANITIZER_MODULES[_harness(source).capture.sanitizer], "get_line_ordinal", None)
+
+
 def _call_model_markers(source: str) -> tuple[bytes, ...]:
     """The lines that change a file's call models (`sanitize.CallModels`), for
     a harness whose usage lines do not name their model; () for any other."""

@@ -124,7 +124,6 @@ class StageMixin:
             marks: list[_Mark] = []  # after each packed line, to give lines back
             sanitize = _sanitizer(self.source)  # an unknown source refuses, never guesses
             read_title = _title_reader(self.source)
-            inherited_end = _get_inherited_end(state, path, _get_inherited_end_reader(self.source))
             markers = _call_model_markers(self.source)
             # A call's usage line names no model; an earlier line does. Kept
             # per session, saved with the cursor, and one copy per packed
@@ -133,11 +132,12 @@ class StageMixin:
             models_at_start = models.snapshot() if models is not None else None
             kept_models: list[dict | None] = []
             kept_offs: list[bool] = []  # per packed line: the last timed line's verdict after it
+            inherited_before = _get_inherited_view(state)
             end, event_no, lines, records = self._read_batch_lines(
                 end=end, event_no=event_no, events=events, extract=extract, historic=historic,
-                inherited_end=inherited_end, kept_models=kept_models, kept_offs=kept_offs, lines=lines, marks=marks,
+                get_ordinal=_get_line_ordinal_reader(self.source), kept_models=kept_models, kept_offs=kept_offs, lines=lines, marks=marks,
                 max_body_bytes=max_body_bytes, models=models, module=module, path=path,
-                read_title=read_title, records=records, room=room, sanitize=sanitize,
+                read_inherited_end=_get_inherited_end_reader(self.source), read_title=read_title, records=records, room=room, sanitize=sanitize,
                 send_events=send_events, size=size, skip=skip, solo_limit=solo_limit, spool=spool,
                 state=state, version=version,
             )
@@ -151,10 +151,13 @@ class StageMixin:
                 not events and end == state["source_byte_end"] and at_end and (finalize or historic)
             )
             if end == state["source_byte_end"] and not final:
+                if _get_inherited_view(state) != inherited_before:
+                    self._save(state)  # its start or first own line, read for an older store (`_load_inherited_end`)
                 return None
             if final and state["finalized"]:
                 if historic:
                     state["historical_complete"] = True
+                if historic or _get_inherited_view(state) != inherited_before:
                     self._save(state)
                 return None
             while True:
@@ -263,8 +266,8 @@ class StageMixin:
 
 
     def _read_batch_lines(
-        self, *, end, event_no, events, extract, historic, inherited_end, kept_models, kept_offs, lines,
-        marks, max_body_bytes, models, module, path, read_title, records, room, sanitize,
+        self, *, end, event_no, events, extract, get_ordinal, historic, kept_models, kept_offs, lines,
+        marks, max_body_bytes, models, module, path, read_inherited_end, read_title, records, room, sanitize,
         send_events, size, skip, solo_limit, spool, state, version,
     ):
         """Read the transcript from the cursor into this batch: its events, until the batch is full.
@@ -273,13 +276,19 @@ class StageMixin:
         timed_off = get_timed_off(state, end) if vouch is not None else False
         seen_version, seen = (models.version, models.snapshot()) if models is not None else (None, None)
         with call_models(models) if models is not None else nullcontext(), open_transcript(path) as handle:
+            # Its header from the handle its lines come from: a file renamed over it in between is not mixed in.
+            inherited_end = _load_inherited_end(state, handle, read_inherited_end, get_ordinal, lines)
             handle.seek(end)
             while True:
                 # Written while Probe was off, or history a sub-agent was given from its
                 # parent (`inherited_end`): read past, sent as nothing.
                 in_gap = bool(skip) and capture_gate.in_gap(skip, end)
-                skipped = in_gap or 0 < lines < inherited_end
                 raw = handle.readline(MAX_SOURCE_LINE + 1)
+                number = _get_line_number(raw, lines, get_ordinal) if inherited_end and lines else 0
+                skipped = in_gap or 0 < number < inherited_end
+                if number == inherited_end > 0 and INHERITED_ANCHOR_STATE not in state:
+                    # Its first own line, found by what it says in a rewritten file (`get_restart_inherited_end`).
+                    state[INHERITED_ANCHOR_STATE] = get_canonical_digest(raw)  # a long line's prefix: None
                 length = len(raw)
                 if length > MAX_SOURCE_LINE:
                     # Too long to read (D16): skipped to its newline and
@@ -398,35 +407,115 @@ class StageMixin:
                 if end - state["source_byte_end"] >= 4 * 1024 * 1024:
                     break
         return end, event_no, lines, records
-#: Where a session's state keeps the line its own records start at (`_get_inherited_end`).
+#: Where a session's state keeps the line its own records start at (`_load_inherited_end`).
 INHERITED_END_STATE = "inherited_end"
+#: The stream it was read for: a restart's new stream reads its file's header again (tap 0.10.105).
+INHERITED_STREAM_STATE = "inherited_end_stream"
+#: The stream a restart set it for (`restart.get_restart_inherited_end`): kept from its first byte.
+INHERITED_PINNED_STATE = "inherited_end_pinned"
+#: The canonical digest (`line_identity`) of the stream's first own line: found again in a rewritten file.
+INHERITED_ANCHOR_STATE = "inherited_anchor"
+#: The stream whose start a restart took from the new header alone (`restart.get_restart_inherited_end`).
+INHERITED_ESTIMATED_STATE = "inherited_end_estimated"
 #: The longest first line read for it: a Codex header is ~50 KB (`session_kind.LINE_CAP_BYTES`).
 INHERITED_HEADER_MAX_BYTES = 4 * 1024 * 1024
 
 
-def _get_inherited_end(state: dict, path: Path, read_inherited_end) -> int:
-    """The line the session's own records start at, past the history its producer copied in from
-    another chat (`_get_inherited_end_reader`; 0 when none): read off the transcript's first line
-    once, then kept in its state. A first line not yet whole is read again next pass; one longer
-    than INHERITED_HEADER_MAX_BYTES names none."""
+def _load_inherited_end(state: dict, handle, read_inherited_end, get_ordinal, cursor: int) -> int:
+    """The line the session's own records start at, past the history its producer copied in from another chat
+    (`_get_inherited_end_reader`; 0 when none), read off the first line of `handle` (the transcript, open at
+    byte 0, the one its lines are read from). Kept in its state while this stream's (`_is_inherited_end_kept`),
+    else read again: a Codex migration renumbers it. Tied to its stream there, once: a stream past its first own
+    line with none saved gets it then (`_backfill_inherited_anchor`); a kept one saves it as the read reaches it.
+    Neither is read from bytes the stream sent unless `handle` still holds
+    them (`prefix_sha256`): a file renamed over the path after its check would give a wrong start or line."""
     if read_inherited_end is None:
         return 0
     known = state.get(INHERITED_END_STATE)
-    if type(known) is int:
-        return known
-    with open_transcript(path) as handle:
-        raw = handle.readline(INHERITED_HEADER_MAX_BYTES + 1)
+    if type(known) is int and _is_inherited_end_kept(state):
+        return known  # its first own line, if not saved yet, is saved when the read gets there
+    # Tied to this stream here, once: the bytes it sent are proved (whole) only on this pass.
+    is_proven = not state.get("source_byte_end") or _is_prefix_held(handle, state)
+    handle.seek(0)
+    if not is_proven:  # read as before, nothing saved: tried again next pass
+        return known if type(known) is int else read_header_inherited_end(handle, read_inherited_end) or 0
+    end = read_header_inherited_end(handle, read_inherited_end)
+    if end is None:
+        return 0  # not whole yet: read again next pass
+    state.pop(INHERITED_ANCHOR_STATE, None)  # its first own line is read again with it
+    state[INHERITED_END_STATE] = end
+    state[INHERITED_STREAM_STATE] = state.get("stream_id")
+    if end and cursor:
+        _backfill_inherited_anchor(state, handle, end, cursor, get_ordinal)
+    return end
+
+
+def _is_prefix_held(handle, state: dict) -> bool:
+    """Does `handle` hold the bytes the stream sent (its `prefix_sha256` at `source_byte_end`)?"""
+    digest, left = hashlib.sha256(), int(state["source_byte_end"])
+    handle.seek(0)
+    while left:
+        chunk = handle.read(min(left, 1024 * 1024))
+        if not chunk:
+            return False
+        digest.update(chunk)
+        left -= len(chunk)
+    return digest.hexdigest() == state.get("prefix_sha256")
+
+
+def _get_inherited_view(state: dict) -> tuple:
+    """What `_load_inherited_end` may change: saved even when no batch is."""
+    return tuple(state.get(key, "-") for key in (INHERITED_END_STATE, INHERITED_STREAM_STATE, INHERITED_ANCHOR_STATE))
+
+
+def read_header_inherited_end(handle, read_inherited_end) -> int | None:
+    """`read_inherited_end` of the next line of `handle` (its header); None while it is not whole. One
+    longer than INHERITED_HEADER_MAX_BYTES names none (0)."""
+    raw = handle.readline(INHERITED_HEADER_MAX_BYTES + 1)
     if len(raw) > INHERITED_HEADER_MAX_BYTES:
+        return read_inherited_end(None)
+    if not raw.endswith(b"\n"):
+        return None
+    try:
+        first = json.loads(raw)
+    except (ValueError, UnicodeDecodeError, RecursionError):
         first = None
-    elif not raw.endswith(b"\n"):
-        return 0
-    else:
-        try:
-            first = json.loads(raw)
-        except (ValueError, UnicodeDecodeError, RecursionError):
-            first = None
-    state[INHERITED_END_STATE] = read_inherited_end(first)
-    return state[INHERITED_END_STATE]
+    return read_inherited_end(first)
+
+
+def _is_inherited_end_kept(state: dict) -> bool:
+    """Is the kept start this stream's? Read from a header it sent (the prefix check proves it unchanged),
+    or placed by its restart."""
+    stream, end = state.get("stream_id"), state.get("source_byte_end")
+    return state.get(INHERITED_STREAM_STATE) == stream and (
+        (type(end) is int and end > 0) or state.get(INHERITED_PINNED_STATE) == stream)
+
+
+def _backfill_inherited_anchor(state: dict, handle, inherited_end: int, cursor: int, get_ordinal) -> None:
+    """Save the first own line's digest (`INHERITED_ANCHOR_STATE`) of a stream already past it with none saved (a
+    tap before 0.10.105 saved none): read from the lines before the cursor, which `handle` was just proved to hold.
+    A file numbered past `inherited_end` (a revert's) has none: saved as None."""
+    handle.seek(0)
+    for line_no in range(cursor):
+        raw = handle.readline(MAX_SOURCE_LINE + 1)
+        is_long = len(raw) > MAX_SOURCE_LINE
+        if is_long and not raw.endswith(b"\n") and _rest_of_line(handle, len(raw)) is None:
+            return
+        if not is_long and not raw.endswith(b"\n"):
+            return
+        number = _get_line_number(raw, line_no, get_ordinal) if line_no else 0
+        if number == inherited_end:
+            state[INHERITED_ANCHOR_STATE] = None if is_long else get_canonical_digest(raw)
+            return
+        if number > inherited_end:
+            state[INHERITED_ANCHOR_STATE] = None
+            return
+
+
+def _get_line_number(raw: bytes, line_no: int, get_ordinal) -> int:
+    """Line `line_no` as its harness counts `inherited_end` (`get_line_ordinal`: a reverted rollout
+    numbers on from its base), else its place."""
+    return line_no if get_ordinal is None else get_ordinal(raw, line_no)
 
 
 from .ensure import CARRIED_GAPS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
@@ -441,11 +530,13 @@ from .harness import (  # noqa: E402 -- pieces need each other; the front door l
     CALL_MODELS_STATE,
     _call_model_markers,
     _get_inherited_end_reader,
+    _get_line_ordinal_reader,
     _pasted_extractor,
     _resume_call_models,
     _sanitizer,
     _title_reader,
 )
+from ..line_identity import get_canonical_digest  # noqa: E402 -- stdlib only
 from .integrity import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     _require_safe_pending,
     _scrub_content,

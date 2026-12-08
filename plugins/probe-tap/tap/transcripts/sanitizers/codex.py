@@ -239,6 +239,27 @@ def get_inherited_end(line: Any) -> int:
     return start if type(start) is int and start > 1 else 0
 
 
+#: A paginated line's `ordinal`, where Codex writes it: right after the line's own `timestamp`.
+_LINE_ORDINAL = re.compile(rb'^\{\s*"timestamp"\s*:\s*"[^"\\]*"\s*,\s*"ordinal"\s*:\s*(\d+)\s*[,}]')
+
+
+def get_line_ordinal(raw: bytes, line_no: int) -> int:
+    """The number `get_inherited_end` counts a raw rollout line by: the `ordinal` it names (a
+    `thread/revert`'s file numbers on from its base, never from 0), else its place in the file
+    (`line_no`, a legacy line). Codex reads a sub-agent's history the same way (`ordinal < start`)."""
+    match = _LINE_ORDINAL.match(raw)
+    if match:
+        return int(match.group(1))
+    if b'"ordinal"' not in raw:
+        return line_no
+    try:
+        line = json.loads(raw)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return line_no
+    ordinal = line.get("ordinal") if isinstance(line, dict) else None
+    return ordinal if type(ordinal) is int and ordinal >= 0 else line_no
+
+
 def _translate_turn_context(payload: dict, timestamp: Any) -> dict:
     turn, model = _id_str(payload.get("turn_id")), _id_str(payload.get("model"))
     models = active_call_models()
