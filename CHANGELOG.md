@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.819.0
+
+- **`run list`, `project list` and `experiment list --fields` take `url`.** Each row gains its dashboard link, the one
+  `<kind> get` prints, so linking what a list found needs no `get` per row (`--fields all` carries it too; the default
+  row is unchanged; named, it reads null when the dashboard is unknown). The agent's link rule says a list prints it
+  when `--fields` names `url`.
+- **A full set of sub-notes no longer pushes agents to delete research.** When every sub-note slot is taken, the refusal and the `edit-notes` skill now say to make room by curating: add to the closest sub-note and keep what matters, or fold one sub-note into its neighbour and reuse the freed one. Replaced text stays in each note's history, and agents never delete a sub-note to make room.
+
 ## 0.818.0
 
 - **`probe notes create` takes `--text`.** A sub-note's starting body can be given as literal text, so the Probe daemon's writer (which can't pipe or heredoc into a probe command) can create a sub-note with its body in one call. The daemon's refusal of a heredoc or pipe into a probe command now says to pass the text with a flag or a FILE instead of calling a lone command chained.
