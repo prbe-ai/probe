@@ -2397,7 +2397,7 @@ UPKEEP_FLAG_RULES = {
                "<auth_code>"),
     "login": ("--device --email --team", "--base-url --token --ingest-token --hmac-secret --endpoint-only --context"),
     "logout": ("", ""),
-    "whoami": ("", ""),
+    "whoami": ("--json", ""),
     "doctor": ("--fix --send --force --bundle --out --json", ""),
     "repair": ("--json", ""),
     "update": ("--check --yes -y --plugin", "--no-plugin --channel"),
@@ -2481,7 +2481,7 @@ PROBE_UPKEEP = {
     "wandb key set": {"--key": 1},
     "wandb key status": {},
     "wandb login": {},
-    "whoami": {},
+    "whoami": {"--json": 0},
     "wizard": {"--action": 1, "--agent": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
 }
 # END PROBE_UPKEEP
