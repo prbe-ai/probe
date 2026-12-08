@@ -2075,6 +2075,19 @@ _INLINE_TAIL_AUTO = "If you need to do it yourself, run `probe session state inl
 DAEMON_PROFILE_DENY = _DAEMON_PROFILE_DENY_HEAD + _INLINE_TAIL
 DAEMON_PROFILE_DENY_AUTO = _DAEMON_PROFILE_DENY_HEAD + _INLINE_TAIL_AUTO
 
+#: A daemon-profile chat whose stored state is `full` without an inline marker: the daemon
+#: never starts a worker for `full` (`is_daemon_mode` is False) and `probe ask` cannot serve
+#: it, so the refusal must not claim the daemon records this session or point at `probe ask`.
+_DAEMON_PROFILE_NO_DAEMON_HEAD = (
+    "The Probe daemon is not recording this session, so `{matched}` was refused before it ran. "
+    "You instrument your runs with the SDK and can read one by its id (`probe run get <id>`) "
+    "or the team's runs (`probe run list`). "
+)
+DAEMON_PROFILE_NO_DAEMON_DENY = _DAEMON_PROFILE_NO_DAEMON_HEAD + _INLINE_TAIL
+DAEMON_PROFILE_NO_DAEMON_DENY_AUTO = _DAEMON_PROFILE_NO_DAEMON_HEAD + _INLINE_TAIL_AUTO
+DAEMON_PROFILE_NO_DAEMON_DENY_WRITE = DAEMON_PROFILE_NO_DAEMON_DENY + "\n\n" + DIRECTED_RETRY
+DAEMON_PROFILE_NO_DAEMON_DENY_WRITE_AUTO = DAEMON_PROFILE_NO_DAEMON_DENY_AUTO + "\n\n" + DIRECTED_RETRY
+
 #: A daemon-profile chat set `off`: what the profile reserves (`daemon_profile_allows`) stays refused,
 #: in off words (`get_off_profile_refusal`), then `DIRECTED_RETRY` or the inline tail.
 OFF_PROFILE_DENY_HEAD = (
@@ -2090,6 +2103,12 @@ _DAEMON_PROFILE_EVERY_PAGE_HEAD = (
 )
 DAEMON_PROFILE_EVERY_PAGE_DENY = _DAEMON_PROFILE_EVERY_PAGE_HEAD + _INLINE_TAIL
 DAEMON_PROFILE_EVERY_PAGE_DENY_AUTO = _DAEMON_PROFILE_EVERY_PAGE_HEAD + _INLINE_TAIL_AUTO
+_DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD = (
+    "`{matched}` reads one page at a time here, so `{offender}` (every page at once) was refused before it ran. "
+    "Drop it and page with `--cursor`. "
+)
+DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY = _DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD + _INLINE_TAIL
+DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY_AUTO = _DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD + _INLINE_TAIL_AUTO
 
 #: `DAEMON_PROFILE_DENY` for a WRITE: `--directed` admits one the researcher
 #: asked for, and the daemon's writer takes any other (`probe ask --writer`). A
@@ -2098,18 +2117,32 @@ DAEMON_PROFILE_DENY_WRITE = DAEMON_PROFILE_DENY + "\n\n" + DIRECTED_RETRY + " " 
 DAEMON_PROFILE_DENY_WRITE_AUTO = DAEMON_PROFILE_DENY_AUTO + "\n\n" + DIRECTED_RETRY + " " + WRITER_RETRY
 
 
+def _is_daemon_unrecorded_full(session_id: "str | None") -> bool:
+    """True when `session_id` is stored as `full` without an inline marker: the daemon
+    never records `full` (`is_daemon_mode` is False) and `probe ask` cannot serve it."""
+    return bool(session_id and session_state(session_id) == STATE_FULL and not is_inline(session_id, STATE_FULL))
+
+
 def get_daemon_profile_deny(session_id: "str | None", is_write: bool = False) -> str:
-    """The daemon profile's refusal (unformatted): the auto mode one in an auto chat."""
-    if session_id and is_auto_chat(session_id):
+    """The daemon profile's refusal (unformatted): the auto mode one in an auto chat,
+    and the no-daemon wording when the stored state is `full` without an inline marker."""
+    auto = bool(session_id and is_auto_chat(session_id))
+    if _is_daemon_unrecorded_full(session_id):
+        if auto:
+            return DAEMON_PROFILE_NO_DAEMON_DENY_WRITE_AUTO if is_write else DAEMON_PROFILE_NO_DAEMON_DENY_AUTO
+        return DAEMON_PROFILE_NO_DAEMON_DENY_WRITE if is_write else DAEMON_PROFILE_NO_DAEMON_DENY
+    if auto:
         return DAEMON_PROFILE_DENY_WRITE_AUTO if is_write else DAEMON_PROFILE_DENY_AUTO
     return DAEMON_PROFILE_DENY_WRITE if is_write else DAEMON_PROFILE_DENY
 
 
 def get_every_page_deny(session_id: "str | None") -> str:
-    """`DAEMON_PROFILE_EVERY_PAGE_DENY` (unformatted): the auto mode one in an auto chat."""
-    if session_id and is_auto_chat(session_id):
-        return DAEMON_PROFILE_EVERY_PAGE_DENY_AUTO
-    return DAEMON_PROFILE_EVERY_PAGE_DENY
+    """`DAEMON_PROFILE_EVERY_PAGE_DENY` (unformatted): the auto mode one in an auto chat,
+    without the `probe ask` hint when the daemon is not recording this session."""
+    auto = bool(session_id and is_auto_chat(session_id))
+    if _is_daemon_unrecorded_full(session_id):
+        return DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY_AUTO if auto else DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY
+    return DAEMON_PROFILE_EVERY_PAGE_DENY_AUTO if auto else DAEMON_PROFILE_EVERY_PAGE_DENY
 
 #: What the papers hook answers a paper-type web search it holds (`papers_hook.py`):
 #: at most once per `PAPER_FIND_WINDOW_S`, and never after `probe paper find` ran
