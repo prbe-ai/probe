@@ -916,6 +916,8 @@ def _team_note_cli_too_old(binary: str) -> str | None:
 
 #: `probe.feedback.UNSENT`: a feedback question answered yes, not sent yet.
 FEEDBACK_UNSENT = "yes: not sent yet"
+#: `probe.feedback.KEPT_UNSENT`: an automatic diagnostic report kept while Probe was down.
+FEEDBACK_KEPT_UNSENT = "yes: kept, not sent yet"
 #: `probe.feedback.OLD_DAEMON_VOID`: a yes a daemon from before 0.247.0 voided.
 FEEDBACK_OLD_DAEMON_VOID = "void: the held action changed on disk"
 
@@ -940,7 +942,7 @@ def _feedback_unsent() -> bool:
             continue
         if not isinstance(req, dict) or req.get("policy") != "feedback.send":
             continue
-        if req.get("state") == "approved" and req.get("outcome") == FEEDBACK_UNSENT:
+        if req.get("state") == "approved" and req.get("outcome") in (FEEDBACK_UNSENT, FEEDBACK_KEPT_UNSENT):
             return True
         if req.get("state") == "void" and req.get("outcome") == FEEDBACK_OLD_DAEMON_VOID:
             return True
