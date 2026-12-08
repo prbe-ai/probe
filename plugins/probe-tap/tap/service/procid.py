@@ -358,6 +358,16 @@ def exists(pid: int) -> bool:
     return True
 
 
+def get_pid_namespace(pid: int | None = None) -> str | None:
+    """The pid namespace of `pid` (default: this process) as Linux names it,
+    `pid:[<inode>]`, or None (no /proc, or not ours to read). A pid means the
+    same process only within one namespace: a sandbox or container has its own."""
+    try:
+        return os.readlink(f"/proc/{'self' if pid is None else pid}/ns/pid")
+    except OSError:
+        return None
+
+
 def start_time(pid: int) -> str | None:
     """The kernel start time of a RUNNING `pid`, or None (gone, a zombie, unreadable)."""
     info = proc(pid)
