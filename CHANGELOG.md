@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.805.0
+
+- **Antigravity: the daemon recorder now installs.** Probe put Antigravity on its old plugin names and fetched them from
+  the old repo, which has no Antigravity plugins, so `probe install --agent antigravity`, switching who records to the
+  daemon, and the update's swap of `agy plugin import` copies all failed with "has no .antigravity-plugin/plugin.json".
+  Antigravity now uses Probe's new names (`probe`, `probe-tap` from `prbe-ai/probe`), so the next automatic update
+  replaces the imported copies with no command. A copy named plain `probe` is replaced only when its manifest names
+  Probe as author, so another product's plugin of that name is left alone. A test now holds every agent Probe installs
+  to the new names on a fresh machine.
+- **A daemon-profile session in `full` without an inline marker no longer claims the daemon records it.** When a session marked for the daemon profile had stored state `full` (`on (inline)` label) without an `.inline` marker, the guard and CLI write gate refused writes with "The Probe daemon records this session" and pointed at `probe ask --writer`, while `probe ask` answered that the daemon does not run on the machine and to use the Probe MCP. Refusals now check whether the session is stored as `full` without an inline marker, state that the daemon is not recording this session, omit `probe ask` / `probe ask --writer`, and point at `/probe inline` (or `probe session state inline` in auto mode, plus `--directed` for writes); `probe ask` gives the matching answer.
+
 ## 0.804.0
 
 - **A rewritten Codex sub-agent chat no longer sends its parent's history or drops its own lines.** A sub-agent's rollout says where its own lines start, after the history copied from its parent. Probe read that once per chat and kept it, but `codex migrate-rollouts` renames it (to the line count) and drops lines, and a reverted chat's new file numbers its lines from a later point. Probe now remembers the sub-agent's first own line and finds it again in the rewritten file, counts each line by the number Codex gave it, and reads the header from the same open file as the lines. A chat sent before this release has its first own line filled in from its unchanged file on the next pass. When the line cannot be found once, the new header's start (capped at the old one) is used, the server keeps its earlier copy where it can, and the restart's log line says so (`inherited start estimated from header`); the chat keeps being sent. Tap 0.10.105.
