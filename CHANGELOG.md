@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.806.0
+
+- **`probe plan save` takes up to 10 steps (was 6).** `plan-research-review` writes at most 10, so an existing plan of 7-10 steps is saved as written.
+- **`probe run end --ended-at` wins over the job's own end, `finish()` returns the end it set, and a reopen fences a late end.** On a run whose own close was lost after its job sent an end, the server ends it at the job's end unless a person chose one: `--ended-at` now says so (`ended_at_named`), so the chosen end wins; without it the run ends at the job's end, else now. The end `finish()` sends just before its release now names the writer generation, so a reopen made after it sets it aside instead of letting it wait on the next attempt's run. On a server that keeps an open run's end off the run until it closes, `finish()` still returns the end the release closed it at.
+
 ## 0.805.0
 
 - **Antigravity: the daemon recorder now installs.** Probe put Antigravity on its old plugin names and fetched them from
