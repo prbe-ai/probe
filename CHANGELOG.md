@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.809.0
+
+- **Probe's status line joins the line before it instead of taking a row of its own.** When Probe chained its
+  segment after another status line (yours, or a tool's), that line's closing newline put Probe on a separate row in
+  Claude Code, the Cursor CLI and agy. The chain now strips the other line's trailing newlines (and stray carriage
+  returns), so `  ● …` lands at the end of its last row; a line of several rows keeps its earlier rows. Your command
+  runs as before, never inside `$(…)` (macOS's `/bin/sh` cannot parse a `case` pattern there), and every other byte
+  of its output passes through as it was. A Claude Code status line chained by an earlier Probe is rewritten once by
+  the next automatic update (one held inside another tool's wrapper keeps its row until reinstalled there); the
+  Cursor CLI's and agy's join at the next `probe statusline install`. Uninstalling a status line that holds a shell
+  function now gives the whole function back.
+- **The SDK says when Probe slows your team's metric writes.** A team holding over 10 TB of metric data gets a plain notice ("Probe is slowing this team's metric writes ...; points will wait and may be dropped if logging stays this fast"); its points wait and are sent again after the server's wait, and can be dropped if logging stays faster than the team's allowance for a day.
+
 ## 0.808.0
 
 - **Agents know a plan holds at most 10 steps.** The Probe rules every agent reads (`track-work`) now say so, not only `plan-research-review`, so a plan written outside that review is not refused at `probe plan save`.
