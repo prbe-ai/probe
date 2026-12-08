@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.803.0
+
+- **Probe now works in Antigravity.** `npx probe-research install --agent antigravity` sets Probe up in Google Antigravity (the `agy` CLI and the desktop App): Probe's skills, its MCP server, the team's rules and session recording, plus Probe's line in the `agy` status bar after your own. `probe doctor` checks it and `probe uninstall` takes all of it out again, putting your status line back.
+- **Copies from `agy plugin import claude` are replaced automatically.** If you had copied Probe's Claude Code plugins into Antigravity, their hooks never worked there. Installing or updating Probe, or `probe doctor --fix`, now swaps them for Probe's own; any files you added to those copies are kept in `~/.gemini/probe/replaced-imports/`.
+- **An Antigravity App chat with no folder open is recorded too**, under your home folder.
+
 ## 0.802.0
 
 - **The daemon keeps its offline note and decision writes and sends them once Probe answers.** A `probe notes append`, `notes edit`, `notes push` or `decision add` the daemon ran while Probe was unreachable used to fail (`probe: NOT queued:`), and the daemon tried it again. It now waits in this machine's outbox (`probe outbox status`), filed as `queued` once, and the daemon sends it itself with its own key, trying again on the outbox's backoff while any is left, after `probe outbox retry`, and on its next start. It goes under the key the daemon gave the command, the one the same command sends when a retried turn runs it again: Probe records it once whichever goes first: a kept copy refused as already done is dropped (a note's waits in `probe outbox status`), and a command run again after its kept copy landed is told it is recorded, not that it failed. Only these text-only writes are kept: any other write a daemon command queues is still dropped.
