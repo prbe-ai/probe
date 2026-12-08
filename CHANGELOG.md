@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.820.0
+
+- **The Probe daemon's writer can save a new sub-note with its body in one heredoc.** `probe notes create ... <<'EOF'` (the whole command, quoted tag) now runs, its text sent as `--text`, so a multi-paragraph review with apostrophes no longer has to fit in one quoted flag. The text is checked for credentials like any note text. A FILE or `--text` given as well is refused, so one body is never silently dropped.
+- **A bare `-` in a probe command the daemon runs is refused.** The daemon gives a CLI child no input, so `probe run set RUN --notes -` (or `--notes=-`) read nothing and cleared the run's note. The refusal says to put the text in the flag, or to use the heredoc for a new sub-note.
+
 ## 0.819.0
 
 - **`run list`, `project list` and `experiment list --fields` take `url`.** Each row gains its dashboard link, the one
