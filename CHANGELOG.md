@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.807.0
+
+- **A write that failed with a 5xx or a lost reply is kept, and lands once.** Every write is sent under a key made before it goes; when the send fails with a 5xx, 408, 429 or a lost reply, the outbox keeps that same write under that same key, so Probe answers the resend from its record instead of writing it twice. `probe decision add`, `probe notes append|edit|push` now queue on these failures too, not only when Probe is unreachable, and so do they when the Probe daemon runs them: the daemon keeps them and resends under the key the command used. A write that may have landed and that Probe cannot recognise when resent (its route is not keyed, its body is over 1 MiB, or the server does not key it) is never resent by itself: it is kept with its body in `probe outbox status`, counted as a lost write until `probe outbox retry <op id>` sends it (a bare `probe outbox retry` skips these, since a resend could write them twice; `probe outbox status` lists them), and so is one whose first send was more than 7 days ago (a queued note append or edit included). The CLI's line after a 5xx says Probe may already have the write, not that it was not delivered, and a write kept for you to check is never followed by "run the command again". An offline run's writes are never counted as sent.
+- **A daemon's kept note that the live retry already wrote is dropped, not left for you.** When a retried turn runs the same `probe notes append|edit|push` again after Probe came back, the copy the daemon kept is now settled as recorded, the same as a kept `decision add`, instead of waiting in `probe outbox status` as a refused change.
+- **A queued decision refused because decisions are off for the team waits for you instead of being re-sent by itself.** It used to be sent again on the outbox's retry schedule and refused each time. `probe outbox status` now lists it under `refused_by_a_setting` with the reason, and `probe outbox retry` sends it once an admin turns decisions on. A decision the daemon kept is refused the same way, never holding up its other kept writes.
+- **A decision the daemon kept with CLI 0.802.0 is still sent after you update.**
+- **A daemon command's write set aside as possibly already in Probe is said not kept.** Its outbox goes with the command, so the command is told to check what landed before running it again, instead of being told `probe outbox retry` sends it; writes the daemon did keep beside it are named in the same line.
+
 ## 0.806.0
 
 - **`probe plan save` takes up to 10 steps (was 6).** `plan-research-review` writes at most 10, so an existing plan of 7-10 steps is saved as written.
