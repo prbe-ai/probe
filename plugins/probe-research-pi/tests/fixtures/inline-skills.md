@@ -231,3 +231,9 @@ The widest entity the fact is true of, no wider: run, experiment, project, paren
 ## When it's full
 
 A push over the cap is refused; `probe notes status` lists the fullest notes. Move a small note up to its project or experiment (push there first, then delete here), or merge repeats, swap copies for pointers, and summarize.
+
+All sub-note slots taken (`probe notes list` shows `limit_count`): make room without deleting.
+
+1. Add to the closest sub-note (the titles in `probe notes list`, then `probe notes find WORDS --note TITLE`). If that passes the cap, rewrite it to keep what matters: results, numbers, decisions, open questions; drop repeats, step-by-step narration and anything recorded elsewhere.
+2. If none is close, fold one sub-note into its closest neighbour (rewrite the neighbour to hold both, keeping what matters), then rename the freed one (`probe notes rename --note OLD --to NEW`, with the same `--experiment` or `--run` as the note; none means the active project) and replace its body. Every replaced body stays in that note's history.
+3. Never delete a sub-note to make room. A new question you mean to test is its own experiment (`probe experiment create <slug> --name "<title>" --question "..."`).
