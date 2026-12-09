@@ -40,6 +40,10 @@ Rented GPUs bill every minute, busy or idle.
 - Check the auto-stop works and is running before the job starts.
 - Copy results off and check them, then release them.
 
+Before an unattended order on a GPU marketplace (one that fills later, while nobody watches), get the most it
+may cost and a cancel deadline from the researcher. Within 10 min, check the lease was allocated. A lease still
+pending when you finish is a blocker: say so in your final message, never report it as progress.
+
 ## NAME THE RUN FOR A PERSON:
 
 Pass `name`: a few plain words saying what the run does ("Calibration run", "Base model, before training"), with
@@ -211,13 +215,13 @@ AWAITING ATTACH and this call takes ownership.
 THE TEAM'S OWN LAUNCHER: when jobs start through a team tool (a submit command, a queue, a shared entrypoint or
 image), wire Probe into that shared code and commit it to the team's repo; your own job's files record only
 your jobs. The launcher wraps each submit in `probe exec` as a detached launcher, naming the project (a
-teammate's shell has no session project), and passes `PROBE_RUN_ID`, `PROBE_RUN_EPOCH` and `PROBE_TOKEN` into
-the job. A job whose runs share one question also names its experiment, taken from that submit (never fixed in the
-launcher) and already existing (`probe exec` never creates one); an experiment named only in the script never
+teammate's shell has no session project), and forwards `PROBE_TOKEN` (and `PROBE_RUN_ID` / `PROBE_RUN_EPOCH`)
+into the job spec like other cloud secrets. A job whose runs share one question also names its experiment,
+taken from that submit (never fixed in the launcher) and already existing (`probe exec` never creates one); an experiment named only in the script never
 applies. One run per job: ranks of one job share it; an array or several seeds need one each. The launcher
 first runs `probe whoami`; where that fails it submits the plain way with `PROBE_MODE=disabled` and says so in
-one line. If `probe exec` itself fails, show the error and never resubmit: the job may be queued. Then launch
-one job and check its run appears.
+one line. If `probe exec` itself fails, show the error and never resubmit: the job may be queued. Prove the launcher
+with one short CPU job before any GPU job: its run must appear.
 
 The credential is `PROBE_TOKEN` (plus `PROBE_BASE_URL` off the default server); there is NO `PROBE_API_KEY`.
 Give the job the run's own token from `probe exec --token-ttl`. Near expiry on a live run Probe alerts you; `probe run

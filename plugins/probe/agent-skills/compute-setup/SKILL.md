@@ -12,6 +12,12 @@ A web-fetch summary is not the page. For a job queue, follow the same page.
 A machine you set up: follow the page's "A machine you set up". If a note says Probe can't read it, run the
 dry run anyway.
 
+## Unattended GPU orders
+
+Before an unattended order on a GPU marketplace (one that fills later, while nobody watches), get the most it
+may cost and a cancel deadline from the researcher. Within 10 min, check the lease was allocated. A lease still
+pending when you finish is a blocker: say so in your final message, never report it as progress.
+
 ## Read the fleet
 
 `probe compute --help` (or the `compute` tool where there is no shell) lists the reads: `nodes`, `node`, `clusters`,
