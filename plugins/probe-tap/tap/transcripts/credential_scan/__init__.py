@@ -48,6 +48,7 @@ from .rules import (
     _Rule as _Rule,
     _r as _r,
     _RULES as _RULES,
+    PRIVATE_KEY_BEGIN as PRIVATE_KEY_BEGIN,
 )
 from .shapes import (
     _ANCHOR_WORDS as _ANCHOR_WORDS,

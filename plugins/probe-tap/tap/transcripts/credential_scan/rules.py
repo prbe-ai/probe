@@ -47,6 +47,12 @@ class _Rule:
     pairs_with_entropy: bool = False
 
 
+#: The armor line opening a private key (`-----BEGIN RSA PRIVATE KEY-----`), as `private-key-block` starts. Alone it
+#: refuses a file granted as certificates (`jail_policy.is_free_of_private_keys`): an encrypted key's `Proc-Type:`
+#: header or a missing END line keeps the whole block from matching, and neither belongs in a CA bundle.
+PRIVATE_KEY_BEGIN = r"-----BEGIN(?:[ A-Z0-9]{0,30})PRIVATE KEY(?: BLOCK)?-----"
+
+
 def _r(name: str, pattern: str, keywords: tuple[str, ...], *, pairs: bool = False) -> _Rule:
     return _Rule(name, re.compile(pattern), keywords, pairs)
 
@@ -121,7 +127,7 @@ _RULES: tuple[_Rule, ...] = (
     # A private key block. The body requirement stops a bare header comment
     # from matching.
     _r("private-key-block",
-       r"-----BEGIN(?:[ A-Z0-9]{0,30})PRIVATE KEY(?: BLOCK)?-----[^-]{16,32768}?-----END(?:[ A-Z0-9]{0,30})PRIVATE KEY(?: BLOCK)?-----",
+       PRIVATE_KEY_BEGIN + r"[^-]{16,32768}?-----END(?:[ A-Z0-9]{0,30})PRIVATE KEY(?: BLOCK)?-----",
        ("-----begin",)),
     # JSON Web Token: three base64url segments, the first two JSON-shaped.
     _r("jwt", r"\beyJ[A-Za-z0-9_\-]{8,2000}\.eyJ[A-Za-z0-9_\-]{8,2000}\.[A-Za-z0-9_\-]{8,2000}",
