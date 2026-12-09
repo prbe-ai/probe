@@ -126,6 +126,7 @@ A decision is a choice, by the researcher or you, that changes the ML work. Reco
 - Link what it changed, the result it was based on, and the decision it follows.
 - Say who chose: the researcher (if they chose or approved it) or you.
 - To reverse one, add a new decision; never edit the old one.
+- If decisions are not on for this team, do not retry `probe decision add`; record choices and approvals in the project's or experiment's notes instead.
 
 ## Files and numbers
 
@@ -162,4 +163,4 @@ A link points from the newer thing to what it came from.
 
 ## Evidence
 
-With `probe edge add` and `probe decision add`, also pass the ids of the session events behind it as evidence.
+With `probe edge add`, and with each decision you record, also pass the ids of the session events behind it as evidence.

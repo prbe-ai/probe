@@ -128,6 +128,7 @@ A decision is a choice, by the researcher or you, that changes the ML work. Reco
 - Link what it changed, the result it was based on, and the decision it follows.
 - Say who chose: the researcher (if they chose or approved it) or you.
 - To reverse one, add a new decision; never edit the old one.
+- If decisions are not on for this team, do not retry `probe decision add`; record choices and approvals in the project's or experiment's notes instead.
 
 ## Files and numbers
 
