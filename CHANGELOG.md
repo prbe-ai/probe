@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.833.0
+
+- **The "older queued version is skipped" warning points at your own `log_artifact` line**, not at a line inside the SDK.
+- **A file over 64 MiB in a folder whose name looks like a credential is refused before it is staged**, as a smaller file already was: `log_artifact` records it with its path withheld and does not stage it, and output capture skips that file at the close while it is unchanged, as it did before.
+- **Every command Probe tells an agent to run is `npx -y probe-research@latest …`.** CLI messages, hook notices, launcher lines and the plugin skills used a bare `npx probe-research`, which lets npx reuse a stale cached or local copy. The prefix now lives in one constant per language (`probe.foundation.agent_command.AGENT_COMMAND`, its stdlib copy in the session marker, the launcher's `lib/agent-command.js`), and `tests/test_agent_command_pinned.py` fails on an unpinned spelling. The READMEs (PyPI, npm, the public mirror), and probe-node's install docs say it the same way and are in the scan.
+- **The launcher's waiting line says how long the sign-in link has left.** "Waiting for your approval in the browser: … (code ABCD-EFGH, the link expires in about 5 min)", in the CLI's words: minutes rounded up, "under a minute", and "expired" only once no time is left.
+- **Launcher 0.62.0 finishes a sign-in with CLI 0.830.0 or newer.** 0.830.0 is the first CLI with the sign-in grace (#6776), so an approval given just before the code expired is no longer lost on an older CLI. The agent floor moves with it (one floor).
+- **Tap 0.10.108: the tap's sign-in hint says `npx -y probe-research@latest sign-in --json`.** Installed taps pick up the pinned hint on their next update.
+
 ## 0.832.0
 
 - **A computer whose login Probe refused for good stops its service until you sign in again.** When Probe
