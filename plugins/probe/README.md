@@ -34,7 +34,7 @@ claude plugin install probe@probe
 /probe-setup
 ```
 
-`/probe-setup` runs the Probe wizard (`npx probe-research`), which installs the `probe`
+`/probe-setup` runs the Probe wizard (`npx -y probe-research@latest`), which installs the `probe`
 CLI, signs you in (write token), and stores a separate read-only token for the MCP. (Once the
 plugin is added to the central prbe-ai marketplace, the install becomes `probe-research@prbe-ai`.)
 
@@ -101,7 +101,7 @@ plugin is added to the central prbe-ai marketplace, the install becomes `probe-r
 - **Status line** (`hooks/statusline.py`, `hooks/statusline_refresh.py`):
   an opt-in segment under Claude Code's input box saying whether this session's
   work is landing in Probe, and where. The Probe wizard's Install turns it on and its
-  Uninstall removes it (`npx probe-research`); set `PROBE_STATUSLINE=off` to mute the refresh.
+  Uninstall removes it (`npx -y probe-research@latest`); set `PROBE_STATUSLINE=off` to mute the refresh.
 
   | State | The line |
   |---|---|

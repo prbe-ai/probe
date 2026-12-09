@@ -3,14 +3,14 @@
     "latest": "0.831.0",
     "min": "0.723.0",
     "recommended": "0.557.0",
-    "message": "This Probe CLI is older than 0.723.0, the first release that knows Probe's new addresses. Ask your agent to update Probe (`npx -y probe-research update --json`); if a setup is running, restart first."
+    "message": "This Probe CLI is older than 0.723.0, the first release that knows Probe's new addresses. Ask your agent to update Probe (`npx -y probe-research@latest update --json`); if a setup is running, restart first."
   },
   "plugin": {
     "latest": "0.417.0",
     "min": "0.125.0"
   },
   "tap": {
-    "latest": "0.10.107",
+    "latest": "0.10.108",
     "min": "0.9.17",
     "recommended": "0.9.14",
     "message": "Taps before 0.9.14 upload sessions in the older format, and taps before 0.9.13 also send what your own commands printed."

@@ -320,7 +320,7 @@ Capture needs a device token, checked in the same order
 
 The probe CLI's own config is NOT a source: its `ingest_token` is the capture
 token minted for Claude Code, and the server refuses it on pi's route. Pair pi
-through the Probe wizard (`npx probe-research`), which mints pi its own token.
+through the Probe wizard (`npx -y probe-research@latest`), which mints pi its own token.
 
 If none resolve, the extension refuses to spawn a daemon for that session —
 loudly, once, on stderr (never stdout: `--mode json` reserves stdout for
@@ -406,7 +406,7 @@ see "pi-mcp-adapter" below.
 **Two auth paths, same resolution order as `probe-mcp-headers`.** The fast
 path is a Probe MCP bearer token — the same `mcp_token` Claude Code's MCP
 connection already uses, minted on any device that has run the Probe wizard
-(`npx probe-research`). Resolution order mirrors
+(`npx -y probe-research@latest`). Resolution order mirrors
 `agent/plugins/probe/bin/probe-mcp-headers` exactly: `PROBE_MCP_TOKEN`
 env first, then the probe CLI config file's `mcp_token`, read from BOTH
 shapes (v2 named-contexts, v1 flat) — reading only v1 is the exact bug that

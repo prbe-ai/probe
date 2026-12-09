@@ -12,7 +12,7 @@ Set it up from your coding agent. Paste this:
 
 > Install Probe on this machine and its coding agents. Read https://platform.prbe.ai/install.md and follow it.
 
-Or run `npx probe-research` yourself. For a training script, `pip install probe-research` gives
+Or run `npx -y probe-research@latest` yourself. For a training script, `pip install probe-research` gives
 you the Python SDK. To add only the skill that wires the SDK into training code:
 `npx skills add prbe-ai/probe --skill instrument-code`.
 
@@ -62,7 +62,7 @@ What it serves:
 - **`CHANGELOG.md`** and the [Releases](../../releases) page — the public
   release record for the `probe-research` CLI/SDK
   ([PyPI](https://pypi.org/project/probe-research/),
-  `npx probe-research` on npm).
+  `npx -y probe-research@latest` on npm).
 
 Issues and contributions: the source of truth is private; report problems via
 your Probe contact or the support channels on the site above. Licensed under

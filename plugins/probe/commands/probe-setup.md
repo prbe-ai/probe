@@ -9,19 +9,19 @@ browser approval), installs the CLI, sets Probe up in this computer's coding age
 offers to bring in past work. On a computer already set up it opens the menu instead:
 repair, switch Full / Runs only, settings, account, past work, update, uninstall.
 
-Run every command yourself, in this chat, and spell it `npx -y probe-research …` (`probe`
+Run every command yourself, in this chat, and spell it `npx -y probe-research@latest …` (`probe`
 may not be on PATH yet). Never hand the person a command to type: they answer your
 questions and click Allow in the browser tab sign-in opens.
 
 ## The commands the pages use
 
 ```bash
-npx -y probe-research sign-in --json           # opens the approval tab; then:
-npx -y probe-research sign-in --wait --json    # waits for the approval and finishes the sign-in
-npx -y probe-research install --yes --json     # set up or reinstall, keeping every choice
-npx -y probe-research status --json            # what is set up here
-npx -y probe-research repair --json            # checks every part, fixes what is broken
-npx -y probe-research update --json            # the CLI and the plugins
+npx -y probe-research@latest sign-in --json           # opens the approval tab; then:
+npx -y probe-research@latest sign-in --wait --json    # waits for the approval and finishes the sign-in
+npx -y probe-research@latest install --yes --json     # set up or reinstall, keeping every choice
+npx -y probe-research@latest status --json            # what is set up here
+npx -y probe-research@latest repair --json            # checks every part, fixes what is broken
+npx -y probe-research@latest update --json            # the CLI and the plugins
 ```
 
 What records less (Runs only, new chats off, sign out, removing an agent, uninstall) also
@@ -30,9 +30,9 @@ takes `--directed`, added only after the person said yes to it.
 ## Confirm
 
 ```bash
-npx -y probe-research status --json   # account, agents, who records, versions, the daemon
-probe session status                  # which state THIS conversation is in (on / daemon / read / off), and why
-probe mcp status                      # where the read credential comes from, is it valid
+npx -y probe-research@latest status --json   # account, agents, who records, versions, the daemon
+probe session status                         # which state THIS conversation is in (on / daemon / read / off), and why
+probe mcp status                             # where the read credential comes from, is it valid
 ```
 
 In a fresh agent session, the MCP is connected when its tools appear
@@ -42,8 +42,8 @@ defers MCP tools, so they may be names only until something loads them.
 ## The MCP wired by hand
 
 ```bash
-npx -y probe-research sign-in --json               # sign in FIRST: it mints the read token the plugin's
-npx -y probe-research sign-in --wait --json        # headers helper reads on first use
+npx -y probe-research@latest sign-in --json               # sign in FIRST: it mints the read token the plugin's
+npx -y probe-research@latest sign-in --wait --json        # headers helper reads on first use
 /plugin install probe@probe
 ```
 
@@ -74,5 +74,5 @@ a capability that is configured but does nothing.
   revokes it, once no open session uses it. Without that token the daemon
   cannot record: a session it records for reads `on | daemon not recording`.
 - Never echo a token. `probe mcp status` reports health without printing it.
-- Signing out (`npx -y probe-research wizard --action logout --yes --json --directed`)
+- Signing out (`npx -y probe-research@latest wizard --action logout --yes --json --directed`)
   revokes this computer's token; it does not touch other devices.

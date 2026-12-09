@@ -26,9 +26,9 @@ press leaves it for `read`. Whether the Probe daemon records is the Who records
 setting, not this switch: `/probe daemon` changes nothing.
 
 Typing `/probe …` moves the switch itself. You move this chat's switch only when
-the researcher asks you to, never on your own: run `npx -y probe-research session status` first
+the researcher asks you to, never on your own: run `npx -y probe-research@latest session status` first
 (their `/probe` may have moved it already), then
-`npx -y probe-research session state <on|read|off> --directed` (`--directed` says
+`npx -y probe-research@latest session state <on|read|off> --directed` (`--directed` says
 they asked; a refusal without it is the reminder).
 
 In auto mode (a machine setting, the default) the main agent sets this chat's state by the
@@ -66,9 +66,9 @@ beats it.
 **Machine-wide Defaults**
 
 Set at install. When the researcher asks to change
-what new chats start as, run `npx -y probe-research session default <on|read|off>`
+what new chats start as, run `npx -y probe-research@latest session default <on|read|off>`
 (add `--directed` for `read` or `off`, once they said yes) and say it applies to
-new chats only. `npx -y probe-research session status` reports it as `machine_default_state`.
+new chats only. `npx -y probe-research@latest session status` reports it as `machine_default_state`.
 
 **Session transcripts, machine-wide**
 

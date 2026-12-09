@@ -1,6 +1,6 @@
 {
   "name": "probe-tap",
-  "version": "0.10.107",
+  "version": "0.10.108",
   "description": "Probe capture for Antigravity. The Probe service runs it; Antigravity loads nothing from it.",
   "author": {
     "name": "Probe",

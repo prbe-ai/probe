@@ -19,12 +19,12 @@ The supported setup path offers Claude Code and Codex as checkboxes, installs
 both selected plugin targets, and pairs them in one browser approval:
 
 ```bash
-npx probe-research
+npx -y probe-research@latest
 
 # Headless equivalents:
-npx probe-research wizard --agent claude --yes
-npx probe-research wizard --agent codex --yes
-npx probe-research wizard --agent both --yes
+npx -y probe-research@latest wizard --agent claude --yes
+npx -y probe-research@latest wizard --agent codex --yes
+npx -y probe-research@latest wizard --agent both --yes
 ```
 
 Manual marketplace installation is also available:

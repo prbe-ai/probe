@@ -74,7 +74,7 @@ REVOKE_REASON_REPAIR = "repair"
 #: How a missing or rejected credential is fixed from the chat (fixes-1107b). A copy of
 #: probe.sdk.session_marker.SIGN_IN_HINT, because this plugin is stdlib-only and cannot import
 #: `probe`; agent/tests/test_sign_in_hint_sync.py fails when the two differ.
-SIGN_IN_HINT = "run `npx -y probe-research sign-in --json`"
+SIGN_IN_HINT = "run `npx -y probe-research@latest sign-in --json`"
 
 # Env overrides for the credential pair. There is deliberately NO hardcoded
 # base-URL fallback: a baked-in default is exactly what silently broke the
