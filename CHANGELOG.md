@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.827.0
+
+- **A queued page Probe's page rules refuse is no longer reported as lost data.** When a summary or pane pushed
+  while Probe was down is refused for its text (`too_long`, `page_refused`, `pane_refused`, a `--preview` page's
+  `preview_shape`, ...), it still waits in `probe outbox status` for you, but its dead letter now counts as your
+  input, not a write Probe lost, so it no longer raises Probe's data-loss alarm. A refusal that depends on data
+  still on its way (`no_chart`, `series_refused`, `visuals_refused`) and a pane that failed in the browser still
+  count as lost. A page an older CLI's `probe outbox retry` sent back is judged on its new answer: one that can
+  pass later is re-sent by itself again instead of waiting under its old refusal.
+
 ## 0.826.0
 
 `probe doctor` no longer crashes when it rescues stranded outbox writes.
