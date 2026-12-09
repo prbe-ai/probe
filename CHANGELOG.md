@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.830.0
+
+- **Launcher 0.61.0. A browser approval given in time is no longer lost when the sign-in link expires before `sign-in --wait` comes back.** The CLI and the npm launcher keep the request for 10 minutes past its expiry and let the server decide, and the server still exchanges an approval made before the expiry for those 10 minutes. `waiting_for_approval` now says how long the link lasts (`expires_in`, in seconds, and "the link expires in about N min").
+- **A rate-limited transcript batch is kept, not dropped.** The transcript recorder treated a 429 or 408 answer as a
+  batch the server would never take and deleted it; it now waits and sends it again, as for a 5xx, at least as long
+  as the server's `Retry-After` asks (at most 5 minutes). A proxy that
+  refuses the connection (`Tunnel connection failed`) now counts as Probe being unreachable, as it does for runs.
+- **`probe outbox drain` finishes the job.** It now sends the writes of a job that ended with its own key
+  (`PROBE_TOKEN`) instead of leaving them to the background drainer, and its count includes what the background
+  drainer sent while it ran ("delivered 47 (32 of them by Probe's background drainer, beside this command)").
+- **A job's queue with its own receipts is sent by its own drainer.** Before, that drainer skipped the queue and the
+  Probe service restarted it every 15 minutes.
+- **`probe status --refresh --timeout N` keeps to its budget.** With a timeout under 2 seconds, its account check still took 2 seconds against a server that did not answer; it now stops at the timeout too.
+
 ## 0.829.0
 
 - **A run beats at least every 80 s.** `PROBE_HEARTBEAT_SECONDS` above 80 (or an interval passed in code) is held
