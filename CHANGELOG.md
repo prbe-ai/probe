@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.826.0
+
+`probe doctor` no longer crashes when it rescues stranded outbox writes.
+- **`pane push` and `pin add` queue while Probe cannot be reached at all.** `pane push id:<uuid>` no longer looks
+  its home up first: the save is queued by that id (no page link is printed, since its kind is unknown). `pin add
+  id:<uuid>` skips the features read Probe does not answer and queues the pin unplaced; when it is sent, the
+  outbox looks the id up and posts it to that project, experiment or run's page. A slug or `name:` is still
+  looked up first and needs Probe (the error says to name it by `id:<uuid>`), as do `--check`, `--preview`,
+  `pin add --pane SLUG` and `pin add --run`.
+- **A queued page the page rules refuse is not re-sent by itself.** A queued `summary push` or `pane push` that
+  Probe refuses for its text (a page rule's 422 code) becomes a dead letter that waits for you (`page_refusal`),
+  named in `probe outbox status` (`refused_by_the_page_rules`), instead of being sent again on a backoff and
+  refused the same way each time. `probe outbox retry <op id>` sends it again. A refusal that reads Probe's data
+  (`visuals_refused`, a summary chart naming runs or metrics not landed yet, a pane that failed in the browser)
+  keeps its backoff. A queued write's 403 is that write's dead letter wherever it is placed when sent (an unplaced
+  pin, an experiment's page), never a stopped queue.
+- **`probe pane push --help` says `--recipe` is required unless `--preview`.**
+- **A file over 64 MiB logged by a run opened while Probe was not answering is now stored, not left as a pointer.**
+  Before, its bytes stayed on this machine and the run kept only a `file://` link to them. Now the file is copied
+  into the outbox and sent in parts once Probe answers, as for any other run.
+- **New workspace and Shared files are refused up front.** Probe takes no new file, version or move into a workspace,
+  or into Shared outside team datasets. `probe shared add`, `probe shared share`, `probe shared unshare` and
+  `probe artifact add --workspace|--shared` (a manifest naming either too) now exit 1 with "Team-level files are
+  read-only now", sending and queueing nothing; so do the SDK's `upload_file`, `create_anchored_reference`,
+  `share_workspace_file`, `unshare_file` and `enqueue_artifact_upload|reference` for those anchors. Before, with
+  Probe not answering, the CLI said "queued" and the file was refused later when it was sent. Use
+  `probe dataset add PATH --name NAME`, or file it under a run or project with `probe artifact add`. Listing,
+  downloading and deleting them work as before.
+  `probe artifact version-add` cannot tell from the command whether its target is a team file, so while Probe is
+  not answering it still queues a version of one, and Probe refuses it when it is sent.
+
 ## 0.825.0
 
 - **SDK keys for training jobs.** `probe token create --name <job> --project <slug> --ttl 180d` mints a key that writes to that one project only, with no browser, and prints the job's `PROBE_TOKEN`, `PROBE_PROJECT` and `PROBE_BASE_URL` lines, plus a reminder to start the run with `probe.init(project=probe.FROM_ENV)` so it reads `PROBE_PROJECT` (default 90 days, at most 365). `probe token extend <id> --ttl 30d` revives the same key once it expires, so metrics queued under it still send; it never moves an expiry earlier. `probe exec` run with an SDK key hands the job that key instead of an empty one. The instrument-code skill points jobs that open their own runs at SDK keys instead of a never-expiring team-wide key.
