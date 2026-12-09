@@ -159,12 +159,25 @@ def _retryable_status(code: int) -> bool:
     return code in (408, 429) or 300 <= code < 400 or 500 <= code < 600
 
 
+#: How http.client says a proxy refused the CONNECT (`HTTPConnection._tunnel`, Python 3.9+): a bare OSError with no
+#: errno, so its text is all there is to match. Only the stable prefix, never the status or reason after it.
+_TUNNEL_REFUSED = "Tunnel connection failed"
+
+
+def _is_tunnel_refused(error: object) -> bool:
+    """An HTTPS proxy answered the CONNECT with a non-2xx: nothing went past the proxy, as httpx's ProxyError."""
+    return type(error) is OSError and error.errno is None and str(error).startswith(_TUNNEL_REFUSED)
+
+
 def _is_unreached(exc: Exception) -> bool:
     """Nothing reached a server: the outbox's `unreachable` (B-5: a connect error, a TLS handshake, a
-    connect timeout). urllib wraps what fails before an answer (connect, handshake, send) in URLError;
-    a timeout or reset while reading the answer comes bare, may have reached the server, and is not this."""
+    connect timeout, a proxy that refused the tunnel). urllib wraps what fails before an answer (connect,
+    handshake, send) in URLError; a timeout or reset while reading the answer comes bare, may have reached
+    the server, and is not this."""
     reason = exc.reason if isinstance(exc, urllib.error.URLError) else None
     if isinstance(reason, (socket.gaierror, ConnectionRefusedError, TimeoutError, ssl.SSLError)):
+        return True
+    if _is_tunnel_refused(reason):
         return True
     return isinstance(reason, OSError) and reason.errno in {
         errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH,
@@ -177,7 +190,7 @@ def _network_interruption(exc: Exception) -> bool:
         return _network_interruption(exc.reason)
     if isinstance(exc, ssl.SSLError):
         return False
-    if isinstance(exc, (TimeoutError, ConnectionError, socket.gaierror)):
+    if isinstance(exc, (TimeoutError, ConnectionError, socket.gaierror)) or _is_tunnel_refused(exc):
         return True
     return isinstance(exc, OSError) and exc.errno in {
         errno.ENETDOWN, errno.ENETUNREACH, errno.EHOSTDOWN, errno.EHOSTUNREACH,

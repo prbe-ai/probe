@@ -40,8 +40,8 @@ def run() -> int:
         body = json.dumps({"reason": cfg.REVOKE_REASON_UNINSTALL}).encode("utf-8")
         resp = httpclient.post_json(url, body, bearer=token)
         if resp.classification != httpclient.Classification.SUCCESS:
-            # A 4xx that is not the server's answer repeats; a 408 or a 429 passes (it is retry-later).
-            is_lasting = resp.classification == httpclient.Classification.POISON and resp.status not in (408, 429)
+            # A 4xx that is not the server's answer repeats; a 408 or a 429 is RETRY and passes.
+            is_lasting = resp.classification == httpclient.Classification.POISON
             return _kept(resp.error or f"status {resp.status}", is_lasting=is_lasting)
 
     with contextlib.suppress(FileNotFoundError):

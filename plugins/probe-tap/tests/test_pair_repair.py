@@ -395,7 +395,7 @@ if __name__ == "__main__":
 
 
 def test_a_rate_limited_revoke_is_retried_not_cleared_by_hand(_isolated_plugin_dir: Path, capsys) -> None:
-    """F8: a 429 (or a 408) is POISON to the drain but passes: no "fails the same way" advice."""
+    """F8: a 429 (or a 408) is RETRY and passes: no "fails the same way" advice."""
     from tap import config as cfg
     from tap import httpclient
     from tap.revoke import run

@@ -12,9 +12,12 @@ import platform
 import random
 import secrets
 import ssl
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import UTC
+from email.utils import parsedate_to_datetime
 from enum import StrEnum
 
 from tap import __version__
@@ -22,6 +25,10 @@ from tap import __version__
 DEFAULT_TIMEOUT_SECONDS = 30.0
 BACKOFF_BASE_SECONDS = 1.0
 BACKOFF_CAP_SECONDS = 5 * 60.0
+
+
+#: The 4xx answers that say "later", not "never": a request timeout and a rate limit.
+RETRY_LATER_STATUSES = frozenset({408, 429})
 
 
 class Classification(StrEnum):
@@ -37,6 +44,8 @@ class Response:
     body: bytes
     classification: Classification
     error: str = ""
+    #: The server's ``Retry-After`` on a 408 or 429, in seconds from now; None when it named none.
+    retry_after: float | None = None
 
 
 def classify(status: int, err: bool) -> Classification:
@@ -45,6 +54,7 @@ def classify(status: int, err: bool) -> Classification:
     - 2xx                -> SUCCESS
     - 401                -> HALT (dead ingest token; fixed via PROBE_INGEST_TOKEN
                             / the wizard's sign-in, checked ahead of the 4xx bucket)
+    - 408, 429           -> RETRY (a timeout or a rate limit: the same batch lands later)
     - any other 4xx      -> POISON (drop + log). A 4xx is a client-side defect the
                             SAME batch can never fix on retry: 400/404 malformed or
                             unroutable, 403 a QUARANTINED session, 413 a body over
@@ -61,6 +71,8 @@ def classify(status: int, err: bool) -> Classification:
         return Classification.SUCCESS
     if status == 401:
         return Classification.HALT
+    if status in RETRY_LATER_STATUSES:
+        return Classification.RETRY
     if 400 <= status < 500:
         return Classification.POISON
     return Classification.RETRY
@@ -156,6 +168,7 @@ def post_json(
             body=data,
             classification=classify(e.code, False),
             error=str(e),
+            retry_after=get_retry_after((e.headers or {}).get("Retry-After")) if e.code in RETRY_LATER_STATUSES else None,
         )
     except (urllib.error.URLError, TimeoutError, OSError) as e:
         return Response(
@@ -209,6 +222,31 @@ def parse_json(resp: Response) -> dict:
         return json.loads(resp.body)
     except (ValueError, UnicodeDecodeError):
         return {}
+
+
+def get_retry_after(value: str | None, now: float | None = None) -> float | None:
+    """A ``Retry-After`` header in seconds from now: delay-seconds or an HTTP-date (RFC 9110 10.2.3). None when
+    it is missing or unreadable; a date already past is 0."""
+    if not value:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdigit():
+        return float(value)
+    try:
+        date = parsedate_to_datetime(value)
+        when = (date if date.tzinfo else date.replace(tzinfo=UTC)).timestamp()
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    return max(when - (time.time() if now is None else now), 0.0)
+
+
+def retry_seconds(resp: Response, attempt: int) -> float:
+    """How long a failed send waits: its backoff, or the server's ``Retry-After`` when that is longer, never past
+    the backoff's cap."""
+    wait = backoff_seconds(attempt)
+    if resp.retry_after is not None:
+        wait = max(wait, min(resp.retry_after, BACKOFF_CAP_SECONDS))
+    return wait
 
 
 def backoff_seconds(attempt: int) -> float:

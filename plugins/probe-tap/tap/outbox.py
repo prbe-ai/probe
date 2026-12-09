@@ -292,7 +292,7 @@ def drain_once(
         )
         return True
     if resp.classification == httpclient.Classification.POISON:
-        # Any non-401 4xx: 400/404 malformed/unroutable, 403 = the backend
+        # Any 4xx but 401, 408 and 429: 400/404 malformed/unroutable, 403 = the backend
         # QUARANTINED this session, 413 = body over the gateway's 2MB cap,
         # 422 = schema rejection. None can succeed on retry of the SAME batch,
         # so the batch is dropped and the daemon keeps running — a per-session /
@@ -330,6 +330,6 @@ def drain_once(
     if 300 <= resp.status < 400:
         _log_redirect(resp.status)
     msg = resp.error or f"http {resp.status}"
-    next_at = now + int(httpclient.backoff_seconds(row.attempt_count))
+    next_at = now + int(httpclient.retry_seconds(resp, row.attempt_count))
     storage.mark_failure(row.id, next_at, msg)
     return True
