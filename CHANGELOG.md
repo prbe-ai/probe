@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.825.0
+
+- **SDK keys for training jobs.** `probe token create --name <job> --project <slug> --ttl 180d` mints a key that writes to that one project only, with no browser, and prints the job's `PROBE_TOKEN`, `PROBE_PROJECT` and `PROBE_BASE_URL` lines, plus a reminder to start the run with `probe.init(project=probe.FROM_ENV)` so it reads `PROBE_PROJECT` (default 90 days, at most 365). `probe token extend <id> --ttl 30d` revives the same key once it expires, so metrics queued under it still send; it never moves an expiry earlier. `probe exec` run with an SDK key hands the job that key instead of an empty one. The instrument-code skill points jobs that open their own runs at SDK keys instead of a never-expiring team-wide key.
+
 ## 0.824.0
 
 - **Tags, sub-notes and summary pushes the Probe daemon writes while Probe is not answering are kept and sent
