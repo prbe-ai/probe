@@ -396,6 +396,12 @@ of your own follows the same rules: not under `cwd`, on a disk that outlives the
 
 The exit code says the process ended, not what was stored.
 
+A `probe:` warning never stops the job: it names what Probe did not record (or the argument it ignored) and goes on.
+Fix what it names (sign in, then `probe sync` for a run kept on disk); `probe run get <run> --fields losses` counts
+what the run lost. Only these stop `probe.init()`, before training starts: no key or a refused key, a key with no
+access to where the run goes, no project named or one that does not exist, a too-old client, or nowhere to save the
+run (Probe refused or unreachable, and the disk cannot be written).
+
 ```python
 run = client.get_run(run_id)
 assert run["counts"]["metrics"] > 0
