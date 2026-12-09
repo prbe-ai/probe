@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.834.0
+
+- **`probe.init()` stops again on a project slug that looks like a typo.** `probe.init(project="slug-smok")` in a team with `slug-smoke` is refused (Probe does not create it), and since 0.831.0 the script went on recording offline under the typo. It now stops before training with the same message, which names the project you meant and how to create a new one on purpose. A near-miss experiment slug is unchanged: it records offline with a warning.
+- **An agent whose run slug is taken now runs again under a free one instead of stopping to ask.** The `track-work` skill tells it to rerun with a slug that says what is different about the run (or the `<slug>-N` Probe names), even when you asked for the taken slug, and to tell you which slug it got and why.
+- **A Hugging Face `trainer.evaluate()` or `trainer.predict()` job now keeps its results when Probe cannot open a run.** With no key, a refused key, a missing or mistyped project, or a client too old, the `ProbeCallback` used to raise out of `evaluate()` or `predict()` after the work had already run, losing the results. It now warns once, records nothing, and returns the results. `trainer.train()` still stops before training on the same problems.
+
 ## 0.833.0
 
 - **The "older queued version is skipped" warning points at your own `log_artifact` line**, not at a line inside the SDK.
