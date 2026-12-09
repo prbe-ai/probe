@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.832.0
+
+- **A computer whose login Probe refused for good stops its service until you sign in again.** When Probe
+  says the login's key was revoked, the computer removed, or the team or account deleted, the Probe service
+  stops, nothing starts it in the background (a socket, a restart, a queued request, the keeper), and no
+  "report undeliverable" alert goes out. `probe` commands still run, so signing in again works and brings
+  the service back. A refusal that does not say why changes nothing, so a server fault never stops it.
+- **An offline page push waiting for its data no longer trips the data-loss alert at once.** A queued summary or tables-and-charts write refused because its runs or metrics have not landed yet (`no_chart`, `series_refused`, `visuals_not_known_yet`) keeps retrying by itself and counts as a lost write only once those retries give up: after the last retry that still fits in the 7 days from its first refusal, so 6 to 7 days after it (retries are up to a day apart). A tables-and-charts list that breaks a rule (`visuals_refused`) now waits for you like other page-rule refusals, and is no longer counted as lost.
+- **The daemon refuses a sub-note title with any line break inside**, matching Probe's rule, and the host never reads a checkout file over 64 MiB whole.
+- **The outbox forgets old producers.** A finished SDK process's producer record is deleted once it is closed, every write it queued has settled, it lost no write, and it is over 7 days old. The per-host CLI producer and a `PROBE_OUTBOX_PRODUCER_ID` name are always kept, so they continue their numbering. A write that was set aside, discarded or replaced now counts as settled (`settled_undelivered`), so `probe outbox status` no longer flags its producer as undelivered forever; each producer row also shows `settled`.
+- **httpx's request lines hide a presigned URL's query even when another library's log filter runs first.** A filter that writes the line before Probe's (litellm adds one when imported) left Probe's with nothing to hide, so the signature printed; Probe's now hides the query in the written line too.
+
 ## 0.831.0
 
 - **`probe outbox status` lists only producers that need a look.** Without `--verbose` it shows at most 10 producers with a capture gap or an undelivered write, gaps first and newest first, and counts the rest in `producer_counts` (`total`, `open`, `with_gaps`, `undelivered`, `flagged`, `not_listed`). `--verbose` still lists every producer.
