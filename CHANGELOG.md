@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.831.0
+
+- **`probe outbox status` lists only producers that need a look.** Without `--verbose` it shows at most 10 producers with a capture gap or an undelivered write, gaps first and newest first, and counts the rest in `producer_counts` (`total`, `open`, `with_gaps`, `undelivered`, `flagged`, `not_listed`). `--verbose` still lists every producer.
+- **Telemetry from Probe's own test teams says so.** `probe login` and the setup wizard keep the
+  server's `test_team` answer for the new sign-in, and every CLI event sent under that sign-in carries
+  `test_team: true` (sign-out and uninstall events included), so test runs never count as customer usage. A later sign-in reads as a real team
+  until its own answer says otherwise.
+- **The hosted MCP says so too.** A tool call from one of Probe's own test teams carries `test_team: true`
+  on its usage event, from the server's own answer.
+- **`probe repair` and `probe wandb key` follow-ups pin `probe-research@latest`.** Repair's agent-install suggestion and `wandb key request`/`receive`'s `next` commands now specify `probe-research@latest` so an ancestor `package.json` named `probe-research` cannot hijack `npm exec`.
+- **A file name Probe refuses is refused before it is queued, from every path, and `probe outbox rename` fixes ones already queued.** An absolute path, a `..` segment or a backslash is checked with the server's own rule when a write is queued (`log_artifact` raises `ValueError` naming the relative name to pass), so it no longer exits cleanly and dead-letters later. Output capture, samples and rollouts skip such a file with one warning per name and the job goes on. A refused upload no longer writes a second, equally refused reference under the same name. `probe outbox rename` lists dead-lettered artifact writes whose name Probe refused with the name each would get; `probe outbox rename <op id> [NAME]` renames one and requeues it, and `--all` renames every one that has a suggestion, treating an upload and the reference an older version wrote for it as one. A big file uploaded in parts is read again from its file, only when it still holds the bytes Probe refused; if that file is gone or was saved again since, add it again with a relative `--name`. A rename stopped part-way is finished by the next `probe outbox rename`. `probe outbox status --failed` now points refused names at `probe outbox rename`.
+- **`probe compute job stop --json` names Probe's refusal when Probe refuses to record a stop.** The error object carries the server's status instead of `not_delivered` ("reached neither Probe nor the outbox"). A preemption notice queued while another thread dropped a write is now said as queued, and a dead letter whose loss was just recorded waits for that count before it is retried.
+- **A Probe problem no longer stops a training job.** Every `probe.*` write, run and span method, exit hook and
+  framework hook (Hugging Face, Lightning, TRL, verl, SkyRL, ART, Miles) now catches Probe's own failures: it warns
+  once with what was not recorded, counts it on the run, and training goes on. The trainer's own errors, Ctrl-C and
+  out-of-memory still pass through, and the training step itself is never wrapped.
+- **`probe.init()` stops only for a critical problem, before training starts:** no key, a refused key, no access, no
+  project or a project that does not exist, a client too old to deliver, or nowhere at all to save the run. Any
+  other refusal now records the run on disk with a warning naming the queue and `probe sync`; a run with an
+  `external_id` is kept as a linked retry instead of being refused.
+- **`PROBE_STRICT=1` keeps the old raising behaviour**, for tests and debugging. The CLI and reads keep raising.
+- **An argument Probe cannot use is dropped, not fatal.** `probe.init(not_a_real_kwarg=1)`, a value Probe cannot
+  use (`on_conflict="nope"`), or an unknown keyword to `probe.log` or a run method is ignored with one warning naming
+  it, and the run records as usual.
+- **Under `probe exec`, a script naming another project or experiment joins the launcher's run** with a warning
+  instead of failing. A `PROBE_RUN_ID` this machine cannot join opens a new run (online, else offline) with a warning.
+  Under a per-run token, a job whose `PROBE_RUN_ID` names another run records nothing rather than write to the
+  token's run.
+- **An `ignore=` Probe cannot read never uploads more than you asked.** Each pattern it can read is kept; if none can
+  be read (or the argument is mistyped, such as `ignores=`), the run captures no files or code, with a warning.
+- **A run that records nothing still runs `run.execute(...)`'s command** and returns its result.
+- **Presigned URLs stay out of your logs.** With logging at INFO, httpx printed every upload and download URL whole,
+  signature included. The line still prints; its query string reads `?[query hidden]`.
+- **A big file queued more than 7 days before it could be sent still uploads.** The 7 days now count from when Probe
+  first takes the upload, not from when the file was queued, so a run that reaches Probe a week late stores its bytes
+  instead of a pointer.
+- **A pod's big file that Probe already holds whole is not sent again.** When an upload is already being verified and
+  the file still has the same sha256, the import keeps that upload instead of sending up to 5.36 GB again.
+- **A crash report dated in the future now expires.** A clock set wrong or a bad write no longer keeps it for ever.
+- **The "unsupported" notice now says plainly that it is a notice, not an error.** An SDK or CLI older than the server's oldest supported release prints once: `probe: probe-research <version> is older than <min>, the oldest this Probe server supports. This is a notice, not an error; <how to upgrade>.` It used to say "no longer supported", which read as if the server refused the job's writes.
+- **`finish()`'s wait line and `probe run check` say why the server has not stored a run's points yet.** While the server is still storing a run's data, the line now reads like "the server is still storing 140 point(s) (accepted 40 s ago, apply is 2 s behind; waiting 5 min: the points store is busy)", and `probe run check` adds the same words as `storing`. A server from before this change serves none of it, and the line stays as it was.
+- **Uploaded checkpoints check the name each file is actually sent under.** With `checkpoints="upload"`, the Hugging Face and Lightning integrations now check `<set>/<path in the checkpoint>` with the same name rule as every other upload, before any file is queued. A file under `.probe/datasets/` inside a checkpoint now uploads with the rest of the set instead of turning the whole set into a location only. A name that only becomes too long once the set name is added now makes the set a location only, where it used to fail partway through queueing. A set name Probe refuses, such as a long file name plus `@step<N>`, now gives one warning that the checkpoint's location could not be recorded, and training continues (with `strict=True` it raises, as any failed checkpoint row does).
+- **The daemon reads `@word` as a file only where the CLI does.** `probe notes find @alice` now runs after the
+  daemon moves a command to its scratch folder; only the options the CLI reads as `@file` (`run set --notes`,
+  `metrics grouped --where`, the summary, conclusion and spec options) send a file. A read that sends one, such as
+  `metrics grouped --where @f.json`, now has that file checked for credentials before it runs.
+- **A CA bundle is judged by what it holds, not its name.** A certificates-only bundle with "key" in its name is
+  now readable by the daemon's `probe` commands. A CA file holding a private key (whole, encrypted or cut short), one larger than 4 MiB, one that
+  can't be read and anything but a regular file (a pipe) are refused.
+- **A big file that changed and changed back while it uploaded is stored, not left as a pointer.** When the server's check of its bytes fails after the upload was kept across that change, the upload starts again once.
+- **A diagnostic report kept during an outage is sent once, even when two flushes run at the same time.**
+
 ## 0.830.0
 
 - **Launcher 0.61.0. A browser approval given in time is no longer lost when the sign-in link expires before `sign-in --wait` comes back.** The CLI and the npm launcher keep the request for 10 minutes past its expiry and let the server decide, and the server still exchanges an approval made before the expiry for those 10 minutes. `waiting_for_approval` now says how long the link lasts (`expires_in`, in seconds, and "the link expires in about N min").
