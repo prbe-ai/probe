@@ -1,5 +1,144 @@
 # Changelog
 
+## 0.824.0
+
+- **Tags, sub-notes and summary pushes the Probe daemon writes while Probe is not answering are kept and sent
+  later.** Before, each of these was dropped and the command exited 1.
+  - `probe run tag`, `probe project tag` and `probe paper tag`: the change is kept and applied to the tags Probe holds
+    when it is sent. A change that names a run the daemon's key may not write, or adds or sets a tag Probe would refuse (over
+    64 characters or more than 32 tags, counted as Probe tidies them: lowercased, spaces and control characters made
+    dashes, repeats dropped), keeps none of the command's writes, as before.
+  - `probe notes create` and `probe notes rename`: kept. A create whose reply was lost is sent again under the same
+    key, so it makes one sub-note. A title Probe would refuse (blank, over 120 characters, more than one line) keeps
+    nothing.
+  - `probe summary push`: kept with its draft. When it lands, the draft follows it, so your next push sends only what
+    you added since. A push from another session's draft, or one naming another session or fields
+    `probe summary push` never sends, keeps nothing.
+  - `probe edge add` and `probe dataset use` with `--evidence`: kept only when every event names this session and
+    is an event id, and an edge carries nothing else in its `meta`.
+  - A queued write is kept only on a route a command the daemon may run sends. A write to any other route (a run's
+    writer gone, an answer to a run command, a message to a session) keeps none of the command's writes. A pane is
+    kept only as `probe pane push --preview` saves it.
+  - A kept project, experiment or run change carries only the fields the daemon's own commands send, marked as the
+    daemon's. One that would replace the Overview summary or a project's description, force the project's notes,
+    set a run's metric expectations or config, or mark the text as a person's keeps none of the command's writes.
+    A run change sets only a status `probe run end` takes (never reopens a finished run) and writes no headline
+    metrics, and its close notes only what `probe run end` sends: never lost writes (which email the run's creator)
+    or a preemption. On the other kept routes, a body is checked only as the lines above say, and for its size.
+  - When a kept note or summary push lands, the daemon records it in the draft's folder only if nothing there is a
+    link or a special file, so a planted link can't redirect that write. A file swapped for a FIFO there no longer
+    stops the daemon sending, and neither does a draft lock some process keeps holding: the daemon waits up to 3
+    seconds, sends its other queued writes, and the draft's next push records the landing first, so it still goes on
+    top of the landed text without writing it twice. A link or special file planted where that landing is recorded
+    is removed, so it can't block the draft's later pushes.
+- **Tags, pages and sub-notes wait in the outbox while Probe is down.** `probe run|project|paper tag` queues the
+  change itself (adds and removes) and applies it to the tags Probe holds when it is sent, so a tag added
+  meanwhile is kept; `--set` sends the list you gave, so a tag added meanwhile is replaced. `probe summary push`
+  and `probe visuals set` queue the page with your draft's version (a page someone changed meanwhile is kept in
+  `probe outbox` with your text); once it lands, your next push goes on top of it, and a second push queued while
+  the first waited is sent after it. `probe notes create|rename` queue the new or renamed tab. `probe pane push`,
+  `probe pane preview clear`, `probe pin add` and `probe chart set|layout` queue their save when it is the save
+  itself Probe does not answer (their lookups still need Probe). Each exits 0 and says it is queued, except
+  `probe pane push --pin`, which exits 1 because the pin was not made; before, each exited 1 and kept nothing.
+  A queued `probe run tag <run> invalid` asks for its note on what to believe instead, as a sent one does, and
+  a note written by any of the run's names stops the asking.
+- **A command Probe refuses with a 403 says so instead of queueing.** A write a team switch or your access refuses
+  (for example `chart_layouts_off`) exits 1 with Probe's answer; only a refused login is still kept for after
+  `probe login`. A queued tag change or page save that Probe refuses with a 403 when it is sent is kept in
+  `probe outbox` for you; the rest of your queued writes still go.
+- **A file an agent adds to a run, experiment or project through the Probe daemon while Probe is not answering is
+  kept and sent later.** `probe artifact add` run by the daemon queues such a file (or with `--async`, at once), and
+  that used to drop the upload and exit 1. The daemon now keeps it in this machine's outbox and sends it under its own
+  key once Probe answers. It takes the copy of the file the command made when it queued the upload, checked against
+  the upload's sha256, never the file again from where it sits: a file changed or swapped for a link afterwards is not
+  what gets sent. If that copy is not exactly what the command queued, nothing of the command is kept and it still
+  says so (exit 1). Not kept, as before: a file over 64 MiB (it goes in parts) and a Shared or workspace file (sent
+  later, it could replace a newer upload of the same name); the daemon's log says why.
+- **A command the Probe daemon runs no longer writes to a teammate's project that took the name of a project you
+  are still creating.** Commands the daemon runs now see the creates waiting in the daemon's outbox, whether Probe
+  answers or not. `probe notes append --project <slug>`, `probe experiment create --project <slug>` and `probe group
+  create <experiment slug>` are kept in the outbox and sent right after that create lands, to the project or
+  experiment it made. `probe project set <slug>` and every other command that looks the slug up exits 1 with
+  "project <slug> waits in the outbox to be created (op ...)" and sends nothing: run it again once the create lands
+  (`probe outbox status`).
+- **Writes a job left behind are sent without a command.** Every outbox drain now re-sends its own due dead letters
+  as it starts, so a machine with no Probe service retries them too (a refused note edit still waits for you). A
+  job's queue keeps the key it was written under in a private (0600) file beside it until nothing in the queue is
+  left to send, so its writes still go out as written after the job and the Probe service are gone; artifact
+  uploads, references and large uploads keep it too. The file holds only that one key, never a token your login
+  stores, so `probe logout` leaves none of your login's tokens behind. `probe uninstall` deletes those files and
+  leaves them out of its backup. A queue whose key was revoked goes to the Probe service's rescue, which sends it
+  with your login when it is the same team and user, and the kept key is then deleted. A queue with no such key,
+  whose job is gone and whose oldest write is an hour old, goes out with your login on the same terms; the daemon's
+  own queue never does. `probe outbox drain` says when queues are waiting for the background drainer to send them
+  with their kept key.
+- **More writes are kept and sent later while Probe is not answering, instead of being lost.**
+  - A script's answer to a dashboard command (a checkpoint's path, a pause, resume or stop) is queued and lands
+    once Probe is back. The server now takes it even after the run finished meanwhile.
+  - Hardware metrics under `PROBE_ASYNC=0` are queued, as they already were under async writes. A long outage no
+    longer drops points past the collector's 10,000-point memory buffer.
+  - A cloud's preemption notice is queued, and the line says `queued to note it on <run>`. It never holds the run's
+    close. A notice a full outbox could not keep says so, never `queued`.
+  - `probe compute reply` and `probe session send` are queued and print `"queued": true`. Each is sent once, under
+    its own key. One Probe refuses when it is sent later (another person's session) is set aside alone; it no
+    longer holds every other queued write until you sign in again.
+  - The reply `probe compute job stop` puts on a directive is queued. After a stop, a reply Probe refused, or one kept
+    by neither Probe nor the outbox, now exits 1 instead of 0. A refused stop keeps its exit 3 or 4.
+  - A samples batch with reread parts waits in the outbox while Probe's feature list cannot be read. It used to be
+    sent without the reread's task, which was then lost for good.
+- **Hosted dataset bytes and moving dataset refs queue while Probe is down.** `run.log_dataset(..., upload=True)`
+  used to warn "run it again" when Probe did not answer the hosting door or an upload; now the bytes are copied into
+  the outbox and the manifest, the bytes and the registration are sent in that order once Probe answers, from the
+  copies (a file changed meanwhile does not change what is sent). A file that changed after it was hashed, or a disk
+  without room for the copies, still says nothing was recorded. `run.use_dataset("dataset:x")` or `@latest`, a
+  mixture and a composition naming one now carry the time they were made (`event_at`) and queue like any write: the
+  server reads them as the version that was latest then, however late they are sent, an offline run's `probe sync`
+  included. Moving checkpoint (`@latest`, `@best`), source and eval refs are still never queued.
+- **A job's use of `dataset:x` names the version it just registered, even when its clock runs behind Probe's.** Every
+  dataset registration now carries the time it was made by this machine's clock, and Probe compares a later
+  `dataset:x` or `@latest` against that same clock, so a clock behind the server's no longer pins the previous
+  version. A queued use of `dataset:x`, or a dataset made from it (`composition`), waits for every registration of
+  `x` queued before it on this machine, so one queued in the same outage as a new version names that version; if that
+  registration is refused or discarded, the use goes anyway and names what was latest when it was made (one that ran
+  out of retries is retried automatically, and the use waits for it). Two versions of one dataset queued in the same
+  outage land in the order they were made, so `@latest` is the newer one even when it had fewer bytes; so does one
+  logged after Probe is back while an earlier one is still queued, or one queued behind a version that ran out of
+  retries, and a `dataset:x` use made after Probe is back names the version still queued. The run's
+  metrics and close never wait for such a use, and a use waiting for a version adds no time to the training step
+  however many writes are queued. Versions registered by an older CLI keep comparing against the server's clock.
+- **A hosted dataset from an offline run, or one opened while Probe was down, registers under the real run.** Its
+  registration waits for the run to be created and names the run Probe made, instead of uploading every byte and
+  then failing.
+- **A queued hosted dataset is one queued write however many files it has, and never stalls the rest of the
+  queue.** Its manifest, bytes and registration ride the dataset's own queue lane, so the run's metrics and close are
+  sent while the bytes still go, and one `probe sync` keeps passing while a pass moved bytes or delivered a write, so
+  it ends with the last byte and the use waiting for it sent instead of exiting 2; an earlier pass's dead-letter
+  reason stays in its output, and it stops when Probe asks it to slow down. The drain sends it a slice at a time and never waits on Probe's verification inside a pass, and an upload
+  Probe failed to verify is sent again by `probe outbox retry` instead of failing forever. Its copies wait in the
+  outbox as hidden files, which an older Probe CLI's cleanup leaves alone, and `probe outbox status` counts their
+  bytes.
+- **A pod deleted during an outage no longer loses its queued writes.** On a throwaway disk, a close that ends with
+  writes still queued sends the run's own queue to Probe's storage through the spill URL the server handed the run,
+  and the server delivers them once the machine is gone, instead of counting them lost. Only that queue's journal
+  files go: never another credential's queue or a kept key. Staged files (big multipart copies included) past one
+  spill's 5 GiB are named on the run's loss report. The spill URL is no longer shown in `run.data`, and a lease beat
+  that was refused one asks again only a day later (outbox T9.24).
+- **The outbox never writes outside its own folder.** A queue file, op id or blob name read from a queued record that is not one plain file name (`/abs`, `../..`) is refused: such an intent is ignored, such a waiting upload is dead-lettered under its own id, and such an op is set aside unsent. A corrupted journal, or a pod's spill drained by the server, can no longer write, move or delete a file elsewhere on the machine.
+- **A run's code snapshot is kept while Probe is down.** `run.snapshot()`, `probe.init()`'s snapshot at open,
+  `probe snapshot <run-id>` and the hardware inventory send the execution record as one write that also sets the
+  run's env_ref (`POST /v1/runs/{id}/execution-record`). When Probe is unreachable or answers 5xx, or a write of the
+  run's older code record still waits in the outbox, that write is queued in the run's lane ahead of its close (so
+  an older snapshot never lands after a newer one), the code files are kept as one staged archive, and both land
+  once Probe answers; a run that is logging metrics still gets its snapshot's hash at once, and
+  `run.snapshot(strict=True)` sends the older record first or raises;
+  before, the record and its code were lost and `probe snapshot` exited 1. A run opened while Probe was down
+  (`probe.init()` or `probe exec`) now snapshots too. `probe snapshot` named by id no longer reads the run first and
+  prints `queued` when it kept the snapshot, or exits 1 when the outbox had no room for it. The hardware inventory never replaces the env_ref a code snapshot set,
+  whichever lands first. A Probe server without the new route gets the record and an env_ref PATCH as before, live
+  and from the outbox. A job holding a run token no longer loses its launch block (argv, cwd) to a refused env_ref
+  PATCH. A file whose path looks like it holds a credential is left out of a queued code archive, as it is left out
+  of a per-file upload.
+
 ## 0.823.0
 
 - **Miles, verl, SkyRL and the other RL adapters record while Probe is down.** Their run now waits in the outbox like any `probe.init()` run, where they used to switch themselves off. The Ray workers start with no token (none can exist before the run is created), keep what they log in their own outbox, and once the run is created the launcher hands them its run token through Ray's internal key-value store; each worker then sends what it kept. Each worker moves only its own writes. A worker that ends before all of them moved (Ray stopped it first, the token came too late, or the move could not finish) leaves them on that machine, which has no credential: the run's loss report names that machine, the folder and how many, with how to send them (sign in there, then `probe outbox drain`), and a worker that reaches its close says so too. A worker that closes once the token is already there takes it and sends its writes instead. A worker Ray restarted sends what its stopped predecessor left on the same machine while it runs; its `finish()` does not wait for that, and the loss report names what it did not send. When two jobs share a Ray machine, each sends only its own job's writes; the other job's wait there for that job's token. Files waiting to be scanned move and send with the rest. Big files (multipart uploads) stay in the worker's outbox and are sent from there with the run's token once a worker on that machine holds it; until then the loss report names them, saying a login's `probe outbox drain` there must send them within 7 days of when they were queued. A worker's `finish()` that takes the token at its close moves all its writes before it returns, however many there are. `log()` never waits on Ray's key-value store, so a slow or restarting Ray head does not slow training, and a worker's `finish()` and the launcher's release wait on it only within their own time limits. Only writes left on the same machine (the same Ray node and container, not just the same hostname) are taken over. When the job's script shuts Ray down before the launcher ends (as a Miles script may), the loss report still names each worker's writes, as the launcher last read them, rather than one line with the count unknown, plus one line for workers that started after that last read when the token was not handed over yet; a clean run reports no loss. Trials a SkyRL worker staged before its token arrived publish on the run once it does. The token leaves Ray's key-value store when the job ends.
