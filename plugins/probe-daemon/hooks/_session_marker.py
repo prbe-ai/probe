@@ -52,6 +52,7 @@ import stat
 import textwrap
 import time
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 #: Mirrors probe.version_policy.STATE_DIRNAME. Duplicated rather than imported
@@ -2075,9 +2076,9 @@ _INLINE_TAIL_AUTO = "If you need to do it yourself, run `probe session state inl
 DAEMON_PROFILE_DENY = _DAEMON_PROFILE_DENY_HEAD + _INLINE_TAIL
 DAEMON_PROFILE_DENY_AUTO = _DAEMON_PROFILE_DENY_HEAD + _INLINE_TAIL_AUTO
 
-#: A daemon-profile chat whose stored state is `full` without an inline marker: the daemon
-#: never starts a worker for `full` (`is_daemon_mode` is False) and `probe ask` cannot serve
-#: it, so the refusal must not claim the daemon records this session or point at `probe ask`.
+#: A daemon-profile chat no daemon serves (`is_daemon_mode` is False, e.g. a stored `full`
+#: without an inline marker): `probe ask` cannot serve it, so the refusal must not claim the
+#: daemon records this session or point at `probe ask`.
 _DAEMON_PROFILE_NO_DAEMON_HEAD = (
     "The Probe daemon is not recording this session, so `{matched}` was refused before it ran. "
     "You instrument your runs with the SDK and can read one by its id (`probe run get <id>`) "
@@ -2117,17 +2118,18 @@ DAEMON_PROFILE_DENY_WRITE = DAEMON_PROFILE_DENY + "\n\n" + DIRECTED_RETRY + " " 
 DAEMON_PROFILE_DENY_WRITE_AUTO = DAEMON_PROFILE_DENY_AUTO + "\n\n" + DIRECTED_RETRY + " " + WRITER_RETRY
 
 
-def _is_daemon_unrecorded_full(session_id: "str | None") -> bool:
-    """True when `session_id` is stored as `full` without an inline marker: the daemon
-    never records `full` (`is_daemon_mode` is False) and `probe ask` cannot serve it."""
-    return bool(session_id and session_state(session_id) == STATE_FULL and not is_inline(session_id, STATE_FULL))
+def _is_daemon_absent(session_id: "str | None") -> bool:
+    """True when no daemon serves `session_id` now (`is_daemon_mode` on the STORED state is False: a stored `full`,
+    `read-only` in a chat the lean plugin did not start, inline, off, or nothing stored), so `probe ask` cannot
+    serve it: the same answer the rules a hook adds give (`_get_rules_kind`) and the daemon worker acts on."""
+    return bool(session_id) and not is_daemon_mode(session_id)
 
 
 def get_daemon_profile_deny(session_id: "str | None", is_write: bool = False) -> str:
     """The daemon profile's refusal (unformatted): the auto mode one in an auto chat,
-    and the no-daemon wording when the stored state is `full` without an inline marker."""
+    and the no-daemon wording when no daemon serves the chat (`_is_daemon_absent`)."""
     auto = bool(session_id and is_auto_chat(session_id))
-    if _is_daemon_unrecorded_full(session_id):
+    if _is_daemon_absent(session_id):
         if auto:
             return DAEMON_PROFILE_NO_DAEMON_DENY_WRITE_AUTO if is_write else DAEMON_PROFILE_NO_DAEMON_DENY_AUTO
         return DAEMON_PROFILE_NO_DAEMON_DENY_WRITE if is_write else DAEMON_PROFILE_NO_DAEMON_DENY
@@ -2138,9 +2140,9 @@ def get_daemon_profile_deny(session_id: "str | None", is_write: bool = False) ->
 
 def get_every_page_deny(session_id: "str | None") -> str:
     """`DAEMON_PROFILE_EVERY_PAGE_DENY` (unformatted): the auto mode one in an auto chat,
-    without the `probe ask` hint when the daemon is not recording this session."""
+    without the `probe ask` hint when no daemon serves the chat (`_is_daemon_absent`)."""
     auto = bool(session_id and is_auto_chat(session_id))
-    if _is_daemon_unrecorded_full(session_id):
+    if _is_daemon_absent(session_id):
         return DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY_AUTO if auto else DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY
     return DAEMON_PROFILE_EVERY_PAGE_DENY_AUTO if auto else DAEMON_PROFILE_EVERY_PAGE_DENY
 
@@ -4503,14 +4505,7 @@ LINKS_RULE = (
 )
 #: The same words wrapped at 77 columns, as `agent_rules.POINTER_BODY`'s prose is: the pointer bodies' copy.
 LINKS_RULE_FLOWED = textwrap.fill(LINKS_RULE.rstrip("\n"), 77, break_long_words=False, break_on_hyphens=False) + "\n"
-#: Probe's working rules in the daemon profile: the end of `agent_rules.DAEMON_POINTER_BODY`, byte for byte.
-DAEMON_RULES = (
-    "### ASK THE DAEMON:\n\n"
-    + DAEMON_ASK_LINE
-    + "\n"
-    "`probe ask --writer \"<request>\"` - ask the daemon's writer to change the record (file runs, make or regroup "
-    "an experiment). Its reply says what it did.\n"
-    "\n"
+_PAPERS_AND_PLAN_RULES = (
     "### PAPERS:\n"
     "\n"
     "`probe paper find \"<question as a sentence>\"` - search papers yourself, before any web search. `--mode read "
@@ -4520,11 +4515,8 @@ DAEMON_RULES = (
     "\n"
     "Before writing code for ML research - reproducing a paper, building on a paper's or a repo's code, a new "
     "method or experiment - run the `plan-research-review` skill, unless an approved plan already covers the work.\n"
-    "\n"
-    "### DAEMON MESSAGES:\n"
-    "\n"
-    + PROBE_MESSAGES_RULE
-    + "\n"
+)
+_LINKS_AND_FEEDBACK_RULES = (
     "### LINKS:\n"
     "\n"
     + LINKS_RULE
@@ -4536,6 +4528,55 @@ DAEMON_RULES = (
     "\n"
     "`probe doctor --send` - when a `probe` command fails with an error or says the daemon stopped, send the Probe "
     "team a diagnostic report, once per problem; quote the id it prints in feedback. You have no Probe MCP tools here; that is not a failure.\n"
+)
+#: Probe's working rules in the daemon profile: the end of `agent_rules.DAEMON_POINTER_BODY`, byte for byte.
+DAEMON_RULES = (
+    "### ASK THE DAEMON:\n\n"
+    + DAEMON_ASK_LINE
+    + "\n"
+    "`probe ask --writer \"<request>\"` - ask the daemon's writer to change the record (file runs, make or regroup "
+    "an experiment). Its reply says what it did.\n"
+    "\n"
+    + _PAPERS_AND_PLAN_RULES
+    + "\n"
+    "### DAEMON MESSAGES:\n"
+    "\n"
+    + PROBE_MESSAGES_RULE
+    + "\n"
+    + _LINKS_AND_FEEDBACK_RULES
+)
+#: How to treat `[Probe]` messages where no daemon serves the chat: the researcher's dashboard messages, run alerts,
+#: compute messages and the service's notices still arrive (`reads_hook`), so the rule and its limits stay.
+_PROBE_MESSAGES_RULES = "### PROBE MESSAGES:\n\n" + PROBE_MESSAGES_RULE
+#: The head of the rules a hook adds to an `on (inline)` chat (`get_inline_rules`): the daemon is off and
+#: `probe ask` is refused. Its last sentence, how the agent reads, is `INLINE_READS` / `INLINE_READS_OLD_CLI`.
+INLINE_RULES_HEAD = (
+    "### INLINE MODE:\n\n"
+    "Probe is `on (inline)` for this chat: the Probe daemon is off, so `probe ask` is unavailable. "
+    "Read the team's prior work and write Probe records yourself with the `probe` CLI, by the inline recording "
+    "skills, and instrument runs with the SDK. "
+)
+#: ...and to a `read only (inline)` chat.
+INLINE_READ_ONLY_RULES_HEAD = (
+    "### INLINE MODE:\n\n"
+    "Probe is `read only (inline)` for this chat: the Probe daemon is off, so `probe ask` is unavailable. "
+    "Read the team's prior work yourself with the `probe` CLI, and record nothing new. "
+)
+#: Working rules injected by hook when no daemon serves the chat and it is not inline (`is_daemon_mode` is
+#: False: a stored `full`, `read-only` in a chat the lean plugin did not start, or nothing stored yet): `probe ask`
+#: is refused.
+NO_DAEMON_FULL_RULES = (
+    "### SESSION STATE:\n\n"
+    "The Probe daemon is not recording this chat, so `probe ask` is unavailable. "
+    "You instrument your runs with the SDK and can read runs directly (`probe run get <id>`, `probe run list`). "
+    "To read and write Probe yourself, switch to inline (`/probe inline`, or `probe session state inline` in auto mode); "
+    "to hand this chat to the daemon, switch to on (`/probe on`, or `probe session state on`).\n"
+    "\n"
+    + _PAPERS_AND_PLAN_RULES
+    + "\n"
+    + _PROBE_MESSAGES_RULES
+    + "\n"
+    + _LINKS_AND_FEEDBACK_RULES
 )
 #: Above each part; `{part}` is RULES_PART_OF when there is more than one.
 RULES_LEAD = "Probe's rules for this chat, in force while Probe is on or read here{part}:"
@@ -4683,13 +4724,48 @@ def get_team_note_room() -> int:
     """Characters the note may take beside the rules and its heading, the previews line always counted:
     whether it fits never hangs on the team's switch, so its health (`team_note.render`) agrees with chats."""
     heading = "\n" + TEAM_NOTE_CONTEXT.format(document=get_team_note_document(), note="")
-    return RULES_MAX_CHARS - len(DAEMON_RULES) - len("\n" + PREVIEWS_RULES_LINE + "\n") - len(heading)
+    longest = max(len(DAEMON_RULES), len(NO_DAEMON_FULL_RULES), *(
+        len(get_inline_rules(is_read_only=is_read_only, has_bridge=has_bridge))
+        for is_read_only in (False, True) for has_bridge in (False, True)))
+    return RULES_MAX_CHARS - longest - len("\n" + PREVIEWS_RULES_LINE + "\n") - len(heading)
 
 
-def make_rules_text() -> str:
+def get_inline_rules(*, is_read_only: bool, has_bridge: bool) -> str:
+    """The rules a hook adds to an inline chat: `has_bridge`, this machine's CLI has `probe mcp tools|call`
+    (`INLINE_READS`), else it is too old to read Probe inline (`INLINE_READS_OLD_CLI`), as `inline_notice`."""
+    head = INLINE_READ_ONLY_RULES_HEAD if is_read_only else INLINE_RULES_HEAD
+    reads = INLINE_READS if has_bridge else INLINE_READS_OLD_CLI
+    return head + reads + "\n\n" + _PAPERS_AND_PLAN_RULES + "\n" + _PROBE_MESSAGES_RULES + "\n" + _LINKS_AND_FEEDBACK_RULES
+
+
+def _get_rules_kind(session_id: str, state: "str | None") -> str:
+    """Which rules this chat gets, from the one answer to "does a daemon serve it?" (`is_daemon_mode`):
+    inline, the daemon's (`probe ask`), or neither (`full`). The daemon question reads the STORED state, as the
+    guard's refusals (`_is_daemon_absent`) and the daemon worker (`companion_supervisor.wanted`) do, not the
+    hook's default for an undecided chat: a chat with nothing stored has no daemon serving it, so all three agree."""
+    if is_inline(session_id, state):
+        return "inline_read_only" if state == STATE_READ_ONLY else "inline"
+    return "daemon" if is_daemon_mode(session_id) else "full"
+
+
+def _get_rules_body(kind: str, has_bridge: bool) -> str:
+    if kind == "daemon":
+        return DAEMON_RULES
+    if kind == "full":
+        return NO_DAEMON_FULL_RULES
+    return get_inline_rules(is_read_only=kind == "inline_read_only", has_bridge=has_bridge)
+
+
+def make_rules_text(session_id: "str | None" = None, state: "str | None" = None, *, has_bridge: bool = True) -> str:
     """The rules and the team note, as a chat that is on or read gets them; the previews line only for a team
-    with previews on (`has_project_previews`)."""
-    rules = DAEMON_RULES + ("\n" + PREVIEWS_RULES_LINE + "\n" if has_project_previews() else "")
+    with previews on (`has_project_previews`). The rules follow the chat's state (`_get_rules_kind`), so an
+    inline or daemonless chat never gets `probe ask`; without a session, the daemon's. `has_bridge`: as
+    `get_inline_rules`."""
+    return _make_rules_text_for(_get_rules_kind(session_id, state) if session_id else "daemon", has_bridge)
+
+
+def _make_rules_text_for(kind: str, has_bridge: bool) -> str:
+    rules = _get_rules_body(kind, has_bridge) + ("\n" + PREVIEWS_RULES_LINE + "\n" if has_project_previews() else "")
     try:
         note = get_team_note_context_path().read_text(encoding="utf-8").strip()
     except (OSError, UnicodeDecodeError):
@@ -4707,38 +4783,64 @@ def _get_rules_path(session_id: str) -> Path:
     return sessions_dir() / (session_id + RULES_SUFFIX)
 
 
-def _load_given_rules(session_id: str) -> "tuple[int, int | None]":
+def _load_given_rules_state(session_id: str) -> "tuple[int, int | None, str | None]":
     try:
         given = json.loads(_get_rules_path(session_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return 0, None
+        return 0, None, None
     index = given.get("next") if isinstance(given, dict) else None
     total = given.get("of") if isinstance(given, dict) else None
+    kind = given.get("kind") if isinstance(given, dict) else None
     index = index if isinstance(index, int) and not isinstance(index, bool) and index >= 0 else 0
-    return index, total if isinstance(total, int) and not isinstance(total, bool) else None
+    total = total if isinstance(total, int) and not isinstance(total, bool) else None
+    return index, total, kind if isinstance(kind, str) else None
+
+
+def _load_given_rules(session_id: str) -> "tuple[int, int | None]":
+    index, total, _kind = _load_given_rules_state(session_id)
+    return index, total
+
+
+def _get_progress_for_kind(
+    index: int, total: "int | None", saved_kind: "str | None", kind: str, *, is_by_hook: bool,
+) -> "tuple[int, int | None]":
+    """Reset delivery progress whenever the active rules variant changed (e.g. daemon <-> inline)."""
+    effective = saved_kind if saved_kind is not None else ("daemon" if is_by_hook else "previews")
+    if effective != kind:
+        return 0, None
+    return index, total
 
 
 def take_owed_rules(session_id: str, state: "str | None", instruction: "Path | str", *,
-                    room: int = RULES_PART_CHARS, is_whole: bool = False) -> "str | None":
+                    room: int = RULES_PART_CHARS, is_whole: bool = False,
+                    inline_bridge: "Callable[[], bool] | None" = None) -> "str | None":
     """The next part of the rules and the team note this chat's context lacks, marked given; None when none is
     owed (off, or all given) or the part needs more than `room` characters. An agent that keeps the rules in
     its file (no `hook` stamp) is owed only the previews line, when its team has previews on (F7: a file
     cannot say which account a chat runs as). `is_whole`: every part left at once (the switch's answer, which
-    no hook cap cuts)."""
+    no hook cap cuts). `inline_bridge`: asked only when an inline chat is owed a part, does this machine's CLI
+    have the read bridge (`get_inline_rules`)? A hook asks the CLI; None is the CLI itself, which has it."""
     if not valid_session_id(session_id) or state in (None, STATE_OFF):
-        return None
-    index, total = _load_given_rules(session_id)
-    if total is not None and index >= total:
         return None
     is_by_hook = has_hook_stamp(instruction)
     if not is_by_hook and not has_project_previews():
         return None
+    kind = _get_rules_kind(session_id, state) if is_by_hook else "previews"
+    index, total, saved_kind = _load_given_rules_state(session_id)
+    index, total = _get_progress_for_kind(index, total, saved_kind, kind, is_by_hook=is_by_hook)
+    if total is not None and index >= total:
+        return None
+    has_bridge = inline_bridge() if inline_bridge is not None and kind.startswith("inline") else True
     path = _get_rules_path(session_id)
     # Locked: parallel tool calls each run the hook, and two reading part 1 as next would send it twice.
     with _StateLock(session_id, path.with_suffix(RULES_SUFFIX + "-lock")):
-        index, _total = _load_given_rules(session_id)
+        index, _total, saved_kind = _load_given_rules_state(session_id)
+        index, _total = _get_progress_for_kind(index, _total, saved_kind, kind, is_by_hook=is_by_hook)
         reserve = len(RULES_LEAD) + len(RULES_PART_OF) + len(RULES_MORE) + 8
-        parts = split_parts(make_rules_text() if is_by_hook else PREVIEWS_RULES_LINE, RULES_PART_CHARS - reserve)
+        parts = split_parts(
+            _make_rules_text_for(kind, has_bridge) if is_by_hook else PREVIEWS_RULES_LINE,
+            RULES_PART_CHARS - reserve,
+        )
         if index >= len(parts):
             return None
         if is_whole:
@@ -4751,7 +4853,7 @@ def take_owed_rules(session_id: str, state: "str | None", instruction: "Path | s
         text = lead + "\n\n" + "".join(parts[index:last]).strip("\n")
         if not is_whole and len(text) > room:
             return None
-        if not _publish_atomically(path, json.dumps({"next": last, "of": len(parts)}) + "\n"):
+        if not _publish_atomically(path, json.dumps({"next": last, "of": len(parts), "kind": kind}) + "\n"):
             return None
     return text
 

@@ -1548,6 +1548,15 @@ def _inline_notice(session_id: str = "") -> str:
         return _session_marker.inline_notice(*skills, bridge=False, **options)
 
 
+def _inline_bridge_ready() -> bool:
+    """Does this machine's CLI have the inline read bridge (`version_check.inline_bridge_ready`)? Unreadable:
+    no, so an inline chat's rules never name commands the CLI may lack (as `_inline_notice`)."""
+    try:
+        return _version_check().inline_bridge_ready()
+    except Exception:  # noqa: BLE001 -- the rules still land, with the too-old-CLI sentence
+        return False
+
+
 def _version_check():
     """`version_check.py` beside this file, loaded by explicit path like
     `_hook_harness` (this hook is also loaded from outside its folder); its own
@@ -1644,7 +1653,8 @@ def _rules_parts(hook_event: str, session_id: str, said: list, cwd: "str | None"
         if not instruction:
             return []
         room = _session_marker.HOOK_CONTEXT_CHARS - sum(len(text) + 2 for text in said)
-        text = _session_marker.take_owed_rules(session_id, state, instruction, room=room)
+        text = _session_marker.take_owed_rules(session_id, state, instruction, room=room,
+                                               inline_bridge=_inline_bridge_ready)
     except Exception:  # noqa: BLE001 -- the next event tries again
         return []
     return [text] if text else []

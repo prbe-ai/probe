@@ -1022,7 +1022,12 @@ def _inline_reminder() -> str | None:
         return None
     _session_marker.forget_inline_shown(sid)
     root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "inline")
-    notice = inline_notice_for(*(os.path.join(root, name) for name in _session_marker.INLINE_SKILL_FILES))
+    marker = _session_marker.inline_marker(sid) or {}
+    notice = inline_notice_for(
+        *(os.path.join(root, name) for name in _session_marker.INLINE_SKILL_FILES),
+        read_only=marker.get("mode") == _session_marker.STATE_READ_ONLY,
+        budget=marker.get("reason") == _session_marker.BUDGET_INLINE_REASON,
+    )
     part = _session_marker.next_inline_skills_part(sid, root)
     return f"{notice}\n\n{part}" if part else notice
 
@@ -1085,7 +1090,8 @@ def _owed_rules(said: list) -> "str | None":
         if os.environ.get(SESSION_SOURCE_ENV) != RESUME_SOURCE:
             _session_marker.reset_given_rules(session_id)
         room = _session_marker.HOOK_CONTEXT_CHARS - sum(len(text) + 2 for text in said)
-        return _session_marker.take_owed_rules(session_id, _probe_state(), instruction, room=room)
+        return _session_marker.take_owed_rules(session_id, _probe_state(), instruction, room=room,
+                                               inline_bridge=inline_bridge_ready)
     except Exception:  # noqa: BLE001 -- fail open: the next prompt tries again
         return None
 
