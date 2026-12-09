@@ -223,9 +223,14 @@ The credential is `PROBE_TOKEN` (plus `PROBE_BASE_URL` off the default server); 
 Give the job the run's own token from `probe exec --token-ttl`. Near expiry on a live run Probe alerts you; `probe run
 token <run> --extend 7d` extends it (without `--extend` it prints a new token instead). Never copy your Probe login (`config.json`) to another machine or a secret: every job would write as
 the researcher. Only a job that opens runs of its own (a sweep controller, an array, a queue nobody is signed in
-to) needs a token that can read and write but not delete: `probe token create --scope read --scope write`, which
-the researcher runs in their own terminal and keeps in the platform's secret store. Recording from the launcher after the job ends loses its curves, logs and
-data reads: say so before offering it.
+to) needs an SDK key: `probe token create --name <job> --project <slug> --ttl <job length + margin>`, which the
+researcher runs in their own terminal and keeps in the platform's secret store with the `PROBE_PROJECT` and
+`PROBE_BASE_URL` lines it prints; the job's run starts with `probe.init(project=probe.FROM_ENV)` (CLI:
+`--project-from-env`), or it ignores `PROBE_PROJECT`. It writes to that project only, reads what its maker reads, and lives 90d
+unless told (at most 365d). The experiment must already exist: an SDK key cannot create one. Under an SDK key `probe exec` hands the
+job that key. Expired mid-job? `probe token extend <id> --ttl 30d` revives the same key, and the metrics queued
+under it send (if the job already ended, run `probe outbox retry --all --run <its run>` on its machine). Recording from the launcher after the job ends loses its curves, logs and data reads: say so
+before offering it.
 
 On Kubernetes the outbox and its worker die with the pod. Put `PROBE_OUTBOX_DIR` on a ReadWriteOnce block volume
 (EBS, PD, local PV), not NFS/EFS/RWX, set `PROBE_FINISH_TIMEOUT_SEC=600`, a `terminationGracePeriodSeconds` at
