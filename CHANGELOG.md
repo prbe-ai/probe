@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.829.0
+
+- **A run beats at least every 80 s.** `PROBE_HEARTBEAT_SECONDS` above 80 (or an interval passed in code) is held
+  to 80, so the server's outage guard can still see a run's beats arriving late during a brownout; with slower beats
+  it could not. `0` still turns beats off, and a value that is not a number falls back to the 60 s default.
+- **A team with decisions off is no longer told to record decisions.** The daemon's writer reads the team's `decisions` switch (`GET /v1/teams/features`): with it off, its `track-work` skill says choices and approvals go in the experiment's note instead of its Decisions section, in conversation and bites mode alike, and a running conversation is told once whenever the switch changes. An inline or daemonless chat's rules gain one line saying decisions are off and choices go in the experiment's note, while the newest saved answer for the team, under a day old, says so (any `probe decision` call refreshes it), and never in a read-only chat. `probe decision add` on such a team still exits 0, now saying "Decisions are off for this team; nothing was recorded." and naming the `probe notes append` command to use instead; `probe decision list` and `remove` say there is nothing to list or remove. An unknown answer (Probe unreachable) changes nothing.
+- **`probe compute connect` no longer calls a slow ProxyJump host unreachable.** Each ssh host's GPU check now uses the host's own `ConnectTimeout` when you set one, else 15 s for each jump hop, in one attempt; a check that still runs out of time is listed as `timed out` (`hidden_reason: timed_out`), not a refused key, instead of `unreachable`. The install connects to each host with the same timeout the check used, so a host reached through a jump hop is no longer cut off at 15 s during the install.
+- **`probe compute connect`'s install now connects to an ssh host the way the GPU check does.** It makes one connection attempt and keeps the host's own `ConnectTimeout` (else 15 s for each jump hop); before, it always used 15 s and your `ConnectionAttempts`. A host whose check timed out says to look again with `probe compute connect --target <host> --all --dry-run`, and more than 32 hosts no longer make a slow host hide all of them.
+- **A taken run slug never stops a run.** `probe.init(slug=...)` and the SDK now store the slug as written or as the next free `<slug>-2`, with a warning; under `probe exec`, a script's different slug is ignored with a warning. `probe run start --slug` and `probe exec --slug` with a taken slug create no run, launch nothing and name a free one to use.
+- **A big file saved again before it was sent uploads its newest version.** When a file over 64 MiB is overwritten in place (`torch.save` to the same path) while an older copy still waits in the outbox, the older copy is skipped and the newest is stored, instead of a pointer row and a "changed while it was uploading" letter. A lone copy that changes waits 10 s for the file to settle, then restarts from the new bytes (up to 24 times, or 1 hour of changes). The second `log_artifact` of that path warns once; `probe outbox status` counts the skipped versions ("N older version(s) skipped: replaced before upload"). Save to a new name each time to keep every version.
+- **The hosted MCP image, its docs and the GPU-node docs name api.prbe.ai.** The MCP image's default API address, its deploy notes and the probe-node install checks now use api.prbe.ai and mcp.prbe.ai; installs saved on the old names keep working.
+- **`probe snapshot` says nothing is queued when the outbox refused its record.** With the disk full, it no longer prints that the code archive was queued just before the error. A strict snapshot no longer drains a big outbox for nothing, a `probe exec` child's strict snapshot no longer waits on its launcher's queue, and a write dropped on another thread no longer reads as the snapshot's record dropped.
+- **An older code snapshot no longer replaces a newer one.** Each code record now says when it was captured, so a
+  job's record that waited in its outbox no longer replaces a newer `probe snapshot` from another machine.
+- **A strict snapshot whose upload fails no longer pins the run to it.** With `strict=True`, the code bytes upload
+  first. If they fail, it raises before the run points at a record whose files never landed.
+- **A `probe exec` child's snapshot keeps its launcher's metadata.** While Probe was down, a child's own `snapshot()`
+  replaced the launcher's run metadata once it was delivered, and so did its `config_inputs` launch fields. Neither
+  sends metadata now.
+- **Ray workers' run token lives a day, renewed while the job runs.** Online, it used to last the server's 30 days,
+  in Ray's runtime env, after the driver died. A deferred launch's token also leaves Ray's key-value store when a
+  SIGTERM ends the driver, not only at a clean exit. A renewal refused with a 401 is tried again (a `probe login`
+  before the token's day ends keeps the workers writing), and a run resumed in the same process keeps renewing.
+- **A reused `Client` waits behind a project still being created.** If an earlier run on that client had landed,
+  `client.run()` raised "Probe is down" instead of queuing the run.
+- **A run token's drain leaves another launch's queued writes waiting.** Before, they could be refused and set aside
+  when this machine's id list named that other run.
+- **A full set of sub-notes now points to where the research can go.** When every sub-note slot is taken, `probe notes list` and the `edit-notes` skill say to append to the closest sub-note, or to put it on the sub-notes of the experiment or run it is about. They no longer suggest folding one sub-note into another to free its slot.
+- **A refused outbox write stops re-sending itself after 7 days.** It waits for you then: `probe outbox status --failed` says "never: refused for 7 days", and `probe outbox retry <id>` sends it again and restarts its 7 days (`probe outbox discard <id>` drops it).
+
 ## 0.828.0
 
 - **The Probe daemon sends feedback about Probe only.** Its writer and reader no longer pass on a researcher's complaint about the coding agent's own work, in work Probe had no part in, as Probe feedback.
