@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { OAUTH_REDIRECT_URL, ProbeOAuthClientProvider, type OAuthStorageDeps } from "../src/mcpOAuth.js";
+import { loadSavedLogin, OAUTH_REDIRECT_URL, ProbeOAuthClientProvider, type OAuthStorageDeps } from "../src/mcpOAuth.js";
 import { mcpOAuthStateFile } from "../src/core/paths.js";
 
 /** In-memory storage standing in for real fs — no test in this file ever touches disk. */
@@ -104,6 +104,36 @@ describe("ProbeOAuthClientProvider", () => {
   it("codeVerifier throws when nothing was saved yet, rather than returning an empty/undefined value", () => {
     const { provider } = makeProvider();
     expect(() => provider.codeVerifier()).toThrow(/no pending PKCE code verifier/i);
+  });
+
+  describe("the MCP a login was made on (plan retire-research-hosts T8)", () => {
+    const env = { PI_CODING_AGENT_DIR: "/fake/pi-agent-dir" };
+
+    it("saves the provider's MCP beside every token it saves", () => {
+      const storage = fakeStorage();
+      const provider = new ProbeOAuthClientProvider({ storage, env, serverUrl: new URL("https://mcp.prbe.ai/mcp"), onAuthorizationUrl: vi.fn() });
+
+      provider.saveTokens({ access_token: "at-1", token_type: "bearer" });
+
+      expect(loadSavedLogin(env, storage)).toEqual({ hasTokens: true, serverUrl: "https://mcp.prbe.ai/mcp" });
+    });
+
+    it("reads a login saved before the MCP was recorded as tokens with no MCP", () => {
+      const storage = fakeStorage();
+      storage.files.set(mcpOAuthStateFile(env), JSON.stringify({ tokens: { access_token: "at", token_type: "bearer" } }));
+
+      expect(loadSavedLogin(env, storage)).toEqual({ hasTokens: true, serverUrl: undefined });
+    });
+
+    it.each(["tokens", "all"] as const)("'%s' forgets the MCP with the tokens: the next login picks its own", (scope) => {
+      const storage = fakeStorage();
+      const provider = new ProbeOAuthClientProvider({ storage, env, serverUrl: new URL("https://mcp.research.prbe.ai/mcp"), onAuthorizationUrl: vi.fn() });
+      provider.saveTokens({ access_token: "at-1", token_type: "bearer" });
+
+      provider.invalidateCredentials(scope);
+
+      expect(loadSavedLogin(env, storage)).toEqual({ hasTokens: false, serverUrl: undefined });
+    });
   });
 
   describe("invalidateCredentials", () => {

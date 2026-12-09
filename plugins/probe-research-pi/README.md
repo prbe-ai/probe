@@ -387,9 +387,10 @@ Independent of the capture daemon and the team note above — pi has no MCP
 client of its own (verified against pi 0.86.0's own source, as in 0.84.3: no
 MCP file anywhere in the package, no MCP reference in the extension API
 types), so
-this extension acts as one. On `session_start`, it connects to Probe
-Research's read-only MCP server (`https://mcp.research.prbe.ai/mcp` — the
-same server Claude Code and Codex already use), lists its tools, and
+this extension acts as one. On `session_start`, it connects to Probe's
+read-only MCP server (the same server Claude Code and Codex already use; which
+of its two names, `mcp.prbe.ai` or `mcp.research.prbe.ai`, is in "Which MCP
+address" below), lists its tools, and
 registers each as a native pi tool via `pi.registerTool()` (through the shim,
 see "Updates without `/reload`"), translating each
 tool's JSON Schema `inputSchema` into TypeBox with `Type.Unsafe()` (see
@@ -433,6 +434,16 @@ local callback server or a browser launched on your behalf, since neither
 belongs in a coding-agent extension and neither works from a headless/SSH pi
 session anyway. `/probe-mcp-login` also doubles as "reconnect Probe MCP
 tools now" for anyone already paired.
+
+**Which MCP address** (`src/core/mcpServer.ts`). A bearer token goes to the
+MCP paired with the probe config's `base_url` (`api.prbe.ai` means
+`mcp.prbe.ai`; any older API name means `mcp.research.prbe.ai`), the CLI's
+own rule. Beside a self-hosted API it goes nowhere unless `PROBE_MCP_URL`
+names that deployment's MCP: a key never leaves its deployment. Saved OAuth tokens are tied to
+the address they were made on, so they keep it: `oauth.json` records it as
+`serverUrl`, and a login saved before that field existed was made on
+`mcp.research.prbe.ai`. A `/probe-mcp-login` with no saved tokens goes to
+`mcp.prbe.ai`. `PROBE_MCP_URL` overrides all three.
 
 **Degrades, never crashes.** No token, an unreachable server, or a failed
 tool list all leave a working pi session with zero Probe tools and one clear
@@ -517,7 +528,7 @@ follow immediately.
 | `PROBE_BASE_URL` | Backend origin override (read by the daemon itself) |
 | `PI_CODING_AGENT_DIR` | pi's OWN global config dir override (default `~/.pi/agent`) — not a probe-specific variable; relocates the team-note document, the MCP OAuth token cache, and, for pi itself, `AGENTS.md`, `settings.json`, and `extensions/` |
 | `PROBE_MCP_TOKEN` | Probe MCP bearer token override — same variable, same precedence, as `probe-mcp-headers` |
-| `PROBE_MCP_URL` | Probe MCP server URL override (default `https://mcp.research.prbe.ai/mcp`; tests/dev only) |
+| `PROBE_MCP_URL` | Probe MCP server URL override (default: per credential, see "Which MCP address"; a self-hosted deployment's MCP, tests, dev) |
 
 `PROBE_PI_PACKAGE_ROOT` is a related override, but it belongs to the `probe`
 CLI's wizard (`agent/src/probe/shared/harness/harnesses/pi/package_source.py`), not to this extension's

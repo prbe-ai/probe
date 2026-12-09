@@ -67,6 +67,8 @@ const OAUTH_SCOPE = "research:read";
 interface StoredOAuthState {
   clientInformation?: OAuthClientInformationFull;
   tokens?: OAuthTokens;
+  /** The MCP the tokens were made on (`ProbeOAuthClientProviderDeps.serverUrl`); absent on logins saved before it. */
+  serverUrl?: string;
 }
 
 export interface OAuthStorageDeps {
@@ -99,9 +101,20 @@ function writeState(path: string, state: StoredOAuthState, deps: OAuthStorageDep
   deps.writeFileSync(path, JSON.stringify(state, null, 2));
 }
 
+/**
+ * The saved login as the bridge picks its MCP from it: are there tokens, and the MCP they were made on. Both
+ * hosts' logins are stamped with the same issuer, so the stamp cannot tell them apart; the recorded URL can.
+ */
+export function loadSavedLogin(env: PathEnv, storage: OAuthStorageDeps): { hasTokens: boolean; serverUrl?: string } {
+  const state = readState(mcpOAuthStateFile(env), storage);
+  return { hasTokens: Boolean(state.tokens), serverUrl: typeof state.serverUrl === "string" ? state.serverUrl : undefined };
+}
+
 export interface ProbeOAuthClientProviderDeps {
   storage: OAuthStorageDeps;
   env: PathEnv;
+  /** The MCP this provider's connection talks to: saved beside every token it saves (`loadSavedLogin`). */
+  serverUrl?: URL;
   /** Called with the authorization URL the researcher needs to open. Never blocks, never throws. */
   onAuthorizationUrl: (url: string) => void;
 }
@@ -159,6 +172,7 @@ export class ProbeOAuthClientProvider implements OAuthClientProvider {
   saveTokens(tokens: OAuthTokens): void {
     const state = readState(this.path, this.deps.storage);
     state.tokens = tokens;
+    if (this.deps.serverUrl) state.serverUrl = this.deps.serverUrl.toString();
     writeState(this.path, state, this.deps.storage);
   }
 
@@ -184,7 +198,10 @@ export class ProbeOAuthClientProvider implements OAuthClientProvider {
     }
     const state = readState(this.path, this.deps.storage);
     if (scope === "all" || scope === "client") delete state.clientInformation;
-    if (scope === "all" || scope === "tokens") delete state.tokens;
+    if (scope === "all" || scope === "tokens") {
+      delete state.tokens;
+      delete state.serverUrl; // the next login is a new one: it picks its own MCP
+    }
     writeState(this.path, state, this.deps.storage);
     if (scope === "all") this.pendingCodeVerifier = undefined;
   }

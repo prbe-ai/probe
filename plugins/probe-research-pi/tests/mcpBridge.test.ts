@@ -7,7 +7,11 @@
  * plain, side-effect-free `Error` subclasses used here purely as typed
  * signals — constructing one throws no request.
  */
-import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
@@ -18,7 +22,6 @@ import {
   interactiveOAuthConnect,
   isAuthError,
   mcpToolDeclarations,
-  mcpServerUrl,
   translateContent,
   withTimeout,
   type InteractiveUI,
@@ -30,8 +33,11 @@ import {
   type McpTransport,
   type OAuthLoginStart,
 } from "../src/mcpBridge.js";
-import type { OAuthStorageDeps } from "../src/mcpOAuth.js";
+import type { OAuthStorageDeps, ProbeOAuthClientProvider } from "../src/mcpOAuth.js";
 import { mcpOAuthStateFile } from "../src/core/paths.js";
+
+const NEW_MCP = "https://mcp.prbe.ai/mcp";
+const OLD_MCP = "https://mcp.research.prbe.ai/mcp";
 
 // ---------------------------------------------------------------------------
 // The one-step forms these tests drive: connect, then register the tools'
@@ -107,6 +113,8 @@ function fakeDeps(overrides: Partial<McpBridgeDeps> & { env?: Record<string, str
     log: (message) => logged.push(message),
     ...overrides,
   };
+  // An env override still never reads the real ~/.config/probe/config.json (set in place: tests mutate their env).
+  if (overrides.env && !("PROBE_CONFIG_PATH" in overrides.env)) overrides.env.PROBE_CONFIG_PATH = "/nonexistent/probe-config.json";
   return { deps, announced, logged };
 }
 
@@ -179,7 +187,7 @@ describe("connectAndRegisterTools", () => {
     if ("registered" in result) expect(result.registered).toBe(2);
     expect(connectWithBearer).toHaveBeenCalledTimes(1);
     // No workspace limit here: no limit headers beside the bearer.
-    expect(connectWithBearer).toHaveBeenCalledWith(mcpServerUrl(deps.env), "bearer-token-1", deps.timeouts.connectMs, {});
+    expect(connectWithBearer).toHaveBeenCalledWith(new URL(NEW_MCP), "bearer-token-1", deps.timeouts.connectMs, {});
     expect(tools.has("probe_mcp_search_runs")).toBe(true);
     expect(tools.has("probe_mcp_get_run")).toBe(true);
     const registered = tools.get("probe_mcp_search_runs")!;
@@ -204,7 +212,7 @@ describe("connectAndRegisterTools", () => {
 
     await connectAndRegisterTools(pi, deps);
 
-    expect(connectWithBearer).toHaveBeenCalledWith(mcpServerUrl(deps.env), "bearer-token-1", deps.timeouts.connectMs, {
+    expect(connectWithBearer).toHaveBeenCalledWith(new URL(NEW_MCP), "bearer-token-1", deps.timeouts.connectMs, {
       "X-Probe-Workspace-Limit": "11111111-1111-1111-1111-111111111111",
       "X-Probe-Workspace-Limit-Team-Items": "hide",
     });
@@ -756,14 +764,138 @@ describe("withTimeout", () => {
   });
 });
 
-describe("mcpServerUrl", () => {
-  it("defaults to the production Probe MCP server", () => {
-    expect(mcpServerUrl({}).toString()).toBe("https://mcp.research.prbe.ai/mcp");
+describe("which MCP each credential connects to (plan retire-research-hosts T8)", () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "probe-pi-mcp-url-"));
   });
-  it("honours PROBE_MCP_URL when set", () => {
-    expect(mcpServerUrl({ PROBE_MCP_URL: "https://mcp.example.test/mcp" }).toString()).toBe("https://mcp.example.test/mcp");
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
   });
-  it("ignores a whitespace-only PROBE_MCP_URL", () => {
-    expect(mcpServerUrl({ PROBE_MCP_URL: "   " }).toString()).toBe("https://mcp.research.prbe.ai/mcp");
+
+  function configWith(baseUrl: string): string {
+    const path = join(dir, "config.json");
+    writeFileSync(path, JSON.stringify({ base_url: baseUrl, mcp_token: "cli-token" }));
+    return path;
+  }
+
+  async function bearerUrl(env: Record<string, string>): Promise<string | undefined> {
+    let requested: URL | undefined;
+    const connectWithBearer = vi.fn(async (url: URL) => {
+      requested = url;
+      return fakeClient();
+    });
+    const { deps } = fakeDeps({ env: { PI_CODING_AGENT_DIR: "/fake", ...env }, connector: { ...unimplementedConnector(), connectWithBearer } });
+    await connectMcp(deps);
+    return requested?.toString();
+  }
+
+  it.each([
+    ["https://api.prbe.ai", NEW_MCP],
+    ["https://api.research.prbe.ai", OLD_MCP],
+    ["https://api.platform.prbe.ai", OLD_MCP],
+  ])("a bearer beside the saved API %s goes to %s", async (baseUrl, wanted) => {
+    expect(await bearerUrl({ PROBE_CONFIG_PATH: configWith(baseUrl) })).toBe(wanted);
+  });
+
+  it("a bearer beside a self-hosted API is sent nowhere unless PROBE_MCP_URL names its MCP", async () => {
+    const env = { PROBE_CONFIG_PATH: configWith("https://probe.example.com") };
+    expect(await bearerUrl(env)).toBeUndefined();
+    const { deps } = fakeDeps({ env });
+    const result = await connectMcp(deps);
+    expect("skipped" in result && result.skipped).toContain("PROBE_MCP_URL");
+    expect(await bearerUrl({ ...env, PROBE_MCP_URL: "https://mcp.example.com/mcp" })).toBe("https://mcp.example.com/mcp");
+  });
+
+  it("a token for another API after a context switch is not sent to the open connection's MCP", async () => {
+    const path = configWith("https://api.prbe.ai");
+    const client = fakeClient({
+      listTools: async () => ({ tools: [SEARCH_TOOL] }),
+      callTool: async () => {
+        throw new StreamableHTTPError(401, "unauthorized");
+      },
+    });
+    const connectWithBearer = vi.fn(async () => client);
+    const { deps } = fakeDeps({ env: { PROBE_CONFIG_PATH: path, PI_CODING_AGENT_DIR: "/fake" }, connector: { ...unimplementedConnector(), connectWithBearer } });
+    const { pi, tools } = fakePi();
+    await connectAndRegisterTools(pi, deps);
+    writeFileSync(path, JSON.stringify({ base_url: "https://api.research.prbe.ai", mcp_token: "other-token" }));
+
+    await expect(tools.get("probe_mcp_search_runs")!.execute("call-1", {})).rejects.toThrow();
+    expect(connectWithBearer).toHaveBeenCalledTimes(1);
+  });
+
+  it("a bearer with no saved API follows the default API's MCP", async () => {
+    expect(await bearerUrl({ PROBE_MCP_TOKEN: "t" })).toBe(NEW_MCP);
+  });
+
+  it("PROBE_MCP_URL wins over the pairing", async () => {
+    const env = { PROBE_CONFIG_PATH: configWith("https://api.research.prbe.ai"), PROBE_MCP_URL: "https://mcp.example.test/mcp" };
+    expect(await bearerUrl(env)).toBe("https://mcp.example.test/mcp");
+  });
+
+  async function savedLoginUrl(state: object): Promise<string | undefined> {
+    const storage = fakeStorage();
+    const env = { PI_CODING_AGENT_DIR: "/fake/pi-agent-dir" };
+    storage.files.set(mcpOAuthStateFile(env), JSON.stringify(state));
+    let requested: URL | undefined;
+    const connectWithOAuthProvider = vi.fn(async (url: URL) => {
+      requested = url;
+      return fakeClient();
+    });
+    const { deps } = fakeDeps({ env, storage, connector: { ...unimplementedConnector(), connectWithOAuthProvider } });
+    await connectMcp(deps);
+    return requested?.toString();
+  }
+
+  it("a saved OAuth login with no recorded MCP stays on the old name (logins before T8 were all made there)", async () => {
+    expect(await savedLoginUrl({ tokens: { access_token: "at", token_type: "bearer" } })).toBe(OLD_MCP);
+  });
+
+  it("a saved OAuth login reuses the MCP it was made on", async () => {
+    expect(await savedLoginUrl({ tokens: { access_token: "at", token_type: "bearer" }, serverUrl: NEW_MCP })).toBe(NEW_MCP);
+  });
+
+  it("a new /probe-mcp-login goes to the new name and records it, and the next start reuses it", async () => {
+    const storage = fakeStorage();
+    const env = { PI_CODING_AGENT_DIR: "/fake/pi-agent-dir" };
+    let loginUrl: URL | undefined;
+    const startOAuthLogin = vi.fn(async (url: URL, provider: ProbeOAuthClientProvider): Promise<OAuthLoginStart> => {
+      loginUrl = url;
+      // What the SDK does once the code is exchanged.
+      return { authorized: false, finishAuth: async () => {
+        await provider.saveTokens({ access_token: "at-new", token_type: "bearer" });
+        return fakeClient();
+      } };
+    });
+    let reconnectUrl: URL | undefined;
+    const connectWithOAuthProvider = vi.fn(async (url: URL) => {
+      reconnectUrl = url;
+      return fakeClient();
+    });
+    const { deps } = fakeDeps({ env, storage, connector: { ...unimplementedConnector(), startOAuthLogin, connectWithOAuthProvider } });
+
+    const result = await interactiveOAuthConnect(deps, fakeUI({ input: async () => "code-1" }));
+
+    expect(result.status).toBe("authorized");
+    expect(loginUrl?.toString()).toBe(NEW_MCP);
+    expect(JSON.parse(storage.files.get(mcpOAuthStateFile(env))!).serverUrl).toBe(NEW_MCP);
+    await connectMcp(deps);
+    expect(reconnectUrl?.toString()).toBe(NEW_MCP);
+  });
+
+  it("/probe-mcp-login over a saved login that no longer connects keeps that login's MCP", async () => {
+    const storage = fakeStorage();
+    const env = { PI_CODING_AGENT_DIR: "/fake/pi-agent-dir" };
+    storage.files.set(mcpOAuthStateFile(env), JSON.stringify({ tokens: { access_token: "old", token_type: "bearer" } }));
+    const startOAuthLogin = vi.fn(async (): Promise<OAuthLoginStart> => ({ authorized: true, client: fakeClient() }));
+    const connectWithOAuthProvider = vi.fn(async () => {
+      throw new Error("expired");
+    });
+    const { deps } = fakeDeps({ env, storage, connector: { ...unimplementedConnector(), startOAuthLogin, connectWithOAuthProvider } });
+
+    await interactiveOAuthConnect(deps, fakeUI());
+
+    expect((startOAuthLogin.mock.calls[0] as unknown[])[0]).toEqual(new URL(OLD_MCP));
   });
 });

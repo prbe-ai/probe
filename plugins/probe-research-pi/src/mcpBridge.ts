@@ -49,10 +49,11 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontex
 
 import { resolveMcpBearerToken } from "./core/mcpAuth.js";
 import { workspaceLimitHeaders } from "./core/workspaceLimit.js";
-import { defaultOAuthStorageDeps, ProbeOAuthClientProvider, type OAuthStorageDeps } from "./mcpOAuth.js";
+import { getBearerMcpUrl, getLoginMcpUrl, McpLogin } from "./core/mcpServer.js";
+import { defaultOAuthStorageDeps, loadSavedLogin, ProbeOAuthClientProvider, type OAuthStorageDeps } from "./mcpOAuth.js";
 import { jsonSchemaToTypeBox, prefixToolName } from "./mcpSchema.js";
 import { packageVersion } from "./packageVersion.js";
-import { MCP_SERVER_URL, MCP_URL_ENV, type PathEnv } from "./core/paths.js";
+import { MCP_URL_ENV, type PathEnv } from "./core/paths.js";
 import { SIGN_IN_HINT } from "./core/signInHint.js";
 
 const CLIENT_INFO = { name: "probe-research-pi", version: packageVersion() };
@@ -105,11 +106,6 @@ export function isAuthError(err: unknown): boolean {
   if (err instanceof UnauthorizedError) return true;
   if (err instanceof StreamableHTTPError) return err.code === 401 || err.code === 403;
   return false;
-}
-
-export function mcpServerUrl(env: PathEnv): URL {
-  const override = env[MCP_URL_ENV];
-  return new URL(override && override.trim() ? override.trim() : MCP_SERVER_URL);
 }
 
 // ---------------------------------------------------------------------------
@@ -312,7 +308,8 @@ export type McpToolDeps = Pick<McpBridgeDeps, "env" | "connector" | "timeouts" |
 async function reconnectTransport(transport: McpTransport, deps: McpToolDeps): Promise<McpClientLike | null> {
   if (transport.reconnect !== McpReconnect.Bearer) return null;
   const freshBearer = resolveMcpBearerToken(deps.env);
-  if (!freshBearer) return null;
+  // A token for another API (a context switched since) is not sent to this connection's MCP.
+  if (!freshBearer || getBearerMcpUrl(deps.env, freshBearer.baseUrl)?.toString() !== transport.url) return null;
   try {
     transport.client = await deps.connector.connectWithBearer(
       new URL(transport.url),
@@ -410,12 +407,22 @@ function describeConnectFailure(err: unknown, credentialDescription: string): st
  * and lists the tools; registers nothing (`mcpToolDeclarations`).
  */
 export async function connectMcp(deps: McpBridgeDeps): Promise<{ transport: McpTransport } | { skipped: string }> {
-  const url = mcpServerUrl(deps.env);
   const bearer = resolveMcpBearerToken(deps.env);
+  const saved = loadSavedLogin(deps.env, deps.storage);
+  let url = getLoginMcpUrl(deps.env, McpLogin.Saved, saved.serverUrl);
 
   let client: McpClientLike;
   // This computer's workspace limit, read again on every (re)connect like the token.
   if (bearer) {
+    const bearerUrl = getBearerMcpUrl(deps.env, bearer.baseUrl);
+    if (!bearerUrl) {
+      return {
+        skipped:
+          `the read token (${bearer.source}) belongs to ${bearer.baseUrl}, which has no hosted Probe MCP — ` +
+          `set ${MCP_URL_ENV} to its MCP address.`,
+      };
+    }
+    url = bearerUrl;
     try {
       client = await deps.connector.connectWithBearer(url, bearer.token, deps.timeouts.connectMs, workspaceLimitHeaders(deps.env));
     } catch (err) {
@@ -425,9 +432,10 @@ export async function connectMcp(deps: McpBridgeDeps): Promise<{ transport: McpT
     const provider = new ProbeOAuthClientProvider({
       storage: deps.storage,
       env: deps.env,
+      serverUrl: url,
       onAuthorizationUrl: (authUrl) => deps.announce(`Probe MCP re-authorization needed — open this URL:\n${authUrl}`, "warning"),
     });
-    if (!provider.tokens()) {
+    if (!saved.hasTokens) {
       return {
         skipped:
           `no Probe MCP token found — run \`/probe-mcp-login\` to authenticate interactively, or ${SIGN_IN_HINT}.`,
@@ -517,10 +525,13 @@ export async function interactiveOAuthConnect(
     };
   }
 
-  const url = mcpServerUrl(deps.env);
+  // A saved login keeps the MCP it was made on (its tokens are keyed to it); a new one goes to the new name.
+  const saved = loadSavedLogin(deps.env, deps.storage);
+  const url = getLoginMcpUrl(deps.env, saved.hasTokens ? McpLogin.Saved : McpLogin.New, saved.serverUrl);
   const provider = new ProbeOAuthClientProvider({
     storage: deps.storage,
     env: deps.env,
+    serverUrl: url,
     onAuthorizationUrl: (authUrl) => deps.announce(`Open this URL to authorize Probe read access for pi:\n${authUrl}`, "info"),
   });
 

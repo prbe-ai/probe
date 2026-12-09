@@ -44,6 +44,8 @@ export interface McpBearerToken {
   token: string;
   source: McpTokenSource;
   detail: string;
+  /** The probe config's `base_url`, read with the token: the API it belongs to (`getBearerMcpUrl`). */
+  baseUrl?: string;
 }
 
 /**
@@ -85,13 +87,6 @@ export function readActiveProbeContext(env: PathEnv): Record<string, unknown> {
   return flat;
 }
 
-/** The probe CLI config file's `mcp_token` (the active context's, v1 or v2). */
-function readProbeConfigMcpToken(env: PathEnv): string | null {
-  const flat = readActiveProbeContext(env);
-  const tok = flat.mcp_token;
-  return typeof tok === "string" && tok.trim() ? tok.trim() : null;
-}
-
 /**
  * Resolve a Probe MCP bearer token for this device, or `null` if none is
  * configured. Synchronous and dependency-free — same reasons as
@@ -104,14 +99,17 @@ function readProbeConfigMcpToken(env: PathEnv): string | null {
  * restarting the session, matching Claude Code's behaviour.
  */
 export function resolveMcpBearerToken(env: PathEnv = process.env): McpBearerToken | null {
+  // One read for the token and its API, so a context switch between two reads never pairs them across deployments.
+  const flat = readActiveProbeContext(env);
+  const baseUrl = typeof flat.base_url === "string" && flat.base_url.trim() ? flat.base_url.trim() : undefined;
   const envToken = env[MCP_TOKEN_ENV];
   if (envToken && envToken.trim()) {
-    return { token: envToken.trim(), source: "env", detail: MCP_TOKEN_ENV };
+    return { token: envToken.trim(), source: "env", detail: MCP_TOKEN_ENV, baseUrl };
   }
 
-  const cliToken = readProbeConfigMcpToken(env);
+  const cliToken = typeof flat.mcp_token === "string" && flat.mcp_token.trim() ? flat.mcp_token.trim() : null;
   if (cliToken) {
-    return { token: cliToken, source: "probe-cli", detail: probeConfigPath(env) };
+    return { token: cliToken, source: "probe-cli", detail: probeConfigPath(env), baseUrl };
   }
 
   return null;
