@@ -43,6 +43,11 @@ create's answer is lost (timeout, 5xx), send the SAME body again: the server ans
 that key already made (header `Idempotent-Replay: true`), never a second run. A different body under a
 used key is `422`.
 
+Send a `slug` (a few words saying what this run changes) with `on_slug_taken: "next_free"`: a taken one
+is stored as the first free `<slug>-N` and never refused; read `slug` back from the answer. Leave
+`on_slug_taken` out only where someone can pick again: then a taken slug is a `409` whose `suggestion`
+names a free one.
+
 `PROBE_RUN_ID` set (`probe exec` and remote launches set it): the launcher already opened that run.
 Write to it; never create a run or project, and leave the finish to the launcher. Beat with
 `?attached=true` (the job itself is reporting). A `PROBE_TOKEN` starting `probe_run_` is that one
@@ -281,6 +286,8 @@ Body:
 |---|---|---|---|
 | `creation_key` | string | no | min length 16; max length 64; pattern `^[A-Za-z0-9_-]+$` |
 | `name` | string | no | min length 1 |
+| `slug` | string | no |  |
+| `on_slug_taken` | `refuse` \| `next_free` | no | default `"refuse"` |
 | `description` | string | no |  |
 | `config` | object | no |  |
 | `tags` | array of string | no |  |

@@ -12,8 +12,11 @@ No Probe SDK for this language (Python has one): read `other-languages.md`, buil
 
 ```python
 import probe
-probe.init(project="folding", name="Lower sampling temperature", description="DockQ sweep over sampling temperature",
-           tags=["dockq"], config=args, intent="does a lower sampling temperature improve DockQ?", run_type="sft")
+probe.init(project="folding", name="Lower sampling temperature", slug="lower-sampling-temp",
+           description="DockQ sweep over sampling temperature", tags=["dockq"], config=args,
+           intent="does a lower sampling temperature improve DockQ?", run_type="sft")
+# slug: a few words saying what this run changes, written where the run is created (`probe exec --slug`
+# when exec launches the script). A taken one becomes lower-sampling-temp-2, with a warning.
 # Every run needs a project, named by its slug or id (a name never finds one); a new slug,
 # lowercase words joined by "-", creates it. A run naming none raises. In the `daemon` state,
 # on this machine pass project=probe.FROM_ENV (`probe exec` has the same switch): the run goes
@@ -207,8 +210,8 @@ Three things, none of which travel on their own: the PACKAGE, the run id + epoch
 | SSH host | connected by `probe compute connect --accept-env`: `probe exec --project <slug> --token-ttl <job length + margin> -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
 
 With them set (the token alone is enough), `probe.init(config=args)` joins the launcher's run. A `project` /
-`experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises; `question` is
-ignored with a warning; `name` applies unless the run's name is kept (`probe exec --project <slug> --name`,
+`experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises; a different
+`slug` and `question` are ignored with a warning; `name` applies unless the run's name is kept (`probe exec --project <slug> --name`,
 when it opens the run, keeps it: the only door for an RL adapter's run). If the launcher only submitted the job, `probe exec` opened the run
 AWAITING ATTACH and this call takes ownership.
 

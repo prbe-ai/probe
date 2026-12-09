@@ -104,6 +104,7 @@ Every run needs an owner that keeps it alive:
 
 - Name and describe every run when it starts, each one when many start together, with `probe run set`: a plain title, and what it tests in one sentence. Leave out a field `probe run get RUN` shows locked (`name_customized`, `description_customized` true): the server refuses an agent's change to it (409) and writes nothing from that call.
 - Under a CLI `run start`, run the work with `probe exec RUN -- cmd` or nothing it reads or writes is recorded.
+- `--slug` on `probe exec` / `run start`: a few words saying what this run changes. Taken: nothing is created; pick a slug that says what is different about this run, or use the `<slug>-N` it names.
 - Inputs: what the run read that changes its result (dataset, checkpoint, tokenizer, outside config): include it in `probe snapshot`, write `inputs-decision.json`, and check `probe snapshot-restore` can rebuild it (reference §3).
     - What it trained on: `probe dataset use` as its training data, or `run.use_dataset(REF)`. Weights it started or resumed from: `probe checkpoint use`; a checkpoint it evaluates: the same, as eval. Name the exact version or save (`dataset:N@3`, `checkpoint:RUN@step400`). A mix: `run.use_mixture({REF: share, ...})`, shares summing to 1.
     - Data prep (building tasks, filtering, dedup, relabeling, splitting) is a step on the project, never a run. When it has written its output: `probe dataset add OUT --name N --from IN --step "what it did"`, with `--note` for what changed and why.
@@ -232,8 +233,8 @@ The widest entity the fact is true of, no wider: run, experiment, project, paren
 
 A push over the cap is refused; `probe notes status` lists the fullest notes. Move a small note up to its project or experiment (push there first, then cut the moved text here), or merge repeats, swap copies for pointers, and summarize.
 
-All sub-note slots taken (`probe notes list` shows `limit_count`): make room without deleting. Give every `probe notes` command below the same `--project`, `--experiment` or `--run` as the refused create (none means the active project).
+All sub-note slots taken (`probe notes list` shows `limit_count`): keep the research and lose none of it. Give every `probe notes` command below the same `--project`, `--experiment` or `--run` as the refused create (none means the active project).
 
-1. Add to the closest sub-note (`probe notes find WORDS --all`, or the titles in `probe notes list`). If that passes the cap, rewrite it to keep what matters: results, numbers, decisions, open questions; drop repeats, step-by-step narration and anything recorded elsewhere.
-2. If none is close, fold one sub-note into its closest neighbour (rewrite the neighbour to hold both, keeping what matters). Only once that push lands, rename the freed one (`probe notes rename --note OLD --to NEW`) and replace its body. Every replaced body stays in that note's history.
-3. Never delete a sub-note to make room. A new question you mean to test is its own experiment (`probe experiment create <slug> --name "<title>" --question "..."`).
+1. Append to the closest sub-note (`probe notes find WORDS --all`, or the titles in `probe notes list`). If that passes the cap, rewrite it to keep what matters: results, numbers, decisions, open questions; drop repeats, step-by-step narration and anything recorded elsewhere.
+2. If none is close, put it on the sub-notes of the experiment or run it is about (a run's goes on its experiment, or on its project when it is in none). A new question you mean to test is its own experiment (`probe experiment create <slug> --name "<title>" --question "..."`).
+3. Never delete a sub-note to make room, and never fold one into another to free its slot.
