@@ -77,6 +77,24 @@ def parse_server_message(status: int | None, body: object) -> ServerMessage:
     )
 
 
+#: The reasons a `credential_ended` 401 names (the server's `MessageId`s, T6). Any other id beside that code is
+#: no reason: a malformed answer must never retire a machine. `RECOVERABLE` ones can end: an expired SDK key
+#: is extended, a member is added back.
+ENDED_REASONS = frozenset({"credential_revoked", "device_retired", "team_deleted", "account_deleted", "expired",
+                           "membership_revoked"})
+RECOVERABLE_REASONS = frozenset({"expired", "membership_revoked"})
+
+
+def get_ended_credential(message: ServerMessage | None) -> str | None:
+    """Why Probe refused a key for good (`credential_revoked`, `device_retired`, `team_deleted`,
+    `account_deleted`, `expired`, `membership_revoked`: the 401's `message_id`), or None for a refusal
+    that says nothing about why (a bare 401: an unknown key, or a fault on the server). The one reading
+    of it: the tap carries this file, and the outbox, the service and its reports call this."""
+    if message is None or message.status != 401 or message.code != MessageCode.CREDENTIAL_ENDED:
+        return None
+    return message.message_id if message.message_id in ENDED_REASONS else None
+
+
 def describe_detail(detail: object) -> str:
     """A `detail` as words, never a Python repr: the string, an object's `message` (else its `code`),
     or FastAPI's 422 list as `invalid request: name: Field required; ...`."""

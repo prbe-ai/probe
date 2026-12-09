@@ -287,6 +287,8 @@ class StopReason:
     UPDATE = "update"
     #: A session asked to be recorded by a newer tap than the one loaded (plan A2).
     TAP_UPDATE = "tap_update"
+    #: Probe refused this machine's login for good: no service starts for background work until a sign-in (T6).
+    RETIRED = "retired"
 
 
 class BackgroundState:
@@ -479,6 +481,8 @@ class RefusedReason:
     UNINSTALLING = "uninstalling"
     #: A method this service's role does not run (a `delivery` service, plan T35).
     ROLE = "role"
+    #: Work beside a person's commands while Probe refuses this machine's login for good (T6).
+    RETIRED = "retired"
 
 
 class BusyHolder:

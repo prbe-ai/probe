@@ -64,6 +64,7 @@ class MessageCode(_StrEnum):
     WORKSPACE_REQUIRED = "workspace_required"
     DATA_REFUSED = "data_refused"
     INGEST_BACKLOG = "ingest_backlog"
+    CREDENTIAL_ENDED = "credential_ended"
     UPDATE_RECOMMENDED = "update_recommended"
     MAINTENANCE = "maintenance"
     INCIDENT = "incident"

@@ -243,6 +243,27 @@ def uninstall_barrier() -> dict | None:
         return {}
 
 
+def is_retired(*, should_clear_stale: bool = False) -> bool:
+    """Probe refused this machine's login for good (alerting audit T6, `probe.foundation.retired_mark`):
+    only a person's `probe` command starts a service, which runs commands only, until a new sign-in.
+    `should_clear_stale` (the machine's own service only) removes a mark an earlier login left. Never raises.
+    The tap's copy, with no `probe` to import, reads the mark being there as enough."""
+    try:
+        os.stat(paths.get_retired_mark_path())
+    except FileNotFoundError:
+        return False  # the common path: one failed stat, nothing imported
+    except OSError:
+        pass
+    try:
+        reader = importlib.import_module("probe.sdk.settings.key_refusal")
+    except ImportError:
+        return True
+    try:
+        return bool(reader.is_login_retired(should_clear_stale=should_clear_stale))
+    except Exception:  # noqa: BLE001 -- a mark that cannot be judged keeps the machine retired
+        return True
+
+
 # -- starting the service ------------------------------------------------------
 
 #: Services this process spawned, polled on every later `ensure` so a
@@ -537,7 +558,7 @@ def _lock(fd: int, deadline: float) -> bool:
 
 def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_uninstall: bool = False,
            sdk_python: str | None = None, package_dir: str | None = None, starter_env: dict | None = None,
-           replacing: dict | None = None) -> str:
+           replacing: dict | None = None, is_command: bool = False) -> str:
     """Make sure a service runs (an `Ensured` value). Never raises.
 
     Where this machine's activation units are (`paths.get_activation_unit()`, D19) the OS starts
@@ -558,6 +579,9 @@ def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_un
     While `probe uninstall` runs (`uninstall_barrier`): UNINSTALLING, nothing started or written --
     but for `probe uninstall` / `probe repair` (`is_finishing_uninstall`) after an uninstall stopped
     halfway (its owner gone): they finish it, in a service started for them (FINISHING_UNINSTALL_ENV).
+    While Probe refuses this machine's login for good (`is_retired`, T6): UNAVAILABLE, nothing
+    reached, started or activated -- but for a person's `probe` command (`is_command`: the shim, the
+    installer's `probe service start`), whose service runs commands only, so a sign-in can run.
     `sdk_python` (the SDK's own interpreter, its `probe` in `package_dir`): where this machine has
     a CLI install (`get_cli_python`) the SDK starts the machine service like any client (H-3); only
     where it has none does it spawn the public delivery service on its own interpreter
@@ -569,6 +593,8 @@ def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_un
         if not (is_finishing_uninstall and is_uninstall_orphaned()):
             return Ensured.UNINSTALLING
         is_finishing = True
+    if not is_command and is_retired():
+        return Ensured.UNAVAILABLE
     reached = _reach(0.5)
     if os.environ.get(SERVICE_START_ENV) == "never":
         return Ensured.RUNNING if reached == Ensured.RUNNING else Ensured.UNAVAILABLE  # never spawn or activate

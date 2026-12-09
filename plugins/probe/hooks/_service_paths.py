@@ -390,6 +390,14 @@ def uninstall_barrier_path() -> Path:
     return uninstall_dir() / UNINSTALL_BARRIER_NAME
 
 
+#: This machine's login was refused for good (alerting audit T6): `probe.foundation.retired_mark`.
+RETIRED_MARK_NAME = "retired.json"
+
+
+def get_retired_mark_path() -> Path:
+    return root_dir() / RETIRED_MARK_NAME
+
+
 def uninstall_plan_path() -> Path:
     return uninstall_dir() / UNINSTALL_PLAN_NAME
 
