@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.837.0
+
+- **`probe run end` queues a second close in fewer cases, and its time limits are as 0.835.0 should have said.** Running
+  it again finds the close an earlier `run end` left queued in every queue on this machine, by the run's id whichever
+  way the run was named once Probe answered, and by its name only in this credential's and `probe context`'s own queue,
+  since another team's run may have that name; it waits only on that close's queue. A `PROBE_TOKEN` `run end` that finds
+  a close the stored login queued now starts that queue's sender, where the run stayed open. It still queues a second
+  close when: Probe is down both times and the run is named by id one time and by name the other, since this machine
+  keeps no map between them; a first `run end` by id queued its close behind the run's queued writes while `run start`'s
+  lease was live, so it never read the run, then one by name runs with Probe down; or a close was queued by another
+  credential, `probe context` or server, which it takes as this run's only by the run's id: one naming the run by name
+  alone, or any when this `run end` names the run by name with Probe down. With no `run start` lease live, it reads the
+  run once, with up to 5 s and no retries, flag or not. When the close goes out directly with a live lease, or after
+  that read got no row (no answer, a 5xx or a 404), it reads the run (again) with the close's bound: with
+  `--flush-timeout`, up to 30 s (the flag's time when longer) and no retries; without it, the default retries.
+  `--flush-timeout` (0 included) bounds only the wait on the run's queued writes; with it, the close is sent once, with
+  up to 30 s (the flag's time when longer) and no retries. Each request connects within 5 s, so a Probe that never
+  answers a connect ends `--flush-timeout 0` within 10 s, with the close queued.
+
 ## 0.836.0
 
 - **`probe outbox status` covers every queue of the outbox.** A run that writes with `PROBE_TOKEN` queues under
