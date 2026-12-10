@@ -16,7 +16,9 @@ probe.init(project="folding", name="Lower sampling temperature", slug="lower-sam
            description="DockQ sweep over sampling temperature", tags=["dockq"], config=args,
            intent="does a lower sampling temperature improve DockQ?", run_type="sft")
 # slug: a few words saying what this run changes, written where the run is created (`probe exec --slug`
-# when exec launches the script). A taken one becomes lower-sampling-temp-2, with a warning.
+# when exec launches the script). A taken one becomes lower-sampling-temp-2, with a warning; `probe exec`
+# refuses it before launching: run it again yourself with a slug that says what differs (or the -N it
+# names), even if the person asked for the taken one, and tell them the slug it got.
 # Every run needs a project, named by its slug or id (a name never finds one); a new slug,
 # lowercase words joined by "-", creates it. A run naming none raises. In the `daemon` state,
 # on this machine pass project=probe.FROM_ENV (`probe exec` has the same switch): the run goes
