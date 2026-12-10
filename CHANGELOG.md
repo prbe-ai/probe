@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.835.0
+
+- **`probe run end` queues the close when Probe is down.** Without `--async` it used to exit 1 and keep nothing when
+  Probe was unreachable or answered 5xx. It now says "the close of run X is queued, and sent once Probe answers" and
+  waits on it as it does for a run with queued writes: exit 0 once it lands (or past `--flush-timeout`, still queued),
+  exit 2 when it cannot be sent or the outbox cannot keep it. The queued close is the one it sent (same key, end and
+  writer epoch), so it is never applied twice; a run named `name:...` is refused rather than queued; running it again
+  (by id or by name, either way round) waits on the close already queued instead of sending or queuing a second
+  one, and never waits on a close an older attempt of the run left queued. The one case it cannot tell: Probe down
+  both times and the run named by id one time and by name the other, since this machine keeps no map between them. `--flush-timeout` (0 included) bounds only the wait on the run's queued writes: when nothing
+  of the run is queued, `run end` then reads the run and sends the close once each, with no retries, and gives each
+  request up to 30 s (5 s to connect), as the SDK's own close does when no kill deadline cuts it short. So
+  `--flush-timeout 0` sends the close when Probe answers within that time; an unreachable Probe still ends within the
+  5 s connect limit, with the close queued.
+- **Relaunching a completed run opens a retry instead of failing.** `probe.init(external_id=..., on_conflict="auto"
+  | "resume")` on a run that already completed raised `ConflictError`, while the same call made offline opened a retry.
+  Both now open the attempt as `<key>-rN`, linked to the completed run, with a warning; the completed run is never
+  appended to. A requeued retry resumes: if the newest `<key>-rN` crashed, the relaunch continues it rather than
+  opening another, and a live one refuses a second relaunch. A run of your own whose key only looks like a retry
+  (`eval-r2` beside `eval`) is never resumed by a relaunch of `eval`. Past the last retry slot the run opens without the key,
+  with a warning, instead of failing. `on_conflict=probe.Rewind(step=N)` still continues it in place.
+- **The offline retry notice no longer overstates.** A run opened while Probe is down said it "opens as a retry" of an
+  earlier run even when there was none; it now says it opens as a retry if a run of that key exists, else under the
+  key itself.
+- **`probe outbox status` says what a stuck write waits for.** A new `waits_for` list names each queued write held by
+  an earlier dataset registration that is set aside, being retried, or failing for 7 days, and why.
+- **`--help` says when a command prints JSON already.** Commands whose output is always JSON (`probe outbox status`,
+  `probe whoami`, `probe token list` and the rest) now list `--json` in `--help` as "accepted; this command prints
+  JSON already".
+- **The daemon looks things up faster.** Its MCP reads reuse one kept-alive connection instead of opening a new
+  one for every call, with each read's own key and session on its own requests. The reader's `events` call no
+  longer waits 25 s for a live feed that returned nothing, and its searches run `direct` unless it asks for
+  `agentic`. `probe decision list` is answered inside the daemon (no new process) with a page of 100. A read
+  that fails on the network is retried once by the CLI, not three more times by the daemon. Each daemon trace
+  now names the CLI version and times every `probe` read it ran.
+- **The daemon answers asks in fewer rounds.** Its reader runs reads that don't depend on each other
+  together (the decisions and a search, a named record and a search), aims to answer an ask in under a
+  minute (guidance only: nothing is cut), and its command examples now pass its own command check, so it
+  meets fewer refusals: `probe daemon session <op> --help` prints the usage, and a byte cut after `head -n`
+  or `grep` of a Probe answer runs. A helper task's answer no longer asks the reader to re-check it. Every
+  session now shares one cached prompt prefix (its scratch folder moved to the first message).
+- **Ask timings reach the server whole.** `probe ask` tells the server when an ask is filed, in the background
+  (it adds at most 1.5 s as it exits); that line and an ask's ending are tried again when lost on the network or
+  to a 5xx (a 4xx never is). The ending says when the ask really ended, how it ended (a failure stays a failure
+  after an early answer), and where its time went.
+- **Each daemon lookup is one request, not two.** The daemon checks an MCP answer against the tool list it already
+  has, instead of fetching the whole list again after every call.
+- **`probe exec --slug` and `probe run start --slug` with a taken slug now tell the agent to run again right away.** The refusal (nothing created, nothing launched) says to rerun now with a slug that says what is different about the run, or the free `<slug>-N` it names, even if the taken one was asked for, and to say which slug it got. The `instrument-code` skill says the same, so an agent that never opens `track-work` still reruns instead of stopping to ask.
+- **`finish()`'s wait line and `probe run check` no longer print "apply is N behind".** That number was how far the server's apply workers were behind for every team's runs, not this run's, so it could read "71 min behind" for points stored seconds later. The server now always serves it as null; the line keeps when the server last accepted the run's data and why it is still waiting.
+- **A queued page written wrong no longer counts as lost data a week later.** A summary refused as `series_refused` or `no_chart` (a series drawn but never declared, no chart where curves exist) now waits for you like other page-rule refusals and is never counted as a lost write; fix the page and run `probe outbox retry`. A summary whose series name runs or metrics still on their way (`series_not_known_yet`) keeps retrying by itself and counts as lost only once those retries give up; if a retry is then refused for a page rule, it waits for you and is never counted.
+- **A file over 64 MiB keeps its `coords` and `labels`.** `log_artifact(coords=..., labels=...)` now sends them with the multipart upload, so the stored checkpoint joins its rank's metric points (and the pointer row recorded for an upload that never lands carries them too). `probe outbox rename` keeps them when it sends a refused big file again.
+- **The outbox's bookkeeping is steadier on a full disk.** A loss counted when its retries gave up is never counted twice, however many newer losses follow, and a big file moved back to its queue when its run lands reaches the disk before it is reported.
+- **The hosted MCP records how long each tool call took and how it ended.** `mcp.tool_served` gains
+  `duration_ms` and `outcome` (`ok` or the error kind), and a call shed under load is now counted as
+  `overloaded` instead of not at all.
+
 ## 0.834.0
 
 - **`probe.init()` stops again on a project slug that looks like a typo.** `probe.init(project="slug-smok")` in a team with `slug-smoke` is refused (Probe does not create it), and since 0.831.0 the script went on recording offline under the typo. It now stops before training with the same message, which names the project you meant and how to create a new one on purpose. A near-miss experiment slug is unchanged: it records offline with a warning.
