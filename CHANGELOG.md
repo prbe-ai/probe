@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.846.0
+
+- **`probe artifact add RUN --name X` with no path is called a row, never a file.** `--help` now names this form (a run gets a row with no file). Under `--sync` it no longer takes an upload's run read, so when Probe does not answer it is queued like a reference instead of failing with "A file is uploaded now unless queued".
+- **A repeated close counts any unknown `probe_finish` key as something new, whatever its value.** Only a zero or empty loss count (`dropped_writes`, `dead_lettered`, `set_aside`, `losses`) still reads as no loss, so a close with a new loss flag set to `False` or `0` keeps its report instead of being settled quietly.
+- **An update check right after an update says "recent", not "running".** The short hook-moves follow-up that runs after each update no longer reads as an update in progress: a check within the cooldown answers `recent`, and a check or scheduled retry that is due starts its update as soon as the follow-up ends instead of being dropped or put off.
+
 ## 0.845.0
 
 - **Visuals hints know about the default table.** Where the server now shows an experiment's default final-values table, `probe summary checkout` and the daemon's end-of-run reminder no longer say "none set": they ask for what the default can't show (bars, scatter, per-question tables). `probe visuals options` starts the draft from the server's default when no list is set, and its checkout JSON counts it (`visuals.default`). Where the stored list is hidden from you, the checkout no longer calls it unset (`visuals.withheld`), the draft never starts from the default and the daemon is not asked to set one.
