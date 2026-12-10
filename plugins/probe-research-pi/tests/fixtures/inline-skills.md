@@ -236,6 +236,6 @@ A push over the cap is refused; `probe notes status` lists the fullest notes. Mo
 
 All sub-note slots taken (`probe notes list` shows `limit_count`): keep the research and lose none of it. Give every `probe notes` command below the same `--project`, `--experiment` or `--run` as the refused create (none means the active project).
 
-1. Append to the closest sub-note (`probe notes find WORDS --all`, or the titles in `probe notes list`). If that passes the cap, rewrite it to keep what matters: results, numbers, decisions, open questions; drop repeats, step-by-step narration and anything recorded elsewhere.
+1. Append to the closest sub-note (`probe notes find WORDS --all`, following its `more: --cursor` to the end, or the titles in `probe notes list`). If that passes the cap, rewrite it to keep what matters: results, numbers, decisions, open questions; drop repeats, step-by-step narration and anything recorded elsewhere.
 2. If none is close, put it on the sub-notes of the experiment or run it is about (a run's goes on its experiment, or on its project when it is in none). A new question you mean to test is its own experiment (`probe experiment create <slug> --name "<title>" --question "..."`).
 3. Never delete a sub-note to make room, and never fold one into another to free its slot.
