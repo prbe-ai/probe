@@ -240,7 +240,7 @@ class CheckOutcome:
     first three (`started`, `running`, `recent`)."""
 
     STARTED = "started"  # a cycle starts now
-    SCHEDULED = "scheduled"  # the service is discovering: the cycle starts when that ends
+    SCHEDULED = "scheduled"  # not yet (discovering, an agent closing, the hook moves' child): starts when that ends
     RUNNING = "running"  # a cycle is already running
     RECENT = "recent"  # a cycle finished less than the cooldown ago
     DEFERRED = "deferred"  # not now: `reason` says why (DeferReason)
