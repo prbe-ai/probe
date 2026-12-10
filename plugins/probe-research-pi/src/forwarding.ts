@@ -9,7 +9,8 @@
  * implementation taking over carries them on.
  */
 
-import { dirname } from "node:path";
+import { closeSync, constants as fsConstants, fstatSync, openSync, readSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
 
 import type { PathEnv } from "./core/paths.js";
 import { serviceLockFile } from "./core/hosted.js";
@@ -62,6 +63,39 @@ export function findServiceDir(env: PathEnv): string | null {
   }
 }
 
+/** `<machine dir>/hook-entry.json` (`proxy/entry.py` HookEntry): where hook events go now. */
+export const HOOK_ENTRY_FILE = "hook-entry.json";
+/** An entry is a few hundred bytes; anything past this is not one. */
+const MAX_ENTRY_BYTES = 64 * 1024;
+
+/**
+ * The socket `<service dir>/hook-entry.json` names, read fresh each event as the frozen shim does
+ * (`probe-hooks/hooks/hook.py` main): the service's, or while the breaker is tripped the bypass
+ * responder's, which answers at once (D11). Null with no readable entry. Never throws or blocks
+ * (O_NONBLOCK, regular files only: a planted FIFO is not read).
+ */
+export function loadEntrySocket(serviceDir: string | null): string | null {
+  if (!serviceDir) return null;
+  let fd: number;
+  try {
+    fd = openSync(join(serviceDir, HOOK_ENTRY_FILE), fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0));
+  } catch {
+    return null;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_ENTRY_BYTES) return null;
+    const buffer = Buffer.alloc(stat.size);
+    const read = readSync(fd, buffer, 0, stat.size, 0);
+    const socket = (JSON.parse(buffer.subarray(0, read).toString("utf-8")) as { socket?: unknown } | null)?.socket;
+    return typeof socket === "string" && isAbsolute(socket) ? socket : null;
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** The fields every forwarded event carries (`harnesses/pi/hook_routes.py` `_make_base`). */
 export function basePayload(ctx: any): Record<string, unknown> {
   const sessionId = ctx?.sessionManager?.getSessionId?.();
@@ -83,7 +117,7 @@ export const START_EVERY_MS = 30_000;
 export interface ForwarderDeps extends ForwardDeps {
   state: ForwardState;
   env: PathEnv;
-  /** The service's socket, or null while unknown. */
+  /** The service's socket as looked up (`tap service socket`), or null while unknown: used with no hook entry. */
   socket: () => string | null;
   /** Defaults to `findServiceDir(env)`. */
   serviceDir?: () => string | null;
@@ -113,6 +147,15 @@ export class Forwarder {
     return isOn;
   }
 
+  /** Where an event goes now: the hook entry's socket (the responder's while tripped), else the looked-up one. */
+  socket(): string | null {
+    return loadEntrySocket(this.serviceDir()) ?? this.deps.socket();
+  }
+
+  private serviceDir(): string | null {
+    return (this.deps.serviceDir ?? (() => findServiceDir(this.deps.env)))();
+  }
+
   /** Is this session's current turn forwarded? */
   isOn(sessionId: string | undefined | null): boolean {
     return !!sessionId && this.deps.state.turn.sessionId === sessionId && this.deps.state.turn.isOn;
@@ -131,10 +174,10 @@ export class Forwarder {
       timeoutMs: budget.timeoutMs,
       waitMs: budget.waitMs,
     };
-    const answer = await (this.deps.forward ?? forwardEvent)(this.deps.socket(), request, this.deps);
+    const answer = await (this.deps.forward ?? forwardEvent)(this.socket(), request, this.deps);
     if (answer.outcome === ForwardOutcome.Answered) return answer;
     const queued = isQueueable && answer.outcome === ForwardOutcome.NotAccepted && QUEUED_EVENTS.has(event)
-      && (this.deps.queue ?? queueEvent)((this.deps.serviceDir ?? (() => findServiceDir(this.deps.env)))(), request);
+      && (this.deps.queue ?? queueEvent)(this.serviceDir(), request);
     this.deps.log?.(`probe service: ${event} ${answer.outcome}${answer.refusedReason ? ` (${answer.refusedReason})` : ""}${queued ? ", queued for the next service" : ""}`);
     if (answer.outcome === ForwardOutcome.NotAccepted) this.askForService();
     return answer;
@@ -171,7 +214,7 @@ export class Forwarder {
   /** Settle an answer's receipts: its daemon messages were applied (shown), or not. Not awaited by callers. */
   async settle(effects: AnswerEffects, isShown: boolean): Promise<void> {
     for (const receipt of effects.receipts) {
-      await (this.deps.ack ?? ackReceipt)(this.deps.socket(), receipt, isShown, this.deps);
+      await (this.deps.ack ?? ackReceipt)(this.socket(), receipt, isShown, this.deps);
     }
   }
 }

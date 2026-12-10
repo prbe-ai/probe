@@ -59,7 +59,17 @@ import { buildStatusReport } from "./status.js";
 import { findCliPython, resolveTapRuntime, type TapRuntime, type TapRuntimeDeps } from "./core/tapRuntime.js";
 import { boundedHookEnv, ensureService, lookupServiceSocket } from "./core/service.js";
 import { packageVersion } from "./packageVersion.js";
-import { answeredEffects, Forwarder, freshForwardState, ranToEnd, showNotices, wasAccepted, type ForwardState } from "./forwarding.js";
+import {
+  answeredEffects,
+  findServiceDir,
+  Forwarder,
+  freshForwardState,
+  loadEntrySocket,
+  ranToEnd,
+  showNotices,
+  wasAccepted,
+  type ForwardState,
+} from "./forwarding.js";
 import { callService, ForwardedEvent, ForwardOutcome, piConfigRoot } from "./serviceForward.js";
 import { handBackNotice, isTypedSwitchPrompt, parseSwitchIntent, switchAppliedNotice } from "./core/trackingSwitch.js";
 import { writeTurnSignal, type TurnSignalDeps } from "./core/turnSignal.js";
@@ -498,6 +508,11 @@ async function waitForSocket(s: SessionState, runtime: TapRuntime): Promise<void
   if (found) s.service.socket = found;
 }
 
+/** Where a call to the service goes now: the hook entry's socket (the bypass responder's while tripped, D12), else the looked-up one. */
+function getServiceSocket(s: SessionState): string | null {
+  return loadEntrySocket(findServiceDir(process.env)) ?? s.service.socket;
+}
+
 /** This package's version, for the service's `service.hello`. */
 const PACKAGE_VERSION = packageVersion();
 
@@ -652,7 +667,7 @@ async function refreshTrackingStatus(
 ): Promise<boolean> {
   const state = await initializeTrackingState(sessionId, cwd, {
     call: (method, params, waitMs) =>
-      callService(s.service.socket, method, params, waitMs, { clientVersion: PACKAGE_VERSION, log: logLine }),
+      callService(getServiceSocket(s), method, params, waitMs, { clientVersion: PACKAGE_VERSION, log: logLine }),
     env: process.env,
     log: logLine,
   });
@@ -845,6 +860,48 @@ export function prepareExtension(env: ImplEnv): Candidate {
     api.declarationsChanged();
   }
 
+  /** Probe MCP connections being made, by session: a session start never waits for one (D12). */
+  const mcpConnecting = new Map<string, { isWanted: boolean }>();
+
+  /**
+   * Connect `sessionId`'s Probe MCP in the background (up to its 6 s + 6 s limits) and offer its
+   * tools when it lands: only if still wanted (this version still active, no later start turned them
+   * off or handed them to the adapter, the session current and not connected yet), else closed. Never throws.
+   */
+  function startMcpConnect(ctx: any, sessionId: string, reason: string): void {
+    const attempt = { isWanted: true };
+    mcpConnecting.set(sessionId, attempt);
+    const say = (message: string, level?: "info" | "warning" | "error"): void => {
+      try {
+        announce(ctx, message, level);
+      } catch {
+        // the session's UI may be gone by now: the log has it
+      }
+    };
+    void connectMcp(defaultMcpBridgeDeps(process.env, say, logLine))
+      .then((result) => {
+        if (!("transport" in result)) {
+          logLine(`session_start(${reason}): Probe MCP unavailable for ${sessionId}: ${result.skipped}`);
+          return;
+        }
+        if (!active || !attempt.isWanted || s.current.sessionId !== sessionId || transports.mcp.has(sessionId)) {
+          logLine(`session_start(${reason}): Probe MCP connected for ${sessionId} after it was no longer wanted; closed`);
+          result.transport.client.close().catch(() => undefined);
+          return;
+        }
+        transports.mcp.set(sessionId, result.transport);
+        declareMcp(sessionId);
+        logLine(`session_start(${reason}): Probe MCP ready, ${result.transport.tools.length} tool(s) registered for ${sessionId}`);
+      })
+      .catch((err) => {
+        // connectMcp degrades internally and should never throw: a bug there never reaches pi.
+        logLine(`session_start(${reason}): Probe MCP bridge threw unexpectedly: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        if (mcpConnecting.get(sessionId) === attempt) mcpConnecting.delete(sessionId);
+      });
+  }
+
   // -- the reads poller --------------------------------------------------------
 
   function askHeldQuestions(ctx: any, sessionId: string, atPrompt: boolean): Promise<number> {
@@ -911,7 +968,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
   async function reportDelivered(sessionId: string, ids: string[]): Promise<void> {
     const inbox = ids.filter((id) => INBOX_ID.test(id));
     if (!inbox.length) return;
-    await callService(s.service.socket, "mailbox.delivered", { sid: sessionId, message_ids: inbox, env: boundedHookEnv(process.env) },
+    await callService(getServiceSocket(s), "mailbox.delivered", { sid: sessionId, message_ids: inbox, env: boundedHookEnv(process.env) },
       DELIVERED_WAIT_MS, { clientVersion: PACKAGE_VERSION, log: logLine });
   }
 
@@ -983,11 +1040,11 @@ export function prepareExtension(env: ImplEnv): Candidate {
     footerClock.cancel(); // the previous session's (or context's) redraw; this start draws and arms its own
 
     // The service's socket first: everything below asks it. Asked for once found; this event
-    // waits for it, bounded.
+    // waits for it, bounded, unless the hook entry names one.
     const runtime = resolveTapRuntime(tapRuntimeDeps());
     if (runtime) {
       askServiceSocket(s, runtime);
-      if (!s.service.socket) await waitForSocket(s, runtime);
+      if (!getServiceSocket(s)) await waitForSocket(s, runtime);
     }
     // Seeds the ONE durable session signal before any capture-specific early
     // return, then renders that same answer in Pi's persistent footer. Reloads
@@ -1042,6 +1099,8 @@ export function prepareExtension(env: ImplEnv): Candidate {
     const handoff = inDaemonProfile(s, sessionId) || trackingOffFor(s, sessionId)
       ? null
       : detectAdapterHandoff({ env: process.env, cwd: ctx.cwd, packageRoot: installRoot });
+    const pendingMcp = mcpConnecting.get(sessionId);
+    if (pendingMcp) pendingMcp.isWanted = !!handoff && !handoff.standDown; // a late connection lands only if still wanted
     if (!handoff) {
       const stale = transports.mcp.get(sessionId);
       if (stale) {
@@ -1062,22 +1121,10 @@ export function prepareExtension(env: ImplEnv): Candidate {
         // already fetched again, with no network call.
         declareMcp(sessionId);
         logLine(`session_start(${event.reason}): Probe MCP re-registered ${existing.tools.length} tool(s) for ${sessionId}`);
+      } else if (pendingMcp) {
+        logLine(`session_start(${event.reason}): Probe MCP still connecting for ${sessionId}`);
       } else {
-        try {
-          const result = await connectMcp(defaultMcpBridgeDeps(process.env, (message, level) => announce(ctx, message, level), logLine));
-          if ("transport" in result) {
-            transports.mcp.set(sessionId, result.transport);
-            declareMcp(sessionId);
-            logLine(`session_start(${event.reason}): Probe MCP ready, ${result.transport.tools.length} tool(s) registered for ${sessionId}`);
-          } else {
-            logLine(`session_start(${event.reason}): Probe MCP unavailable for ${sessionId}: ${result.skipped}`);
-          }
-        } catch (err) {
-          // connectMcp degrades internally and should never throw — this
-          // catch exists only so a bug there can never take capture or the
-          // team note down with it.
-          logLine(`session_start(${event.reason}): Probe MCP bridge threw unexpectedly: ${err instanceof Error ? err.message : String(err)}`);
-        }
+        startMcpConnect(ctx, sessionId, event.reason);
       }
     }
 
@@ -1117,6 +1164,8 @@ export function prepareExtension(env: ImplEnv): Candidate {
     footerClock.cancel();
     pauseReadsPoller();
     s.reads.poller = null;
+    // An MCP connect still under way is closed when it lands (a reload included: the next start wants it again).
+    for (const attempt of mcpConnecting.values()) attempt.isWanted = false;
     if (event.reason === ShutdownReason.Reload) {
       // Extensions are reloading, not the session — the SAME session id fires
       // session_start again right after this. Leave the daemon running:
@@ -1146,7 +1195,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
         {
           ...realDaemonDeps(),
           // `session.finish` on the service itself: the extension spawns no `tap finish`.
-          finish: (sid, waitS) => callService(s.service.socket, "session.finish", { sid, wait: waitS },
+          finish: (sid, waitS) => callService(getServiceSocket(s), "session.finish", { sid, wait: waitS },
             waitS * 1000 + 1000, { clientVersion: PACKAGE_VERSION, log: logLine }),
         },
       );

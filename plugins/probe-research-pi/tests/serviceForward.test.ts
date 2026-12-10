@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { gatherEffects, readAction, readActions, ServiceAction } from "../src/serviceActions.js";
 import {
   ackReceipt,
+  callService,
   CAP_HOOKS_PROXY_V2,
   ForwardOutcome,
   forwardEvent,
@@ -99,6 +100,15 @@ describe("a forward ends answered, not accepted, or with no answer (D50)", () =>
 
   it("is not accepted with no socket", async () => {
     expect((await forwardEvent(null, REQUEST, DEPS)).outcome).toBe(ForwardOutcome.NotAccepted);
+  });
+
+  it("is not accepted within the hello cap from a frozen service, whatever the call's own wait (D12)", async () => {
+    service = await fakeService(SOCKET, () => ({ silent: true }), { isFrozen: true });
+    const started = Date.now();
+    expect((await forwardEvent(SOCKET, { ...REQUEST, timeoutMs: 5000, waitMs: 5500 }, DEPS)).outcome).toBe(ForwardOutcome.NotAccepted);
+    expect(await callService(SOCKET, "session.initialize", {}, 5000, DEPS)).toBeNull();
+    expect(Date.now() - started).toBeLessThan(2 * 600);
+    expect(service.requests.map((r) => r.method)).toEqual(["service.hello", "service.hello"]); // nothing sent past hello
   });
 
   it("acks a receipt", async () => {

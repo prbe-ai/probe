@@ -6,6 +6,7 @@
  * Its own file: the socket path is asked once per pi process, so every test here shares one.
  */
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer, type Server as HttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
@@ -33,8 +34,20 @@ vi.mock("node:child_process", () => ({
   },
 }));
 
+// Probe's MCP connect, held open by a test that wants to settle it itself; else the real one.
+const mcpControl = vi.hoisted(() => ({ isHeld: false, settles: [] as Array<(result: unknown) => void> }));
+vi.mock("../src/mcpBridge.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/mcpBridge.js")>();
+  return {
+    ...real,
+    connectMcp: (deps: Parameters<typeof real.connectMcp>[0]) =>
+      mcpControl.isHeld ? new Promise((resolve) => mcpControl.settles.push(resolve)) : real.connectMcp(deps),
+  };
+});
+
 const { registerExtension } = await import("./shimHarness.js");
-const { findServiceDir } = await import("../src/forwarding.js");
+const { findServiceDir, HOOK_ENTRY_FILE } = await import("../src/forwarding.js");
+const { extensionLogFile } = await import("../src/core/paths.js");
 const { CAP_HOOKS_PROXY_V2 } = await import("../src/serviceForward.js");
 
 let root: string;
@@ -365,5 +378,123 @@ describe("pi runs no code of its own when the service does not take the turn", (
     expect(events.filter((e) => e.event === "agent_settled")).toEqual([
       expect.objectContaining({ v: 2, routes: "service", harness: "pi", event: "agent_settled" }),
     ]);
+  });
+});
+
+describe("a frozen or tripped service never holds pi (D12, plan test 7)", () => {
+  const entryFile = (): string => join(findServiceDir(process.env)!, HOOK_ENTRY_FILE);
+  afterEach(() => rmSync(entryFile(), { force: true }));
+
+  async function timed<T>(run: () => Promise<T>): Promise<{ value: T; ms: number }> {
+    const started = performance.now();
+    const value = await run();
+    return { value, ms: performance.now() - started };
+  }
+
+  it("answers a tool call in under 0.6 s while the service takes connections and never answers", async () => {
+    service = await fakeService(SOCKET, () => ({ silent: true }), { isFrozen: true });
+    const { on, ctx } = await start();
+    const { value, ms } = await timed(() => on("tool_call")({ toolName: "bash", toolCallId: "f1", input: { command: "ls" } }, ctx));
+    expect(value).toBeUndefined(); // no answer: the call goes on unchanged
+    expect(ms).toBeLessThan(600);
+  });
+
+  it("sends each event to a tripped entry's socket (the bypass responder), not the frozen service", async () => {
+    service = await fakeService(SOCKET, () => ({ silent: true }), { isFrozen: true });
+    const bypass = await fakeService(join(socketFolder(), "hooks-bypass.sock"), () => ({ error: { code: -32601, message: "bypassed" } }), { caps: ["hooks.proxy.v1"] });
+    try {
+      mkdirSync(findServiceDir(process.env)!, { recursive: true });
+      writeFileSync(entryFile(), JSON.stringify({
+        v: 1, socket: bypass.socket, queue: "/nowhere", runner: ["python3", "-c", "pass"],
+        tripped: { why: "wedged", by: "keeper", at: 1, service: null },
+      }));
+      const { on, ctx } = await start();
+      const { value, ms } = await timed(() => on("tool_call")({ toolName: "bash", toolCallId: "t1", input: { command: "ls" } }, ctx));
+      expect(value).toBeUndefined();
+      expect(ms).toBeLessThan(100);
+      expect(service.requests).toEqual([]); // nothing reached the frozen service
+      expect(bypass.requests.filter((r) => r.method === "service.hello").length).toBeGreaterThan(1);
+    } finally {
+      await bypass.close();
+    }
+  });
+
+  it("returns from the session start without waiting for Probe's MCP to connect", async () => {
+    await serve(() => ({ result: answer({ actions: [] }) }));
+    const held: import("node:http").ServerResponse[] = [];
+    const mcp: HttpServer = createHttpServer((_request, response) => held.push(response)); // never answers
+    await new Promise<void>((resolve) => mcp.listen(0, "127.0.0.1", resolve));
+    const address = mcp.address() as { port: number };
+    process.env.PROBE_MCP_URL = `http://127.0.0.1:${address.port}/mcp`;
+    process.env.PROBE_MCP_TOKEN = "test-token";
+    try {
+      const { value: { ctx }, ms } = await timed(() => start());
+      expect(ms).toBeLessThan(2000); // the connect alone may take 6 s
+      await vi.waitFor(() => expect(held.length).toBeGreaterThan(0), { timeout: 3000 }); // it was started, and still waits
+      const sessionId = ctx.sessionManager.getSessionId();
+      const lines = readFileSync(extensionLogFile(process.env), "utf-8").split("\n").filter((line) => line.includes(sessionId));
+      expect(lines.filter((line) => /Probe MCP (ready|unavailable)/.test(line))).toEqual([]);
+    } finally {
+      delete process.env.PROBE_MCP_URL;
+      delete process.env.PROBE_MCP_TOKEN;
+      for (const response of held) response.destroy();
+      mcp.closeAllConnections();
+      await new Promise<void>((resolve) => mcp.close(() => resolve()));
+    }
+  });
+});
+
+describe("Probe's MCP connects after the session start (D12)", () => {
+  afterEach(() => {
+    mcpControl.isHeld = false;
+    mcpControl.settles.length = 0;
+  });
+
+  function fakeTransport(): { client: { close: ReturnType<typeof vi.fn> }; tools: never[] } {
+    return { client: { close: vi.fn(async () => {}) }, tools: [] };
+  }
+
+  async function logFor(sessionId: string): Promise<string[]> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return readFileSync(extensionLogFile(process.env), "utf-8").split("\n").filter((line) => line.includes(sessionId) && line.includes("Probe MCP"));
+  }
+
+  it("offers the tools when a late connection lands", async () => {
+    await serve(() => ({ result: answer({ actions: [] }) }));
+    mcpControl.isHeld = true;
+    const { ctx } = await start();
+    expect(mcpControl.settles).toHaveLength(1);
+    const transport = fakeTransport();
+    mcpControl.settles[0]({ transport });
+    const lines = await logFor(ctx.sessionManager.getSessionId());
+    expect(lines.some((line) => line.includes("Probe MCP ready, 0 tool(s)"))).toBe(true);
+    expect(transport.client.close).not.toHaveBeenCalled();
+  });
+
+  it("closes a connection that lands after its session ended", async () => {
+    await serve(() => ({ result: answer({ actions: [] }) }));
+    mcpControl.isHeld = true;
+    const { on, ctx } = await start();
+    await on("session_shutdown")({ reason: "quit" }, ctx);
+    const transport = fakeTransport();
+    mcpControl.settles[0]({ transport });
+    const lines = await logFor(ctx.sessionManager.getSessionId());
+    expect(lines.some((line) => line.includes("no longer wanted; closed"))).toBe(true);
+    expect(transport.client.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps one connection across a reload: the next start waits for it, and it lands", async () => {
+    await serve(() => ({ result: answer({ actions: [] }) }));
+    mcpControl.isHeld = true;
+    const { on, ctx } = await start();
+    await on("session_shutdown")({ reason: "reload" }, ctx);
+    await on("session_start")({ reason: "reload" }, ctx);
+    expect(mcpControl.settles).toHaveLength(1); // no second connect
+    const transport = fakeTransport();
+    mcpControl.settles[0]({ transport });
+    const lines = await logFor(ctx.sessionManager.getSessionId());
+    expect(lines.some((line) => line.includes("Probe MCP still connecting"))).toBe(true);
+    expect(lines.some((line) => line.includes("Probe MCP ready"))).toBe(true);
+    expect(transport.client.close).not.toHaveBeenCalled();
   });
 });

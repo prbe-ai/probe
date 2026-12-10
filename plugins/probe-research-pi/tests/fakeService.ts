@@ -1,7 +1,8 @@
 /**
  * A stand-in Probe service on a real Unix socket, for the `hooks.run` client
  * tests: it reads API v1 lines, answers `service.hello`, and answers
- * `hooks.run` the way the test says (a result, an error, or never).
+ * `hooks.run` the way the test says (a result, an error, or never). `isFrozen`: it takes
+ * connections and answers nothing, `service.hello` included (12-04's wedged service).
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -50,7 +51,7 @@ export function denial(reason: string): Record<string, unknown> {
 export async function fakeService(
   socket: string,
   behaviour: (request: Record<string, unknown>) => Behaviour,
-  options: { caps?: string[] } = {},
+  options: { caps?: string[]; isFrozen?: boolean } = {},
 ): Promise<FakeService> {
   rmSync(socket, { force: true });
   const requests: Record<string, unknown>[] = [];
@@ -67,6 +68,7 @@ export async function fakeService(
         const request = JSON.parse(buffer.slice(0, at)) as Record<string, unknown>;
         buffer = buffer.slice(at + 1);
         requests.push(request);
+        if (options.isFrozen) continue;
         if (request.method === "service.hello") {
           const result = { api: 1, state: "running", ...(options.caps ? { caps: options.caps } : {}) };
           conn.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, result }) + "\n");

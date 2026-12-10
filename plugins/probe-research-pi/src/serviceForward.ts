@@ -39,6 +39,9 @@ export const PI_HARNESS = "pi"; // harness-literal-ok: pi's own extension naming
 /** A protocol reply line longer than this is not read (`wire.MAX_LINE_BYTES`). */
 const MAX_LINE_BYTES = 1024 * 1024;
 const NOTIFICATION_METHOD = "event";
+/** Connect + `service.hello` must answer within this (ms), whatever the call's own wait: a frozen
+ *  service (takes connections, never answers) costs pi this much, not the whole budget (D12). */
+export const HELLO_WAIT_MS = 500;
 
 /** The events pi forwards, by its own names (`shim.ts` ShimEvent; `resources_discover` stays here). */
 export const ForwardedEvent = {
@@ -128,10 +131,12 @@ function ask<T>(
     let asked = false;
     let buffer = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let helloTimer: ReturnType<typeof setTimeout> | undefined;
     const finish = (value: T): void => {
       if (settled) return;
       settled = true;
       if (timer !== undefined) clearTimeout(timer);
+      if (helloTimer !== undefined) clearTimeout(helloTimer);
       sock?.destroy();
       done(value);
     };
@@ -143,6 +148,7 @@ function ask<T>(
       return;
     }
     timer = setTimeout(lost, waitMs);
+    helloTimer = setTimeout(lost, Math.min(HELLO_WAIT_MS, waitMs));
     sock.setEncoding("utf8");
     sock.on("connect", () => {
       sock!.write(line(1, ServiceMethod.Hello, { client: SERVICE_CLIENT_PI, client_version: deps.clientVersion || "unknown", api: SERVICE_API_VERSION }));
@@ -167,6 +173,7 @@ function ask<T>(
           return;
         }
         if (message.id === 1) {
+          clearTimeout(helloTimer);
           const caps = (message.result as Record<string, unknown> | undefined)?.caps;
           if (cap !== null && (!Array.isArray(caps) || !caps.includes(cap))) {
             finish(notAccepted); // an older service (no v2): treated as no service, a waiting event goes on unchanged
