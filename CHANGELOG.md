@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.847.0
+
+- **`finish()` keeps its time limit before the close too.** The capture check that `finish()` runs before closing a run read the run with no limit, so a slow server held `finish(flush_timeout=2)` for 20 s and the close itself missed the limit and stayed queued. The check now gets only the time left before the close's own share of the limit, is skipped when none is left (and with `wait=False`), and never delays the close, with or without a limit set; the lease beats a waiting close sends keep to the limit as well (each at most 1 s past it, where they used to take up to 5 s each). When the limit ends the wait before the server confirmed it stored the run's data, `finish()` now says so instead of returning silently.
+
 ## 0.846.0
 
 - **`probe artifact add RUN --name X` with no path is called a row, never a file.** `--help` now names this form (a run gets a row with no file). Under `--sync` it no longer takes an upload's run read, so when Probe does not answer it is queued like a reference instead of failing with "A file is uploaded now unless queued".
