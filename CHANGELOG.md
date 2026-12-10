@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.844.0
+
+- **A SIGTERM from torchrun names the launcher `torchrun`, not its renamed thread `pt_elastic`.** A launcher's `sender_name` now comes from its command line: the program it runs, or for Python or a shell the script it runs (or Python's `-m` module, such as `torch.distributed.run`). Its thread name is used only when the command line names nothing (`python -c`).
+
 ## 0.843.0
 
 - **A dark Codex thread's automatic report now says why.** The `hooks_dark` report's thread check now carries when the thread's Codex process started and when its newest turn started, whether that Codex home runs Probe's hooks through the shim now and did when that process started, and which Probe plugins Codex enables with their installed versions. Only times, yes/no answers, plugin names and versions are sent.
