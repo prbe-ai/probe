@@ -30,6 +30,10 @@ keeps no secret but Probe's own key (`PROBE_TOKEN`, which the routes need to rea
 A tool call is sent with the fields Probe's guard reads only: the bulk of an edit or a write
 (GATE_BULK_FIELDS) never travels, and a call still too big to send is denied, never let pass.
 
+While the hooks breaker is tripped (`hook-entry.json` holds a `tripped` object: the service is unhealthy,
+`probe.service.hooks.proxy.entry`), nothing asks or starts the service: every lane goes on at once and a
+record-keeping one is spooled; the Stop wake ends (hooks-never-block D7).
+
 A session start whose service will not start runs the lifeboat, the one repair a dead service
 cannot make itself. A Codex session's start and prompts touch its hooks' heartbeat (`heartbeat`),
 which the capture plugin reads to tell whether Codex runs Probe's hooks at all.
@@ -126,6 +130,9 @@ HANDOFF_VERSION_HEAD = 128 * 1024
 #: start and prompts touch `$XDG_STATE_HOME/probe/hooks/alive/<session id>`, kept HEARTBEAT_KEEP_S.
 HEARTBEAT_LANES = ("session-start", "prompt")
 HEARTBEAT_KEEP_S = 14 * 24 * 3600
+#: The hooks breaker in the service's folder (`probe.service.hooks.proxy.entry`: ENTRY_NAME, TRIPPED_KEY).
+HOOK_ENTRY_NAME = "hook-entry.json"
+TRIPPED_KEY = "tripped"
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -193,6 +200,7 @@ class Reach:
     """`ask`'s outcomes besides an answer."""
 
     DOWN = "down"  # no service took the connection: start one
+    BYPASSED = "bypassed"  # the hooks breaker is tripped: never asked
     OLDER = "older"  # a service answered that cannot run it (an error answer, a refusal with no reason)
     NO_ANSWER = "no_answer"  # sent, and no answer by the deadline (or the line broke): it may have run
 
@@ -226,6 +234,17 @@ def ask(params: dict, deadline: float):
             return Refused(str(answer.get("refused")), reason)
         return Reach.OLDER
     return answer
+
+
+def is_tripped() -> bool:
+    """Does this machine's hook entry say hooks bypass the service (a `tripped` object)? Never raises."""
+    try:
+        path = os.path.join(str(_sibling("_service_paths").service_dir()), HOOK_ENTRY_NAME)
+        with open(path, encoding="utf-8") as handle:
+            entry = json.load(handle)
+    except Exception:  # noqa: BLE001 -- no entry, unreadable: not tripped
+        return False
+    return isinstance(entry, dict) and isinstance(entry.get(TRIPPED_KEY), dict)
 
 
 def service_mark(kind: str) -> str:
@@ -629,6 +648,8 @@ def forward(root: str, lane: str, options: list, payload: bytes, *, deadline: fl
     deadline -= MARGIN_S
     if size > MAX_LINE:
         answer = Refused("too large to send", "too_big")
+    elif is_tripped():
+        answer = Reach.BYPASSED
     else:
         answer = Reach.DOWN if _fresh(service_mark("down"), DOWN_RETRY_S) else ask(params, deadline)
         if answer == Reach.DOWN:
@@ -659,7 +680,7 @@ def forward(root: str, lane: str, options: list, payload: bytes, *, deadline: fl
     if answer == Reach.DOWN and lane == "session-start":
         launch_lifeboat()
     if lane not in NEVER_SPOOLED:
-        spool(event_id, root, lane, payload, env, cwd, sent=answer != Reach.DOWN)
+        spool(event_id, root, lane, payload, env, cwd, sent=answer not in (Reach.DOWN, Reach.BYPASSED))
     return 0
 
 
@@ -692,6 +713,8 @@ def forward_wait(root: str, payload: bytes, *, until: float, harness: "str | Non
         params["root_env"] = root_env
     lost = 0
     while time.monotonic() < until:
+        if is_tripped():
+            return 0  # the service is unhealthy: the message waits for the next prompt
         slice_end = min(until, time.monotonic() + WAIT_SLICE_S)
         answer = ask(params, slice_end)
         if answer == Reach.DOWN:
