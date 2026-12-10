@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.838.0
+
+- **A refused artifact name warns in one sentence.** `run.log_artifact` with a name Probe refuses now warns
+  `Probe could not record run.log_artifact because Probe refuses the artifact name '…': <rule>; training continues, …`
+  instead of four sentences that read as four messages.
+
 ## 0.837.0
 
 - **`probe run end` queues a second close in fewer cases, and its time limits are as 0.835.0 should have said.** Running
