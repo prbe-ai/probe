@@ -446,7 +446,7 @@ Reusing an `external_id` conflicts with the incumbent; `on_conflict` says what t
 
 | Intent | Use | What it does |
 |---|---|---|
-| continue past a crash | `"auto"` (default) | resumes a dead incumbent in place; steps at or below the resume point refused |
+| continue past a crash | `"auto"` (default) | resumes a dead incumbent in place; steps at or below the resume point refused. A `completed` one is never appended to: the relaunch resumes its newest retry (`<key>-rN`) if that one died, else opens the next as a retry, with a warning |
 | restart from an EARLIER checkpoint, tail discarded | `on_conflict=probe.Rewind(step=400_000)` (`probe run start` can rewind too) | hides the record from that step on, so the relaunch REWRITES it; the only policy that reopens a `completed` run (except a run the queue ended `completed` before the job attached: its late attach reopens it) |
 | keep BOTH curves | `client.fork_run(source, step=400_000)` or `probe run fork <run> --step 400000` | a NEW run from that checkpoint; the source is untouched |
 | repeat from scratch | `"supersede"` | a fresh `external_id-rN` row; the incumbent is tagged `superseded` |
