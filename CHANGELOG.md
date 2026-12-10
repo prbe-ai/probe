@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.842.0
+
+- **The daemon reader is no longer told to answer within a minute.** That line (0.835.0) cost facts the reader found on the reader bench; without it the reader keeps them and still answers 91% of asks within 60 s.
+- **No "writes lost" email when an older attempt's close repeats how the run ended.** If a relaunch already ended the run `completed` and the first attempt's queued `completed` close arrives later, the outbox now counts it as delivered: no report to the run's creator, no lost write on the run, and `finish()` returns normally. `probe outbox status` shows it as "N repeated close(s) skipped: the run already ended that way". A close with a different status, one carrying more than its end (lost-write counts, a chosen end time, summary metrics), or one refused by a server that does not name the run's status, is set aside and reported as before.
+- **A run's SIGTERM close records who sent the signal, and no longer says "preempted".** `probe_finish.reason` is
+  now `terminated` (a SIGTERM alone does not show the cloud took the machine), with `sender` (`parent`, `outside`,
+  `init`, `self`, `other_user` or `kernel`), `sender_pid` and, for a launcher, `sender_name` (for example
+  `torchrun`), so `probe run get` and the run's alert can say what stopped it. A requeued job still continues a run
+  that an older SDK closed `preempted`.
+
 ## 0.841.0
 
 - **`probe outbox rename` sends a big file's refused bytes exactly once, and keeps every write it can repair.** A big file it sends again is now a private copy pinned to the sha256 Probe refused, so a checkpoint saved again in place afterwards cannot change what goes; one with no recorded sha256 is left with advice to add the file again (`source_unverified`). The renamed write is the dead letter itself, moved into the queue in one step, so a rename stopped part-way never sends it twice. A big file that kept its staged copy is sent from that copy, checked against the refused sha256 (a checkpoint saved again since is left, `source_changed`); one waiting for its run keeps its wait, renamed where it is, instead of reading as `source_gone`. A write the old pre-journal spool held under a refused artifact name is kept as a dead letter for `probe outbox rename` instead of dropped; its error names the refusal, never the name. A set-aside write put back in the queue no longer counts twice toward its producer's settled tally in `probe outbox status`.
