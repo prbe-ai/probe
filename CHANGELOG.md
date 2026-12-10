@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.843.0
+
+- **A dark Codex thread's automatic report now says why.** The `hooks_dark` report's thread check now carries when the thread's Codex process started and when its newest turn started, whether that Codex home runs Probe's hooks through the shim now and did when that process started, and which Probe plugins Codex enables with their installed versions. Only times, yes/no answers, plugin names and versions are sent.
+
 ## 0.842.0
 
 - **The daemon reader is no longer told to answer within a minute.** That line (0.835.0) cost facts the reader found on the reader bench; without it the reader keeps them and still answers 91% of asks within 60 s.
