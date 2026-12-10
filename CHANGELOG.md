@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.849.0
+
+- **A blank `--uri` is no uri.** `probe artifact add ./results.json --uri "$URI"` with `URI` unset now uploads the file
+  instead of recording a reference to nothing; with no path it is refused. A manifest row's `"uri": ""` (or spaces)
+  reads the same way.
+- **Clearer refusal for a project or experiment file with nothing to add.** It now reads `project artifacts need a
+  file: a path, or a uri`, for the command line and for manifest rows alike (it said "a experiment artifact" and named
+  the `--uri` flag in manifest errors).
+- `probe visuals set` says the server's new refusal of a list hidden from you in one line (`error: <label>: visuals
+  not found`, exit 1), as `probe summary push` does.
+
 ## 0.848.0
 
 - **`probe --async artifact add RUN --name X` (or `--uri`) no longer says "(queued)" for a row the outbox dropped.** When
