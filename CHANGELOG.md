@@ -1,5 +1,176 @@
 # Changelog
 
+## 0.839.0
+
+- **Codex's background daemon no longer holds Probe's Codex update.** Codex 0.169's TUI starts an app-server
+  daemon and its updater that keep running after every Codex window is closed; Probe counted them as an open
+  Codex, so the Codex plugin update and the install move waited forever. Its clients (the TUI, `app-server
+  proxy`, an editor's app-server, the desktop app) still count, and so does a daemon with remote control on.
+  Right after Codex closes, the daemon still holds that window's thread for ~60 s and then runs its session end:
+  Probe now asks the daemon, and the Probe service updates Codex's plugins once it holds no thread and no Probe
+  hook still runs (at most 85 s after the close), so a session never ends from removed files. A `probe update` run before then updates
+  everything else at once and says "Codex is still closing: its plugins update in about a minute" instead of
+  waiting (with no service running, or automatic updates off, it says to run `probe update` again in a minute).
+  A remote-control daemon gets its own message (turn remote control off).
+- Daemon: the reader's search keeps the server's default retrieval again. Defaulting it to `direct` lost recall on the reader-gold bench (retrieval -0.014, facts -0.026, CI past the bar) and was not faster there.
+- **`finish()` keeps its time limit while the server stores the run's data.** When nothing of a run was left to send, the close's wait for the server to store its accepted points ignored `flush_timeout=`, `PROBE_FINISH_TIMEOUT_SEC` and a SIGTERM's grace, and `wait=False` still read the run and waited. That wait now ends at the limit you set (the server stores on without the process), and `wait=False` returns without reading the run to wait for its store (a close that could be neither sent nor saved is reported, not raised, as on the queued path). Each read of the run and each pause between them now fits what is left of that limit, where a slow read could run 10 s past it. A refusal the server already reported still raises when the limit ends the wait, and a failed first read no longer skips the wait for the store.
+- **Internal: the updater's hand-over step is one of its front door's pieces.** A test that patched an updater
+  name before the first update imported `quiet.handover` left the fake there for the rest of the run, which made
+  `test_the_update_stops_a_hosted_run_through_the_host_never_by_signalling_it` fail on CI. No change for users.
+- **Service loop-lag reading no longer races its own answer.** A look that posts a new stamp now reports the previous stamp's lag even when the loop thread answers the new one first (a flaky vitals test).
+- **Antigravity's hooks never block agy when the Probe service is stuck.** Antigravity moves to the v2 hook shim
+  like the other agents: one link swap, so each hook runs once; v1 stays installed for rollback and open chats keep
+  the hooks they loaded. With the service frozen, each agy hook now returns in about 0.45 s instead of waiting out
+  its own timeout (5.7 s to 9.7 s measured), and agy's end-of-turn hold for a pending `probe ask` answer, which
+  blocks agy, gives up after about 7.5 s instead of about 2 minutes. Other agents' holds do not block and keep
+  waiting through a service restart as before. New installs start on v2 once the service serves it.
+- **A frozen or dead Probe service no longer slows your coding agent's hooks.** When the service stops answering (the keeper's minute check finds it wedged, or `ensure` will not start one) or no service answers at all, `hook-entry.json` is tripped: the frozen hook shim then asks a small bypass responder, which answers each hook in about 20 ms instead of waiting up to the hook's whole timeout (5.7 s per tool call, 15.7 s per turn end). Gates pass, record-keeping events are queued for the service (capped at 256 MiB), and a held `--wait reads` ends at once. Five seconds after the trip, then every 30 s, one real hook event is sent to the service; an answer within 1 s, or a new service start, puts hooks back on the service. `probe doctor` shows `Hooks bypassed  since <time>: <why>`, and service.log gets one line per trip and per restore.
+- **A session starts in about a second with no internet, not twelve.** With no internet, the start-up
+  version check waited about 10 s for an answer that never came (DNS waits longer than its own 3 s limit).
+  Probe's hooks now give any network call 1 s to look up and connect. A server that does not answer
+  in time is skipped by every hook for the next 60 s. Tool calls, prompts and turn ends never waited on
+  the network and are unchanged. Black-holed network, whole SessionStart hook: 12.1 s before, 2.1 s now.
+- **pi no longer waits on a frozen Probe service.** pi's extension now sends each event to the socket in
+  Probe's `hook-entry.json`, so while Probe has bypassed a stuck service its events are answered at once. It
+  also gives up on a service that does not answer its hello within 0.5 s: a tool call costs 0.5 s instead of
+  5.5 s. Probe's MCP tools now connect in the background, so a slow MCP server no longer holds a session's start.
+- **Probe's hooks in Codex, Claude Code, Kimi Code and Cursor now move to `probe-hooks-2` on their own.** A
+  stuck Probe service can no longer hold up an agent's turn for long. Each agent moves once the running service
+  can serve the new shim, Codex first, then Claude Code, Kimi Code and Cursor. Nothing asks you anything,
+  nothing needs approving, and the update prints no new line. A chat that is already open keeps the hooks it
+  started with, and new chats get the new ones. A hook you switched off stays off. The old shim stays
+  installed but switched off, so if the new one is ever removed or damaged, the agent quietly goes back to it.
+  If a move cannot happen, nothing changes: `probe doctor` says why, and the next update tries again.
+- **Agents move to the new hooks about a minute after the update that brings them, not up to 6 hours later.**
+  That includes a `probe update` you run yourself with automatic updates off. The service the update starts
+  checks that it runs and waits for the update to finish, then makes the moves itself, every agent in the same go,
+  Cursor and pi included. That step never installs a newer CLI or updates Probe's plugins (it does add
+  `probe-hooks-2`), whether automatic updates are on or off. A restart, a setup, a slow answer or an uninstall
+  in between no longer loses the moves, and an Update you ask for meanwhile waits for them instead of saying
+  "busy". `probe service status` says "updating now (hook moves)" while they run, and `probe service stop` is
+  not refused then.
+- **One agent whose marketplace has not listed the new hooks yet no longer holds the others back.** That agent
+  keeps the hooks it has, and `probe doctor` says so once it has waited 3 tries or a week.
+- **Codex moves to the new hooks even when the update ran with Codex open.** Before, the move failed and
+  `probe doctor` said Codex's trust "could not be worked out". A Codex started while Probe's hooks are added
+  no longer asks you to review them.
+- **Cursor and Kimi Code plugins install from the folder you point Probe at** (`PROBE_CURSOR_PLUGIN_SOURCE`,
+  `PROBE_KIMI_PLUGIN_SOURCE`) when the background service runs the update, not from GitHub. The service keeps
+  that folder until it starts without it, and `probe doctor` now names it while it does.
+- `probe service check-now` no longer accepts the service's own `agent_closed` trigger.
+- **An update from an older Probe no longer reports "Codex's plugin update stopped: ImportError" (or Cursor's).**
+  The update that swaps in this release finishes the plugin step it was running, and the hook moves wait for
+  the next pass, about a minute later, instead of running half old code.
+- **A release that was switched back once for being slow moves your hooks the next time it installs.** Before,
+  the service could read the last try's "switched back" result and skip the moves until a restart, or move them
+  while the new check was still running.
+- **No agent moves to the new hooks before the update's check says the new version runs.** An update the
+  service runs in that window, a `probe update` you run, `probe doctor --fix` and the setup wizard all keep
+  every agent on the hooks it has (`probe-hooks`) until then, so if the check switches back to the older
+  version, your agents still run hooks it can serve. The moves run right after the check passes, as before.
+- **A new install moves your agents to the new hooks once setup ends.** Setup puts each agent on
+  `probe-hooks` first. When setup finishes, the service moves them to `probe-hooks-2` in the same step that
+  runs after an update. Before, a new install kept `probe-hooks` until the next release.
+- **If the moves are put off, the service tries them again without a restart.** An update running at the time
+  holds them until it ends. A move that stops early or gets no answer runs again after 5 minutes, then
+  15 minutes, then every hour. It never runs at the same time as an update, a setup (a setup wizard waiting on you
+  included) or another Probe action. A setup window open for over 30 minutes shows in `probe doctor`, and one left
+  open for over a day no longer holds the moves.
+- **A `probe` of another version also keeps agents on `probe-hooks` while the moves wait.** For example, the
+  one in a project's own environment. A leftover hold from another version is cleared the next time the
+  service starts, so agents never stay on `probe-hooks` for good.
+- **Claude Code no longer runs each hook twice when a newer `probe-hooks-2` was left switched on.** Moving to
+  `probe-hooks` now switches the newer one off first.
+- **The Probe service is ready for the second hook shim, `probe-hooks-2`.** Its hello now lists
+  `hooks.proxy.shim2`, so the new shim sends how long it listens, and the service counts an answer
+  it came too late for as "unheard" instead of a timeout. A message shown to the agent on a prompt or
+  after a tool call counts as delivered only once the shim confirms it printed it; otherwise it waits
+  for the next turn. While both shims are installed, the same event runs once, and an old shim's event
+  steps aside only for a session thread the new shim already answers. Background events are kept in the
+  hook queue the moment they arrive, so one the shim stops waiting for is never lost. No harness uses
+  the new shim until a later release; nothing you run changes yet. The service
+  still starts with the standard library alone: it loads the new shim's code only once that shim sends
+  its first event.
+- **Hooks stop waiting on a Probe service that runs late or whose hook routes run slow.** The service trips the hooks bypass itself when its event loop is 1 s or more late on two looks in a row (never in its first two minutes), when a tool-call or prompt hook runs past its deadline, or when those hooks' routes took more than 1 s each (the median of the last 10 s, three or more; time Antigravity's caller check spends reading your login shell's PATH does not count). Cursor's `preToolUse` and `beforeSubmitPrompt` now run on the threads kept for tool calls and prompts, as Claude Code's already did. Sessions that still run Probe's plugin hooks themselves (opened before the move to the frozen shim) also skip the service while the bypass is on: gates pass at once, record-keeping events are queued, and Claude Code's Stop wake ends.
+- **Hooks also stop waiting on a Probe service that is frozen on a machine with no keeper** (a container, WSL, a server without a systemd user session). When a hook gets no hello, the runner it starts now asks the service itself: one that takes connections but stays silent for 2 s (and is not a service still starting, unless it is stopped outright) trips the bypass, and the bypass ends on its own once that service answers again. Before, such a machine paid 0.5 s per hook for as long as the service stayed frozen.
+- **Codex keeps Probe's hooks when you update from an old Probe with Codex open.** Codex's copy of Probe's marketplace
+  could predate the hook shim, so the move to it failed until a later update, and in between Codex rewrote the old
+  plugins and their hooks stopped running until approved again (a resumed chat recorded nothing). When Codex says the
+  shim is not found, the move now brings that copy up to date and tries again in the same run. Only an update,
+  install, setup or `probe doctor --fix` refreshes it, at most once per run, never Probe's background healer, and
+  only Probe's own marketplace; with Codex open only a clean checkout of it is fast-forwarded, never a plugin copy
+  open chats loaded (checked on codex-cli 0.169). The old tap's hooks that a rewrite moves to a new file are
+  switched off before they appear.
+- The tap moves to 0.10.108, so machines already on 0.10.107 get the hooks-never-block tap changes (hook switches,
+  the tap's service copies).
+- **Updating from a Probe older than 0.512.0 moves your agents to the newer hooks right away.** Before, Claude Code,
+  Codex, Kimi Code and Cursor kept Probe's old plugin names, and with them the older hooks, until the next release:
+  those hooks could wait several seconds whenever the Probe service froze. Once the update's own safety check has
+  finished, Probe now moves each agent to the new names and then to the newer hooks, and stops keeping the old
+  release around to roll back to. If Codex is open, it moves about a minute after you close it (with automatic
+  updates on; otherwise within an hour), so its open sessions keep running Probe's current hooks. Claude Code windows and Kimi Code sessions opened after the move get the newer hooks at
+  once; those that were already open keep running Probe's current hooks through the old plugin names, which Probe
+  keeps installed but switched off until they are closed, then removes. Meanwhile `probe doctor` says which agent Probe is waiting for, or why the move could not finish yet; a `probe update` run while Probe removes them waits a moment instead of saying another setup is running, and never switches the CLI halfway. Right after an update, Probe now finishes moving the hooks before its service stops for being idle, instead of waiting for the next agent session to start it again. An agent
+  with nothing of the old names left to move (for example, a project-only install) keeps its hooks as they are and
+  is not retried every hour.
+- **Going back to a Probe older than 0.512.0 and then updating again no longer leaves your agents with Probe installed twice.** That older release's setup puts back Probe's old plugins beside the new ones (in Cursor, Probe's rule and tools showed twice). The next update now checks what is installed, not only what Probe recorded, and moves the agents to the new names again.
+- Analytics: a lifeboat rescue that the new release puts off (a quiet-machine wait, or the hook cleanup still running) now reports `state=failed, outcome=deferred`; split `state=failed` by `outcome` when charting it.
+- `probe doctor` and `probe status` no longer say Codex's plugins "update shortly" when automatic updates are off: they say to run `probe update`. They read that setting where the Probe service does, so a session switched to Probe off, or one that already ended, no longer makes them say automatic updates are off while the service still updates.
+- **Codex keeps recording when the newer hooks it downloads are damaged.** Before, Codex could switch to a copy of the
+  newer hooks whose files were not the released ones; its hooks then reached nothing and Probe recorded nothing from
+  Codex, silently. Probe now checks those files itself before the switch and while they run: a damaged copy keeps or
+  puts Codex back on the current hooks, `probe doctor` says why until then, and a good copy is installed afresh at
+  the next update (or `probe doctor --fix`), never between updates. A damaged copy Codex already installed is
+  taken out of new Codex windows at once (none asks you to review it), while its files stay until every Codex window
+  is closed, so a chat started on it keeps its hooks; Probe then removes them, and the next update installs a good
+  copy. A damaged download of Probe's marketplace is now
+  fetched again even with Codex open (only Probe's marketplace checkout moves, its damaged folder put back first,
+  never a plugin an open chat runs), instead of waiting until every Codex window closed, and an update that just
+  refreshed it does not refresh it a second time. `probe doctor` now also says when Claude Code has waited several updates (or a week) for Probe's
+  marketplace to offer the newer hooks.
+- **`probe update` from Probe 0.406.0 or older restarts the Probe service at once, even with a long home folder.**
+  Where the service's socket path was too long, newer Probe looked for it somewhere 0.406.0 and older never put it,
+  read "no service runs", and left the old service running until the next agent prompt restarted it (about a
+  minute); a Kimi Code window reloaded in that gap kept its old hooks. Probe now finds the older service there, and
+  an update that finds a running service it cannot reach stops that exact process and starts the new one, never
+  two at once.
+- **`probe update` never stops a Probe service that is only busy.** One that takes the connection and does not answer
+  in time is left running, and the update says so; only one nothing can connect to (and not already shutting down)
+  is stopped, and the update and `service.log` name the process it stopped.
+- **Hooks move to the new version even when the Probe service already runs it.** Going back to an older Probe left
+  the newer service running and put the older hooks back; a later `probe update` (from any version) switched the CLI up
+  again, but with no service restart nothing moved those hooks forward. The
+  service now notices the installed Probe came back to its own version the next time `probe` runs, and moves them
+  once, without holding up the update.
+- **`probe update` starts the new Probe service when the old one dies while it waits.** A service that crashed
+  mid-update and left its socket behind was reported as busy and "left running", and no new one was started.
+- **`probe doctor` shows where Cursor's hooks stand from any terminal.** A failed move to the newer hooks, or a
+  release that keeps Cursor on the older ones, now shows under "Probe's hooks" like every other agent's, instead of
+  only when doctor ran as Cursor.
+- **Upgrade test from real old versions.** `agent/tests/live/upgrade/shim.py` installs real released Probe
+  versions (newest, oldest supported, 0.392.0) next to Claude Code, Codex, Cursor, Kimi Code and pi in throwaway homes, updates each to
+  a candidate build over a private channel, and checks that hooks run exactly once, nothing asks for approval
+  and every surface stays the same as the same old version updated to today's main (a baseline run beside it,
+  cached per start version), so product changes that already ship never read as this release's. Each home's
+  traffic is fenced to its agent's model hosts. Test-only: nothing in the CLI changes.
+- **An update that swaps Probe's files under itself no longer stops on `cannot import name 'AFTER_KEY'`.** Its last
+  steps (the agent rules' refresh, an imported setup's finish and this computer's registration) loaded new code beside
+  the old modules the process still held; now they run only in a process whose files are its own, and otherwise the
+  next update, on the new files, runs them and the update says so. A process of an older release that reaches the
+  registration after the swap skips it the same way instead of failing the update.
+- **A second hook shim, `probe-hooks-2`, ships in the mirror but is not installed yet.** It never waits on a
+  stuck Probe service longer than a short cap per event (0.5 s for the hello, 1.5-5 s per kind), sends the
+  waits nothing once the breaker is open, starts the runner in the background instead of in the event, and
+  bounds its queue. No harness switches to it until a later release; until then nothing you run changes.
+- **A Probe service that freezes is bypassed within seconds and restarted.** Each minute's keeper run starts a small watcher beside a running service. It sends `service.hello` every 2 s: at the first one left unanswered for 2 s, hooks bypass the service (`hook-entry.json` tripped `wedged` by `watcher`), instead of waiting for the keeper's next minute. A service that cannot run at all (stopped by a signal) is killed after 10 s of silence and started again; the new service puts hooks back on itself when it starts. A running one that stops answering is left to its own loop guard, which exits it after 60 s, and is killed from outside only when that has not happened after 100 s. At most 3 kills an hour; service.log gets one line per kill. `PROBE_SERVICE_WATCHDOG=0` turns the watcher off.
+- **A Probe service is watched from the moment it starts.** `probe update`, the service's own update, `probe service start`, `probe repair`, install and the wizard start the watcher as soon as their new service answers, instead of leaving it unwatched until the keeper's next minute. A second watcher spawned while one waits exits at once.
+- **No change you see: the agent's lower layers no longer import upper ones.** The outbox's location, the status
+  line's agent variable, the keeper's on/off switch, the lifeboat's rescue record and the `--json` done flag moved
+  down to where every layer can read them, and the W&B reader takes its child launcher from the import job.
+- `probe run start` and `probe.init()` scan only the files that changed since the last run on this computer: a repeat start in a 16,000-file repo takes about 4 s instead of 36 s. Files with a credential are still checked and withheld every time.
+- **`help(probe.Client)` and editors show its keywords again.** Since `PROBE_MODE=disabled` stopped `Client()`, `inspect.signature(probe.Client)` read `(*_args, **kwargs)`; it names `base_url`, `token`, `settings` and the rest once more. Nothing a script passes changed.
+- **A session on a newer tap gets the service's answer before it restarts.** On Python 3.12 and later the Probe service closed the connection before it said `restart: true`, so the tap read a lost service instead of "ask the next one". The service now answers first, then restarts onto the newer tap.
+
 ## 0.838.0
 
 - **A refused artifact name warns in one sentence.** `run.log_artifact` with a name Probe refuses now warns
