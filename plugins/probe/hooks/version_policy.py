@@ -456,7 +456,9 @@ def base_url() -> str:
     return DEFAULT_BASE
 
 
-def fetch(url: str, *, context: ssl.SSLContext | None = None) -> dict:
+def fetch(
+    url: str, *, context: ssl.SSLContext | None = None, opener: urllib.request.OpenerDirector | None = None
+) -> dict:
     """GET the manifest; raise unless it is a JSON object.
 
     A 200 carrying something that is not an object is treated as a FAILURE, so a
@@ -465,11 +467,15 @@ def fetch(url: str, *, context: ssl.SSLContext | None = None) -> dict:
 
     `context` is the TLS trust. The CLI passes `probe.foundation.tls.tls.ssl_context()`
     (honours REQUESTS_CA_BUNDLE and friends); the plugin copy cannot import it
-    and passes nothing, keeping urllib's default.
+    and passes nothing, keeping urllib's default. `opener`: the hooks' own
+    (`_host_backoff.build_opener`: a 1 s connect, DNS included, and a skip while
+    the host is down), used in place of urlopen.
     """
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(  # noqa: S310
-        request, timeout=TIMEOUT, context=context
+    with (
+        opener.open(request, timeout=TIMEOUT)
+        if opener is not None
+        else urllib.request.urlopen(request, timeout=TIMEOUT, context=context)  # noqa: S310
     ) as response:
         data = json.loads(response.read().decode("utf-8"))
     if not isinstance(data, dict):

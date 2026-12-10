@@ -86,6 +86,10 @@ from typing import NoReturn
 # `probe doctor` kept reporting it healthy.
 import version_policy
 
+# The hooks' network rule (hooks-never-block D5): a 1 s connect, DNS included, and a host that failed
+# skipped for 60 s. Sibling import, as above.
+import _host_backoff
+
 # The vendored session marker (same sibling-import mechanics as version_policy;
 # `make sync-session-marker` keeps it byte-identical to the SDK copy). Imported
 # at module load, where sys.path[0] is guaranteed to be the hooks directory --
@@ -1435,7 +1439,11 @@ def _remote_gt_local(local: str, remote: str) -> bool:
 # their old private names so the rest of this file (and its tests) read the same.
 _valid_base = version_policy.valid_base
 _base_url = version_policy.base_url
-_fetch = version_policy.fetch
+
+
+def _fetch(url: str) -> dict:
+    """`version_policy.fetch` through `_host_backoff`: no internet costs a session start 1 s, not 10."""
+    return version_policy.fetch(url, opener=_host_backoff.build_opener())
 
 
 #: Cap on manifest prose echoed into a session -- the advisory, and the per-pair

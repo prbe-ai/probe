@@ -1500,14 +1500,15 @@ RECEIPT_REDIRECT = "error"
 
 
 def _opener():
-    """urllib's opener, with a redirect handler that follows none."""
+    """urllib's opener, with a redirect handler that follows none, connecting through `_host_backoff`
+    (a 1 s connect, DNS included; a host that failed skipped for 60 s: hooks-never-block D5)."""
     import urllib.request  # noqa: PLC0415
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ARG002
             return None  # urllib then raises the 3xx as an HTTPError
 
-    return urllib.request.build_opener(NoRedirect)
+    return _hook_harness().load_sibling("_host_backoff").build_opener(NoRedirect)
 
 
 def _post(request: dict, timeout: float) -> None:
