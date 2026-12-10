@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.848.0
+
+- **`probe --async artifact add RUN --name X` (or `--uri`) no longer says "(queued)" for a row the outbox dropped.** When
+  the outbox could not be written (a read-only mount), the row was lost while the command printed "(queued)" and exited
+  0. The row is now sent directly instead, and the command says "(delivered)". Below the outbox's disk floor it says
+  "(sent: outbox low on disk)", as `probe log` does. A row the outbox refuses as another run's (a per-run token) is
+  no longer called "(queued)" either: it goes to the direct send, which a per-run token refuses the same way. A
+  dead letter of an earlier write found while the row is queued no longer makes it look lost, so the row is never
+  written twice and a long `--from-manifest` import no longer fails that row.
+- **`log_artifact(name, path=..., has_bytes=False)` is refused.** Before, it uploaded the file that `has_bytes=False`
+  said to leave out. Now nothing is uploaded or recorded, and a warning names the mistake; under `strict=True` or
+  `PROBE_STRICT=1` it raises `ValueError`. An empty `path=""` names no file, so it records the row with no file.
+- **An uploaded file keeps its `coords` and `labels`.** A file under 64 MiB (`path=`, or a bare name that finds a
+  file), whether sent now or queued, now carries the call's coordinate and the one from `run.unit()`, as a big file
+  sent in parts already did. Its row joins that unit's metric points again.
+- **The bare-name warning covers the first three names of each run**, not of the process. A typo in a later run of a
+  notebook or sweep is still warned about (the warning names its run, so Python never hides it as a repeat), and a
+  forked child starts with its own record.
+- **`artifact add --from-manifest` takes a run row with only a name** (`{"run": RUN, "name": "results.json"}`) and
+  records a row with no file, as `artifact add RUN --name X` does. A row sent to Probe now because the outbox is low
+  on disk is counted under a new `sent` key, not `enqueued`.
+- **`artifact add RUN "" --name X` records a row with no file**, as `artifact add RUN --name X` does, instead of
+  failing. An empty FILE (an unset `"$FILE"`) or a manifest row's `"path": ""` names no file.
+- `probe artifact add --project/--experiment X --name N` with no path and no `--uri` is refused at once ("needs a file path"), before any lookup; only a run takes a row with no file. While Probe was down it used to answer with advice that ended in the same refusal.
+
 ## 0.847.0
 
 - **`finish()` keeps its time limit before the close too.** The capture check that `finish()` runs before closing a run read the run with no limit, so a slow server held `finish(flush_timeout=2)` for 20 s and the close itself missed the limit and stayed queued. The check now gets only the time left before the close's own share of the limit, is skipped when none is left (and with `wait=False`), and never delays the close, with or without a limit set; the lease beats a waiting close sends keep to the limit as well (each at most 1 s past it, where they used to take up to 5 s each). When the limit ends the wait before the server confirmed it stored the run's data, `finish()` now says so instead of returning silently.
