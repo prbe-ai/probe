@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.841.0
+
+- **`probe outbox rename` sends a big file's refused bytes exactly once, and keeps every write it can repair.** A big file it sends again is now a private copy pinned to the sha256 Probe refused, so a checkpoint saved again in place afterwards cannot change what goes; one with no recorded sha256 is left with advice to add the file again (`source_unverified`). The renamed write is the dead letter itself, moved into the queue in one step, so a rename stopped part-way never sends it twice. A big file that kept its staged copy is sent from that copy, checked against the refused sha256 (a checkpoint saved again since is left, `source_changed`); one waiting for its run keeps its wait, renamed where it is, instead of reading as `source_gone`. A write the old pre-journal spool held under a refused artifact name is kept as a dead letter for `probe outbox rename` instead of dropped; its error names the refusal, never the name. A set-aside write put back in the queue no longer counts twice toward its producer's settled tally in `probe outbox status`.
+
 ## 0.840.0
 
 - **The daemon sees this session's saved project and runs.** Run by the Probe daemon, `probe session home show` printed `run_home: null` after `probe session home set` had saved one, and `probe session status` also lost the session's project, its run count and whether a run was running: the daemon's sandbox hides the folder those files sit in. Both commands (with or without `--json`) now run outside the sandbox, as `session home set` and `clear` already did, and print what they print when you run them yourself. `--session <another session>` still runs in the sandbox (on a machine that has one) and cannot read that session.

@@ -1,6 +1,6 @@
 {
   "cli": {
-    "latest": "0.840.0",
+    "latest": "0.841.0",
     "min": "0.723.0",
     "recommended": "0.557.0",
     "message": "This Probe CLI is older than 0.723.0, the first release that knows Probe's new addresses. Ask your agent to update Probe (`npx -y probe-research@latest update --json`); if a setup is running, restart first."
