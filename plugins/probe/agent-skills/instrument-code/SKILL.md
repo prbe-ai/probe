@@ -121,6 +121,7 @@ Still call `probe.log_artifact` for:
 | a file OUTSIDE the run's folder | capture only sees that folder |
 | a name or kind you choose | captured files are named by path and never filed `checkpoint`; `log_artifact` files `.ckpt`/`.safetensors`/`.pt`/`.pth` as `checkpoint` |
 | a checkpoint written straight to a bucket | `log_artifact(name, uri="s3://...")` records where it is |
+| a row with no file (a name and meta) | `log_artifact(name, has_bytes=False, meta=...)`; a bare `log_artifact("latest.pt")` uploads the file of that name |
 
 Runs that SHARE a folder at the same time (sweep workers, seeds) cannot tell whose files are whose: capture
 skips them and warns. Give each its own: `probe.init(..., outputs=f"results/{seed}")` (`probe exec` too).
