@@ -55,6 +55,9 @@ class Method:
     ACTION_CANCEL = "action.cancel"
     UPDATE_STATUS = "update.status"
     UPDATE_CHECK_NOW = "update.check_now"
+    #: Look now whether every window of an agent whose plugin update waits has closed (`AgentCloseWatch`): an
+    #: update that skipped that agent's plugins (Codex still closing) asks it. Starts no cycle by itself.
+    UPDATE_LOOK_CLOSED = "update.look_closed"
     #: A session's dispatcher asks for a warm host for its plugin folder (plan A0).
     HOOKS_HOST = "hooks.host"
     #: A harness with no hooks of its own (pi) has one hook event run for a
@@ -167,6 +170,7 @@ METHODS = frozenset(
         Method.ACTION_CANCEL,
         Method.UPDATE_STATUS,
         Method.UPDATE_CHECK_NOW,
+        Method.UPDATE_LOOK_CLOSED,
         Method.HOOKS_HOST,
         Method.HOOKS_RUN,
         Method.HOOKS_QUEUE,

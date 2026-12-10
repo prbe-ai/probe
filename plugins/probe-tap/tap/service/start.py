@@ -50,6 +50,9 @@ SOCKET_RESTART_NAME = "socket-restart.stamp"
 SOCKET_RESTART_ASKED = b"asked\n"
 SOCKET_RESTART_FAILED = b"failed\n"
 
+#: Where Cursor's and Kimi's plugins install from when set (`SOURCE_ENV` of `cursor_agent.config`, `kimi_code.config`).
+PLUGIN_SOURCE_VARS = ("PROBE_CURSOR_PLUGIN_SOURCE", "PROBE_KIMI_PLUGIN_SOURCE")
+
 #: The only variables the service starts with (plan X2): never an agent's
 #: PROBE_TOKEN, endpoint or PYTHONPATH, which would leak the first launcher's
 #: context into every later client's requests. The PROBE_SERVICE_* are
@@ -101,6 +104,12 @@ ENV_ALLOWLIST = (
     "PROBE_SERVICE_RELEASE_TAP",
     # The person's opt-out of Probe's entries in each agent's sandbox config (service-only M3).
     "PROBE_SANDBOX_ACCESS",
+    # Where Cursor's and Kimi's plugins install from (`plugin_mirror.find_source`): the update the service runs
+    # installs them, so without these it fetched GitHub's instead of the folder its starter named (T9 failure 4).
+    # A path its starter set, which sticks: every service after it (its successor, `lifecycle.py`; the one the
+    # post-update guard starts) keeps it until one starts without it, so `probe doctor` names it while the
+    # service has one (`Updater.public` `plugin_sources`). A caller's command never passes one (`fence.FENCED_DENIED`).
+    *PLUGIN_SOURCE_VARS,
     # The state root a client named (the SDK's on a read-only home, `paths.SERVICE_ROOT_ENV`):
     # the service it starts must serve from the same folder.
     "PROBE_SERVICE_ROOT",

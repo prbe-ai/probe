@@ -41,10 +41,13 @@ not run on Windows, service-only D16). A session whose Probe mode is `off` never
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
+import os
 import socket
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from . import paths
 from .vocabularies import Client
@@ -96,19 +99,23 @@ class Connection:
         when no service runs; PermissionError when the socket's folder is not
         this user's alone, so what answers there could be anyone's).
 
-        This machine's socket first, then the one a service from before the
-        machine key listens on (plan D8): a CLI that is not updated yet starts
-        that older service, and this client must still find it. "None runs"
-        (the first error) only when that one is absent or unlistened too; its
-        own timeout or foreign folder is raised as itself, never read as no
-        service."""
-        try:
-            return cls._at(paths.socket_path(), timeout)
-        except (FileNotFoundError, ConnectionRefusedError) as first:
+        Each of `get_socket_paths` in turn: a CLI that is not updated yet
+        starts an older service, and this client must still find it. "None
+        runs" (the first error) only when every one is absent or unlistened;
+        a timeout or a foreign folder is raised as itself, never read as no
+        service. A fallback's foreign folder (`/tmp/probe-<uid>`, made first by
+        another user: `paths.ForeignFolder`) is skipped: no service of this user
+        listens there. A connect a sandbox refused (EACCES, EPERM) is raised."""
+        first = None
+        for index, path in enumerate(get_socket_paths()):
             try:
-                return cls._at(paths.legacy_socket_path(), timeout)
-            except (FileNotFoundError, ConnectionRefusedError):
-                raise first from None
+                return cls._at(path, timeout)
+            except (FileNotFoundError, ConnectionRefusedError) as exc:
+                first = first or exc
+            except paths.ForeignFolder:
+                if index == 0:
+                    raise
+        raise first
 
     @classmethod
     def _at(cls, path, timeout: float) -> Connection:
@@ -205,6 +212,24 @@ class Connection:
         return None
 
 
+def get_socket_paths() -> list:
+    """Where a service may listen, in order: this machine's socket; where a release before the
+    `socket-dir` link (0.406.0 and older) put it when that path is too long,
+    `/tmp/probe-<uid>/service-<hash of the folder>.sock`; the socket of a service from before the
+    machine key (plan D8). A path too long to connect to is left out: with no link yet,
+    `socket_path()` is one, and an older service still runs at the second (T9 manual C cells)."""
+    found = []
+    own = paths.socket_path()
+    if len(os.fsencode(str(own))) <= paths.MAX_SOCKET_PATH:
+        found.append(own)
+    folder = paths.service_dir()
+    if len(os.fsencode(str(folder / paths.SOCKET_NAME))) > paths.MAX_SOCKET_PATH:
+        digest = hashlib.sha256(os.fsencode(str(folder))).hexdigest()[:16]
+        found.append(Path("/tmp") / f"probe-{os.getuid()}" / f"service-{digest}.sock")
+    found.append(paths.legacy_socket_path())
+    return list(dict.fromkeys(found))
+
+
 def connect(timeout: float = TIMEOUT_S) -> Connection | None:
     """A connection, or None when no service answers."""
     try:
@@ -234,6 +259,7 @@ def call_within(
     budget: float = HANDOFF_BUDGET_S,
     deadline: float | None = None,
     on_sent: Callable[[], None] | None = None,
+    on_hello: Callable[[], None] | None = None,
     client: str = Client.SDK,
     client_version: str = "unknown",
 ) -> object:
@@ -245,7 +271,7 @@ def call_within(
     out, so a caller can tell "it may have it" from "it never got it";
     ServiceError for an error answer, the hello's included (a service from
     before the client kind or the method). `on_sent` is called just before
-    the request is written."""
+    the request is written; `on_hello` when the hello's answer comes."""
     if deadline is None:
         deadline = time.monotonic() + budget
 
@@ -282,6 +308,8 @@ def call_within(
                 if "error" in message:
                     err = message["error"] or {}
                     raise ServiceError(int(err.get("code", 0)), str(err.get("message", "")), err.get("data"))
+                if message.get("id") == 1 and on_hello is not None:
+                    on_hello()
                 if message.get("id") == 2:
                     return message.get("result")
         except socket.timeout as exc:

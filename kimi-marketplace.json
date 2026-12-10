@@ -32,6 +32,14 @@
       "type": "plugin",
       "source": "./plugins/probe-hooks",
       "description": "Probe's hook proxy, installed by `probe wizard`: hands each hook event to the Probe service on this machine."
+    },
+    {
+      "id": "probe-hooks-2",
+      "name": "probe-hooks-2",
+      "displayName": "Probe hooks",
+      "type": "plugin",
+      "source": "./plugins/probe-hooks-2",
+      "description": "Probe's hook proxy, version 2: every hook event waits at most a few seconds on the Probe service. Its files never change."
     }
   ]
 }

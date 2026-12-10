@@ -1,0 +1,12 @@
+{
+  "name": "probe-hooks-2",
+  "version": "1.0.0",
+  "description": "Probe's hook proxy, v2: hands each hook event to the Probe service on this machine, never waiting past a short cap. Its files never change.",
+  "author": {
+    "name": "Probe",
+    "email": "team@prbe.ai",
+    "url": "https://github.com/prbe-ai"
+  },
+  "homepage": "https://github.com/prbe-ai/probe",
+  "license": "MIT"
+}

@@ -20,7 +20,7 @@ from pathlib import Path
 NAMES_FILE = Path(__file__).with_name("install_names.json")
 OLD = "old"
 NEW = "new"
-_ROLES = ("tracking_plugin", "daemon_plugin", "tap_plugin", "shim_plugin")
+_ROLES = ("tracking_plugin", "daemon_plugin", "tap_plugin", "shim_plugin", "shim2_plugin")
 
 
 @dataclass(frozen=True)
@@ -34,6 +34,8 @@ class Identity:
     daemon_plugin: str
     tap_plugin: str
     shim_plugin: str
+    #: The v2 hook shim (`probe-hooks-2`): one name in every identity, like `shim_plugin`.
+    shim2_plugin: str
     mcp_key: str
     setup_command: str
     rules_begin: str
@@ -46,8 +48,8 @@ class Identity:
 
     @property
     def plugins(self) -> tuple[str, ...]:
-        """The plugins that ship from this identity's marketplace (the frozen shim included)."""
-        return (self.tracking_plugin, self.daemon_plugin, self.tap_plugin, self.shim_plugin)
+        """The plugins that ship from this identity's marketplace (both frozen shims included)."""
+        return (self.tracking_plugin, self.daemon_plugin, self.tap_plugin, self.shim_plugin, self.shim2_plugin)
 
     @property
     def rules_begin_prefix(self) -> str:
@@ -71,7 +73,7 @@ class InstallNames:
         return (self.old, self.new)
 
     def find_plugin(self, name: object) -> Identity | None:
-        """The identity whose plugin is called `name` (the shared shim: old), else None."""
+        """The identity whose plugin is called `name` (a shared shim: old), else None."""
         for identity in self.get_all():
             if name in identity.plugins:
                 return identity
@@ -130,6 +132,7 @@ def _make_identity(key: str, row: dict) -> Identity:
         daemon_plugin=plugins["daemon"],
         tap_plugin=plugins["tap"],
         shim_plugin=plugins["shim"],
+        shim2_plugin=plugins["shim2"],
         mcp_key=row["mcp_key"],
         setup_command=row["setup_command"],
         rules_begin=row["rules_begin"],

@@ -538,6 +538,10 @@ def private_dir(path: Path) -> Path:
     return path
 
 
+class ForeignFolder(PermissionError):
+    """`require_private`: the folder is not this user's alone (never a `connect()` refused by a sandbox)."""
+
+
 def require_private(path: Path) -> None:
     """Raise unless `path` is a folder only this user can plant files in: ours,
     not a symlink, writable by nobody else.
@@ -550,7 +554,7 @@ def require_private(path: Path) -> None:
     """
     st = path.lstat()
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o022:
-        raise PermissionError(f"{path} is not a private folder of this user")
+        raise ForeignFolder(f"{path} is not a private folder of this user")
 
 
 def ensure_dirs() -> Path:

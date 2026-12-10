@@ -27,6 +27,7 @@ from .env import (
     MAX_HOOK_ENV_VALUE,
     MAX_HOOK_PATH,
     MAX_HOOK_QUEUE_ENV,
+    MAX_HOOK_PAYLOAD_SHIM2,
     MAX_HOOK_QUEUE_ITEM,
     MAX_HOOK_WAIT_MS,
     MAX_STATUSLINE_PAYLOAD,
@@ -287,7 +288,7 @@ def need_statusline_render(values: dict) -> dict:
     return {"payload": payload if isinstance(payload, dict) else {}, "env": need_env(values)}
 
 
-def _need_proxy_fields(values: dict) -> dict:
+def _need_proxy_fields(values: dict, max_payload: int = MAX_HOOK_QUEUE_ITEM) -> dict:
     """The fields a proxied event (`hooks.run {routes: "service"}`) and a shim's
     queue file share: `{harness, event, payload (str), env, cwd}` checked. The
     payload is the hook's stdin as the harness wrote it, a string the service
@@ -304,8 +305,8 @@ def _need_proxy_fields(values: dict) -> dict:
     if not isinstance(event, str) or not 0 < len(event) <= MAX_HOOK_EVENT_NAME or not event.isascii() or not event.isalpha():
         raise invalid_params(f"event must be the harness's hook event name (letters, at most {MAX_HOOK_EVENT_NAME})")
     payload = values.get("payload")
-    if not isinstance(payload, str) or len(payload.encode("utf-8", "surrogatepass")) > MAX_HOOK_QUEUE_ITEM:
-        raise invalid_params(f"payload must be the hook's stdin as a string of at most {MAX_HOOK_QUEUE_ITEM} bytes")
+    if not isinstance(payload, str) or len(payload.encode("utf-8", "surrogatepass")) > max_payload:
+        raise invalid_params(f"payload must be the hook's stdin as a string of at most {max_payload} bytes")
     try:
         parsed = json.loads(payload)
     except ValueError:
@@ -337,6 +338,35 @@ def need_hook_proxy(values: dict) -> dict:
     if not isinstance(timeout, int) or isinstance(timeout, bool) or not 1 <= timeout <= MAX_HOOK_WAIT_MS:
         raise invalid_params(f"timeout_ms must be an integer from 1 to {MAX_HOOK_WAIT_MS}")
     return {**request, "env": need_env(values), "timeout_s": timeout / 1000.0}
+
+
+def need_hook_proxy_shim2(values: dict) -> dict:
+    """`hooks.run {routes: "service"}` from the v2 shim (a `client_version "2"` hello; SHIM-V2 §3): v1's
+    fields, a payload of at most MAX_HOOK_PAYLOAD_SHIM2 bytes, and three optional ones:
+
+        wait_ms     1..timeout_ms: how long the shim listens (its cap); `timeout_ms` keeps v1's meaning
+        budget_ms   >= 1: the harness entry's own limit (informational)
+        cut         true: the shim cut the payload's largest members to fit
+
+    -> need_hook_proxy's dict plus `{wait_s, budget_s, is_cut}` (None, None, False when absent)."""
+    request = _need_proxy_fields(values, MAX_HOOK_PAYLOAD_SHIM2)
+    timeout = values.get("timeout_ms", HOOK_WAIT_MS)
+    if not _is_int(timeout) or not 1 <= timeout <= MAX_HOOK_WAIT_MS:
+        raise invalid_params(f"timeout_ms must be an integer from 1 to {MAX_HOOK_WAIT_MS}")
+    wait, budget, cut = values.get("wait_ms"), values.get("budget_ms"), values.get("cut", False)
+    if wait is not None and (not _is_int(wait) or not 1 <= wait <= timeout):
+        raise invalid_params("wait_ms must be an integer from 1 to timeout_ms")
+    if budget is not None and (not _is_int(budget) or budget < 1):
+        raise invalid_params("budget_ms must be a positive integer")
+    if not isinstance(cut, bool):
+        raise invalid_params("cut must be true or false")
+    return {**request, "env": need_env(values), "timeout_s": timeout / 1000.0,
+            "wait_s": None if wait is None else wait / 1000.0,
+            "budget_s": None if budget is None else budget / 1000.0, "is_cut": cut}
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def need_hook_proxy_v2(values: dict) -> dict:

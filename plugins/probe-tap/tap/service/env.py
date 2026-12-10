@@ -159,6 +159,9 @@ MAX_HOOK_PATH = 4096
 #: and environment included: `hooks/dispatch.py` MAX_QUEUED_BYTES), and its id
 #: is the dispatcher's: 32 lowercase hex digits.
 MAX_HOOK_QUEUE_ITEM = 256 * 1024
+#: A v2 shim's payload (`hooks.run` from a `client_version "2"` hello) is at most this many bytes, so its
+#: one line stays under `wire.MAX_LINE_BYTES` (SHIM-V2 S9); v1's stays MAX_HOOK_QUEUE_ITEM.
+MAX_HOOK_PAYLOAD_SHIM2 = 960 * 1024
 MAX_HOOK_QUEUE_ENV = 1024
 HOOK_EVENT_ID_LEN = 32
 #: `hooks.queue`'s `env` keeps only what a record-keeping route reads (the rest

@@ -119,9 +119,10 @@ def _version(root: str) -> str:
     return tail[1] if len(tail) == 2 else ""
 
 
-def recorded_roots(plugin_root: str) -> "dict[str, str]":
-    """{plugin id: root} Kimi's plugin list records, for the `managed/` folder
-    `plugin_root` sits in; {} when it cannot be read."""
+def recorded_roots(plugin_root: str, is_on_only: bool = False) -> "dict[str, str]":
+    """{plugin id: root} Kimi's plugin list records (`is_on_only`: those not
+    switched off, the ones a session starting now loads), for the `managed/`
+    folder `plugin_root` sits in; {} when it cannot be read."""
     managed = os.path.dirname(os.path.realpath(plugin_root))
     if os.path.basename(managed) != MANAGED:
         return {}
@@ -132,7 +133,8 @@ def recorded_roots(plugin_root: str) -> "dict[str, str]":
         return {}
     out: dict = {}
     for record in records if isinstance(records, list) else []:
-        if isinstance(record, dict) and isinstance(record.get("id"), str) and isinstance(record.get("root"), str):
+        if isinstance(record, dict) and isinstance(record.get("id"), str) and isinstance(record.get("root"), str) \
+                and not (is_on_only and record.get("enabled") is False):
             out[record["id"]] = record["root"]
     return out
 
@@ -148,7 +150,7 @@ def loaded_info(plugin_root: str, event: str, source: str = "") -> "dict | None"
     if not plugin_root or _manifest(plugin_root) is None:
         return None
     plugin = os.path.basename(os.path.realpath(plugin_root)).split("@", 1)[0]
-    tap_root = _find_tap_root(recorded_roots(plugin_root))
+    tap_root = _find_tap_root(recorded_roots(plugin_root, is_on_only=True))
     managed = os.path.dirname(os.path.realpath(plugin_root))
     # What Kimi read at its start: a first record proves it only when none of
     # these changed after the process started (`record_harness_process`).
@@ -444,7 +446,11 @@ def why_not(record: "dict | None", env=None, recorded=None) -> "str | None":
     plugin_now = installed.get(str(loaded.get("plugin") or ""))
     if not plugin_now or manifest_fingerprint(plugin_now) != loaded.get("plugin_fp"):
         return "the plugin's manifest changed since it loaded"
-    tap_now = _find_tap_root(installed) or None
+    switched_on = recorded_roots(str(loaded.get("plugin_root") or ""), is_on_only=True)
+    if str(loaded.get("plugin") or "") not in switched_on:
+        # A rename keeps the old name listed, off, for this session: no update re-copies it any more.
+        return "its plugin's name is switched off: it gets no newer copies"
+    tap_now = _find_tap_root(switched_on) or None
     if loaded.get("tap_root") and (not tap_now or manifest_fingerprint(tap_now) != loaded.get("tap_fp")):
         return "the tap's manifest changed since it loaded"
     session_id = record.get("session_id")

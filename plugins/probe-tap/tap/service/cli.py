@@ -11,7 +11,7 @@ from .calls import check_now, end, locations, owner_of, register, wait_for_exit
 from .env import report_consent
 from .service_api import ServiceError, call
 from .start import ensure
-from .vocabularies import CHECK_TRIGGERS, Client, Mode
+from .vocabularies import CHECK_TRIGGERS, SERVICE_CHECK_TRIGGERS, Client, Mode
 from .wire import Method
 
 # -- `python -m probe.service.client ...` / `python -m tap service ...` ----------
@@ -44,7 +44,7 @@ def main(argv: list[str] | None = None, *, client: str = Client.CLI, client_vers
     # `socket` first, then `legacy_socket`; the rest is `locations()`.
     sub.add_parser("socket", help="print this machine's service socket paths (JSON)")
     p_check = sub.add_parser("check-now", help="update.check_now, starting the service when none runs")
-    p_check.add_argument("--trigger", default="cli", choices=sorted(CHECK_TRIGGERS))
+    p_check.add_argument("--trigger", default="cli", choices=sorted(CHECK_TRIGGERS - SERVICE_CHECK_TRIGGERS))
     p_check.add_argument(
         "--wait-for-pid", type=int, default=None, help="first wait for this process (the asking command) to exit"
     )

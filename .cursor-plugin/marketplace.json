@@ -27,6 +27,11 @@
       "name": "probe-hooks",
       "source": "./plugins/probe-hooks",
       "description": "Probe's hook proxy: ~/.cursor/hooks.json runs a copy of it, which hands each hook event to the Probe service. Its files never change."
+    },
+    {
+      "name": "probe-hooks-2",
+      "source": "./plugins/probe-hooks-2",
+      "description": "Probe's hook proxy, version 2: ~/.cursor/hooks.json runs a copy of it. Its files never change."
     }
   ]
 }

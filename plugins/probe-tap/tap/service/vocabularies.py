@@ -61,6 +61,9 @@ class Cap:
     #: `hooks.run {routes: "service", v: 2, reply: "actions"}` and `hooks.ack`: pi's extension
     #: forwards its events here and applies the actions; without it, pi runs its own code.
     HOOKS_PROXY_V2 = "hooks.proxy.v2"
+    #: The v2 shim (`probe-hooks-2`) sends `wait_ms`, `budget_ms`, `cut` and acks receipts only to a
+    #: service whose hello lists this (SHIM-V2 §3; `hook_shim.CAP_SHIM2`, its twin).
+    HOOKS_PROXY_SHIM2 = "hooks.proxy.shim2"
 
 
     #: The service drains outbox journals with its own code (plan D8): `outbox.drain`
@@ -80,7 +83,7 @@ class Cap:
 
 
 CAPS = frozenset({
-    Cap.ACTION_SANDBOX, Cap.HOOKS_PROXY, Cap.HOOKS_PROXY_V2,
+    Cap.ACTION_SANDBOX, Cap.HOOKS_PROXY, Cap.HOOKS_PROXY_V2, Cap.HOOKS_PROXY_SHIM2,
     Cap.OUTBOX_JOURNAL, Cap.SDK_RELAY, Cap.SDK_RELAY_STREAM, Cap.MESSAGE_PARTIAL,
 })
 #: What a delivery service (the SDK's own, `probe.sdk.delivery.service`) serves: the SDK's parts only.
@@ -200,6 +203,9 @@ CHECK_TRIGGERS = frozenset(
         CheckTrigger.AGENT_CLOSED,
     }
 )
+#: The triggers only the service starts, in its own process (`agent_close.py`): `update.check_now` refuses them
+#: from a client, so none can start a cycle with no cooldown.
+SERVICE_CHECK_TRIGGERS = frozenset({CheckTrigger.AGENT_CLOSED})
 
 
 class ReportTrigger:
@@ -255,6 +261,8 @@ class DeferReason:
     ACTION_RUNNING = "action_running"
     #: A volume the CLI install writes has too little free space (T21: `cli_install.failed_step = disk`).
     LOW_DISK = "low_disk"
+    #: The hook moves' old copies' cleanup child still runs from the installed files (a moment, rarely more).
+    HOOK_CLEANUP = "hook_cleanup"
     #: Sent by no service since Windows went (service-only D16); kept because API v1 only grows.
     UNSUPPORTED = "unsupported"
 
@@ -490,6 +498,9 @@ class BusyHolder:
 
     ACTION = "action"
     UPDATE = "update"
+    #: The hook moves an update restarted onto, alone in a child (`updater/hook_moves.py`): a person's Update
+    #: queues behind them, never "busy".
+    HOOK_MOVES = "hook_moves"
 
 
 class ShimExit(IntEnum):

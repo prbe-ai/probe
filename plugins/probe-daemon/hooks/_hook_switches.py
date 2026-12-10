@@ -9,11 +9,13 @@ legacy hook and the service, reading one history and one kernel start time, agre
 
     <service dir>/hooks/migrations.json   (the machine's own service folder: NFS homes stay apart)
     {"v": 1, "harnesses": {"<registry id>": {"<config root>": {
-        "switches": [{"at": <epoch s>, "to": "shim" | "legacy"}, ...], "migrated_at": .., ...}}}}
+        "switches": [{"at": <epoch s>, "to": "shim" | "legacy", "gen": 2}, ...], "migrated_at": .., ...}}}}
 
 Keyed by the agent's config root (its registry row's `home`: Claude Code's `CLAUDE_CONFIG_DIR`, else
 `~/.claude`), so one config's migration never silences another's. Within MARGIN_S of a switch a birth
-is unclear: both sides answer (a double, never a silence). The CLI writes the file
+is unclear: both sides answer (a double, never a silence). A `to: shim` switch names the shim generation it
+installs (`gen`, absent = 1; `get_shim_gen`); a v1 shim's event of a process born plainly past a gen-2 switch
+is the v2 shim's to answer (`is_superseded`, SHIM-V2 S12/S13). The CLI writes the file
 (`probe.shared.harness.hook_migration.MigrationLedger`, its one writer); everything here only reads it.
 
 Stdlib only, Python 3.9, no relative imports: copied byte for byte into the Probe plugins' hooks
@@ -174,6 +176,49 @@ def get_switches(ledger: dict, harness: str, config_root: str) -> list:
             found.append((float(at), side))
     found.sort(key=lambda switch: switch[0])
     return found
+
+
+def get_gen_switches(ledger: dict, harness: str, config_root: str) -> list:
+    """[(at, gen)] of one agent's config root, oldest first: gen 0 for a switch to Probe's plugins, a shim
+    switch's `gen` (1 when absent: every switch before gen 2 existed; a bad value reads as 1)."""
+    harnesses = ledger.get("harnesses")
+    roots = harnesses.get(harness) if isinstance(harnesses, dict) else None
+    record = roots.get(config_root) if isinstance(roots, dict) else None
+    entries = record.get("switches") if isinstance(record, dict) else None
+    found = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        at, side, gen = entry.get("at"), entry.get("to"), entry.get("gen")
+        if not isinstance(at, (int, float)) or isinstance(at, bool) or side not in (Side.SHIM, Side.LEGACY):
+            continue
+        if side == Side.LEGACY:
+            gen = 0
+        elif not isinstance(gen, int) or isinstance(gen, bool) or gen < 1:
+            gen = 1
+        found.append((float(at), gen))
+    found.sort(key=lambda switch: switch[0])
+    return found
+
+
+def get_shim_gen(ledger: dict, harness: str, config_root: str, when=None) -> int:
+    """The shim generation a process born at `when` (epoch s; default now) runs: 0 on Probe's own plugins."""
+    moment = time.time() if when is None else when
+    gen = 0
+    for at, to in get_gen_switches(ledger, harness, config_root):
+        if at > moment:
+            break
+        gen = to
+    return gen
+
+
+def is_superseded(ledger: dict, harness: str, config_root: str, birth) -> bool:
+    """Is a v1 shim's event of a process born at `birth` the v2 shim's to answer: born plainly (MARGIN_S) inside
+    a stretch of gen 2 or later? Birth unknown: False (both answer, never a silence)."""
+    if birth is None:
+        return False
+    return get_shim_gen(ledger, harness, config_root, birth - MARGIN_S) >= 2 \
+        and get_shim_gen(ledger, harness, config_root, birth + MARGIN_S) >= 2
 
 
 def does_follow_updates(ledger: dict, harness: str) -> bool:
