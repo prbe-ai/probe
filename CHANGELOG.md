@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.845.0
+
+- **Visuals hints know about the default table.** Where the server now shows an experiment's default final-values table, `probe summary checkout` and the daemon's end-of-run reminder no longer say "none set": they ask for what the default can't show (bars, scatter, per-question tables). `probe visuals options` starts the draft from the server's default when no list is set, and its checkout JSON counts it (`visuals.default`). Where the stored list is hidden from you, the checkout no longer calls it unset (`visuals.withheld`), the draft never starts from the default and the daemon is not asked to set one.
+- **A run's first code snapshot is checked for credentials about 2x faster, with the same verdicts.** The
+  credential check now finds each rule's keywords once per file and tries the slow rules only where those
+  keywords sit, instead of at every character; vendor key shapes (`ghp_`, `sk-ant-`, `AKIA`, ...) are looked
+  for only inside long token-like runs. A job that starts in a fresh machine now gets through a large repo
+  inside its snapshot time limit, so fewer archives and big files are left out as `scan_budget`. Every file
+  gets exactly the verdict it got before.
+
 ## 0.844.0
 
 - **A SIGTERM from torchrun names the launcher `torchrun`, not its renamed thread `pt_elastic`.** A launcher's `sender_name` now comes from its command line: the program it runs, or for Python or a shell the script it runs (or Python's `-m` module, such as `torch.distributed.run`). Its thread name is used only when the command line names nothing (`python -c`).
