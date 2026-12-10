@@ -133,7 +133,9 @@ capture after a hard death. Nothing survives a death that takes the whole contai
 as PID 1): write to lasting storage there.
 
 On SIGTERM (preemption, `docker stop`, a deleted pod) the SDK spends up to `PROBE_SIGTERM_FLUSH_SECONDS` (20 s)
-sending what is queued and closes the run `failed` (reason `preempted`); a `kill` from your own process on the
+sending what is queued and closes the run `failed` (reason `terminated`, with `sender` naming who sent it, e.g. its
+launcher `torchrun`; CLIs up to 0.838 wrote `preempted`). A SIGTERM alone never shows the cloud took the machine:
+the run's interruption says `preempted` only with the cloud's notice on record. A `kill` from your own process on the
 machine closes it `canceled` (reason `stopped`). A SIGTERM handler installed before `probe.init()` runs first.
 `log()` queues to local disk; rows go out every `PROBE_SEND_INTERVAL_SEC` (5 s), so the page trails by that much.
 
