@@ -235,6 +235,9 @@ def _state_dir() -> str:
 #: finished in one attempt is not run again in the next (T24). Marks live FINISHED_KEEP_S.
 EVENT_ID_ENV = "PROBE_HOOK_EVENT_ID"
 FINISHED_KEEP_S = 3600
+#: A queued event's exit when a route was killed before it exited (its own timeout, the lane's budget, a
+#: signal): it may have run in part, so the service files the event again once (`queue.UNFINISHED_EXIT`).
+UNFINISHED_EXIT = 76
 
 
 def _get_event_id() -> "str | None":
@@ -1208,7 +1211,8 @@ def record_keeping(hook: dict) -> bool:
 
 
 def main(argv: list[str], payload: "bytes | None" = None):
-    """0/2 (an exit code), or (route, payload, timeout) to run in-process: the Probe
+    """0/2 (an exit code; a queued event's UNFINISHED_EXIT when a route did not finish),
+    or (route, payload, timeout) to run in-process: the Probe
     service's run of the event (`serve`, the host's child).
     `payload`: the event, when the caller read it already (`serve`, the host).
     argv: `dispatch.py <lane> [UNSHOWN] [RECORD_KEEPING | WAITING]`; RECORD_KEEPING (the
@@ -1281,6 +1285,8 @@ def main(argv: list[str], payload: "bytes | None" = None):
     if text:
         sys.stdout.write(text)
         sys.stdout.flush()
+    if event_id is not None and any(code is None or code < 0 for _, code in results):
+        return UNFINISHED_EXIT  # nobody reads a queued event's veto
     return 2 if any(code == 2 for _, code in results) else 0
 
 

@@ -529,7 +529,9 @@ def run_event(argv: "list[str]") -> int:
         stdout, code = captured(dispatch.serve, [lane, *options], payload)
     except OSError:
         return 0  # no stdout to catch (closed, no scratch file): abstain
-    return _reply(stdout, "", code, row, quiet)
+    replied = _reply(stdout, "", code, row, quiet)
+    # A queued run's "may have run" reaches the service as is (it retries it once); nobody reads a queued veto.
+    return code if RECORD_KEEPING_FLAG in options and code == dispatch.UNFINISHED_EXIT else replied
 
 
 #: Set while this adapter hands an event to the installed copy (`dispatch.HANDED_OVER`,
