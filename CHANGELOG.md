@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.836.0
+
+- **`probe outbox status` covers every queue of the outbox.** A run that writes with `PROBE_TOKEN` queues under
+  `credential-v1/<fingerprint>/`, and a plain `probe outbox status` showed none of its producers, so it gave an
+  all-clear for writes it never looked at. Producers, waiting uploads and the exit code now count the main queue and
+  every credential queue; a producer row from a credential queue names it (`queue`), since one id (`cli:<host>`) can
+  write both. `--spool-dir` reads only the queue it names. `--run` matches a run id in any spelling, on either side,
+  and refuses a value that is not a run id and names no queued write (exit 2) instead of printing zeros; `--help`
+  lists `--json`.
+- **A refused artifact name says why in plain sentences.** `run.log_artifact` with a name part over 255 bytes warned
+  "(ValueError: log_artifact('<the whole name>'): artifact each path segment must be at most 255 bytes); training
+  continues". It now warns "Probe could not record run.log_artifact. Probe refuses the artifact name '<first 40
+  characters>…': name parts between '/' must each be at most 255 bytes. Training continues, and that call recorded
+  nothing.", and `probe artifact add` says "artifact name '…': name parts between '/' must each be at most 255 bytes".
+- **A search cut by its token budget now offers the rest.** `next_cursor` carries the ids of the hits not yet
+  shown, so the next page shows exactly those, none twice, even if the index changed in between (every
+  retrieval mode). A direct or keyword search that matched more than it could return (50 at most) says
+  `keyword_matches_beyond_backend_limit`; hits a cursor named that no longer match show as
+  `results_gone_since_last_page`. Ships with the hosted MCP (`deploy-mcp`).
+- **`probe notes find` pages.** A page with more after it ends with `more: --cursor <token>` (`--json`:
+  `next_cursor`); `--all` reads the main note, then each sub-note in order, and stops fetching once the page is
+  full. `--all` now lists matches note by note, and its JSON drops `matching` and `more` for `notes_searched`
+  and `next_cursor`.
+
 ## 0.835.0
 
 - **`probe run end` queues the close when Probe is down.** Without `--async` it used to exit 1 and keep nothing when
