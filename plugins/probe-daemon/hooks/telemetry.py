@@ -107,8 +107,8 @@ STATE_DIR = "/tmp/probe-telemetry"  # per-session funnel flags; pruned after 2 d
 #: A queued event's id and when it happened (the Probe service sets both, `queue.EVENT_ID_ENV`): its
 #: events go out under uuid5 ids, stored in the session's state with the count change they come with,
 #: so a retry sends the same rows (PostHog keeps one per uuid) and counts nothing twice (T24).
-EVENT_ID_ENV = "PROBE_HOOK_EVENT_ID"
-EVENT_AT_ENV = "PROBE_HOOK_EVENT_AT"
+HOOK_EVENT_ID_ENV = "PROBE_HOOK_EVENT_ID"
+HOOK_EVENT_AT_ENV = "PROBE_HOOK_EVENT_AT"
 EFFECTS_KEY = "effects"
 ENDED_KEY = "ended_by"
 #: Effects kept per session: past the queue's 128 waiting events, so none is dropped before its retry.
@@ -362,8 +362,8 @@ def load_state(session_id: str) -> dict:
 
 
 def get_effect_id() -> str | None:
-    """The queued event this run is (EVENT_ID_ENV), or None: a live event, its effects not kept."""
-    value = os.environ.get(EVENT_ID_ENV, "")
+    """The queued event this run is (HOOK_EVENT_ID_ENV), or None: a live event, its effects not kept."""
+    value = os.environ.get(HOOK_EVENT_ID_ENV, "")
     return value if 8 <= len(value) <= 64 and value.isalnum() else None
 
 
@@ -380,7 +380,7 @@ def keep_effect(state: dict, effect: str, events: list[dict]) -> list[dict]:
     from datetime import datetime, timezone  # noqa: PLC0415
 
     try:
-        at = float(os.environ.get(EVENT_AT_ENV) or time.time())
+        at = float(os.environ.get(HOOK_EVENT_AT_ENV) or time.time())
         stamp = datetime.fromtimestamp(at, timezone.utc).isoformat().replace("+00:00", "Z")
     except (ValueError, OverflowError, OSError):  # not a time a clock can show: now's
         stamp = datetime.fromtimestamp(time.time(), timezone.utc).isoformat().replace("+00:00", "Z")
