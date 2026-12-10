@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import functools
+import os
 import re
 
 
@@ -62,50 +63,218 @@ def _quick_reach() -> dict[re.Pattern[str], tuple[tuple[str, ...], int]]:
     return reach
 
 
-def _keyword_windows(text: str) -> Windows:
+def _keyword_windows(text: str) -> _KeywordIndex:
     """`Windows` from `str.find`: a stretch around every keyword occurrence.
 
     A rule's match always contains one of its keywords, so these stretches
     hold every match the rule has. `_QUICK_TAIL` bounds the unbounded ones.
     """
-    reach = _quick_reach()
-    lowered = text.lower()
-    if len(lowered) != len(text):
-        lowered = text.translate(_ASCII_LOWER)
-    found: dict[str, list[int]] = {}
-    cache: dict[re.Pattern[str], list[tuple[int, int]] | None] = {}
+    return _KeywordIndex(text)
 
-    def positions(keyword: str) -> list[int]:
-        if keyword not in found:
-            hits: list[int] = []
-            at = lowered.find(keyword)
-            while at != -1:
-                hits.append(at)
-                at = lowered.find(keyword, at + 1)
-            found[keyword] = hits
-        return found[keyword]
 
-    def windows(pattern: re.Pattern[str]) -> list[tuple[int, int]] | None:
-        if pattern not in cache:
-            spec = reach.get(pattern)
+class _KeywordIndex:
+    """One text's keyword occurrences, found once and shared by every rule: as `Windows` (call it
+    with a pattern), as `has_keyword` for `scan`'s keyword gates, and as `starts`, the only places
+    a pattern with leads (`starts.get_leads`) can match, for `_matches` to try instead of every
+    character. A keyword holding a shorter one (`auth_token`, `token`) is found from the shorter
+    one's hits when those are sparse, not by one more pass over the text."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        lowered = text.lower()
+        if len(lowered) != len(text):
+            lowered = text.translate(_ASCII_LOWER)
+        self.lowered = lowered
+        self._found: dict[str, list[int]] = {}
+        self._windows: dict[re.Pattern[str], list[tuple[int, int]] | None] = {}
+        self._starts: dict[re.Pattern[str], list[int] | None] = {}
+        self._runs: list[tuple[int, int]] | None = None
+        self._run_text: str | None = None
+
+    def __call__(self, pattern: re.Pattern[str]) -> list[tuple[int, int]] | None:
+        if pattern not in self._windows:
+            spec = _quick_reach().get(pattern)
             if spec is None:
-                cache[pattern] = None
+                self._windows[pattern] = None
+            elif _is_run_gated(pattern) and not any(k in self._get_run_text() for k in spec[0]):
+                self._windows[pattern] = []  # no keyword inside a run, so no match anywhere
             else:
-                keywords, tail = spec
-                spans: list[tuple[int, int]] = []
-                for lo, hi in sorted(
-                    (max(0, at - _KEYWORD_LEAD), min(len(text), at + tail))
-                    for keyword in keywords
-                    for at in positions(keyword)
-                ):
-                    if spans and lo <= spans[-1][1]:
-                        spans[-1] = (spans[-1][0], max(spans[-1][1], hi))
-                    else:
-                        spans.append((lo, hi))
-                cache[pattern] = spans
-        return cache[pattern]
+                self._windows[pattern] = self._find_windows(*spec)
+        return self._windows[pattern]
 
-    return windows
+    def _find_windows(self, keywords: tuple[str, ...], tail: int) -> list[tuple[int, int]] | None:
+        """The merged stretches around ``keywords``' hits, or None once they cover half the text:
+        `_matches` reads such a text whole, and more hits only widen them. Shortest (most common)
+        keywords first, so a dense text stops early."""
+        size = len(self.text)
+        raw: list[tuple[int, int]] = []
+        covered = 0  # the raw stretches' total: never less than their union
+        ordered = _get_short_first(keywords)
+        for index, keyword in enumerate(ordered):
+            for at in self.find_keyword(keyword):
+                lo, hi = max(0, at - _KEYWORD_LEAD), min(size, at + tail)
+                raw.append((lo, hi))
+                covered += hi - lo
+            is_wide = covered * 2 >= size and index + 1 < len(ordered)
+            if is_wide and sum(hi - lo for lo, hi in _merge(raw)) * 2 >= size:
+                return None
+        spans = _merge(raw)
+        return None if spans and sum(hi - lo for lo, hi in spans) * 2 >= size else spans
+
+    def _get_runs(self) -> list[tuple[int, int]]:
+        if self._runs is None:
+            self._runs = find_base64_runs(self.text)
+        return self._runs
+
+    def _get_run_text(self) -> str:
+        """The lowered runs `find_base64_runs` finds, NUL between them (no keyword holds a NUL)."""
+        if self._run_text is None:
+            self._run_text = "\0".join(self.lowered[start:end] for start, end in self._get_runs())
+        return self._run_text
+
+    def find_keyword(self, keyword: str) -> list[int]:
+        """Every offset of ``keyword`` (lower case) in the lowered text, overlapping ones too."""
+        hits = self._found.get(keyword)
+        if hits is None:
+            hits = self._derive(keyword)
+            if hits is None:
+                hits = []
+                at = self.lowered.find(keyword)
+                while at != -1:
+                    hits.append(at)
+                    at = self.lowered.find(keyword, at + 1)
+            self._found[keyword] = hits
+        return hits
+
+    def _derive(self, keyword: str) -> list[int] | None:
+        """``keyword``'s hits read off a shorter keyword inside it, or None when it has none or its
+        hits are dense enough that one more `str.find` pass is cheaper."""
+        base = _get_base(keyword)
+        if base is None:
+            return None
+        inner, offset = base
+        hits = self.find_keyword(inner)
+        if len(hits) * _DERIVE_SPACING > len(self.text):
+            return None
+        startswith = self.lowered.startswith
+        return [at - offset for at in hits if at >= offset and startswith(keyword, at - offset)]
+
+    def has_keyword(self, keyword: str) -> bool:
+        """`keyword in lowered`, answered from hits already found when there are some."""
+        hits = self._found.get(keyword)
+        return bool(hits) if hits is not None else keyword in self.lowered
+
+    def starts(self, pattern: re.Pattern[str]) -> list[int] | None:
+        """Every offset where ``pattern`` can match, sorted (a superset), or None when unknown."""
+        if pattern not in self._starts:
+            self._starts[pattern] = self._find_starts(pattern)
+        return self._starts[pattern]
+
+    def _find_starts(self, pattern: re.Pattern[str]) -> list[int] | None:
+        if pattern is _BASE64:
+            return [start for start, end in self._get_runs() if end - start >= BASE64_MIN_RUN]
+        leads = get_leads(pattern) if pattern in _LED_PATTERNS else None
+        if leads is None:
+            return None
+        if any(lead.is_caseless for lead in leads) and any(char in self.text for char in FOLDS_TO_ASCII):
+            return None  # these match ASCII letters caselessly but do not lower to them
+        startswith = self.text.startswith
+        found: list[tuple[Lead, list[int]]] = []
+        count = 0
+        for lead in leads:
+            for spelling in lead.spellings:
+                hits = self.find_keyword(spelling.lower())
+                if not lead.is_caseless:
+                    hits = [at for at in hits if startswith(spelling, at)]
+                found.append((lead, hits))
+                count += len(hits) * (lead.farthest - lead.nearest + 1)
+        if count * _START_SPACING > len(self.text):
+            return None  # dense: one `match` call per start costs more than the C loop (and memory)
+        candidates: list[int] = []
+        for lead, hits in found:
+            if lead.nearest == lead.farthest:
+                candidates.extend(at - lead.nearest for at in hits if at >= lead.nearest)
+            else:
+                for at in hits:
+                    candidates.extend(range(max(0, at - lead.farthest), at - lead.nearest + 1))
+        return sorted(set(candidates))
+
+
+@functools.cache
+def _get_short_first(keywords: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(sorted(keywords, key=len))
+
+
+def _merge(stretches: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """``stretches`` sorted, overlapping or touching ones joined."""
+    spans: list[tuple[int, int]] = []
+    for lo, hi in sorted(stretches):
+        if spans and lo <= spans[-1][1]:
+            spans[-1] = (spans[-1][0], max(spans[-1][1], hi))
+        else:
+            spans.append((lo, hi))
+    return spans
+
+
+#: A pattern is tried at its starts only while they number fewer than one per this many characters:
+#: a `match` call per start costs several times what the regex engine's own scan spends a character.
+#: Past it (a 1 MiB window dense in `_KEY` had 7M starts, 350 MB) the text is read whole, as before.
+_START_SPACING = 16
+
+
+#: A keyword is derived from a shorter one only while that one has fewer hits than one per this
+#: many characters: each hit costs a `startswith`, a pass costs ~0.5 ns a character.
+_DERIVE_SPACING = 64
+
+
+@functools.cache
+def _get_base(keyword: str) -> tuple[str, int] | None:
+    """The longest known keyword or shared prefix inside ``keyword`` and where it sits, or None."""
+    inside = [k for k in _known_keywords() | _get_prefixes() if k != keyword and k in keyword]
+    if not inside:
+        return None
+    inner = max(inside, key=len)
+    return inner, keyword.find(inner)
+
+
+@functools.lru_cache(maxsize=1)
+def _get_prefixes() -> frozenset[str]:
+    """The longest prefix shared by each group of 2+ keywords that open on the same
+    `_PREFIX_GROUP` characters and hold no shorter keyword (`probe_` for `probe_pat_`,
+    `probe_svc_`, ...): one pass finds the whole group."""
+    known = _known_keywords()
+    groups: dict[str, list[str]] = {}
+    for keyword in known:
+        if len(keyword) >= _PREFIX_GROUP and not any(o != keyword and o in keyword for o in known):
+            groups.setdefault(keyword[:_PREFIX_GROUP], []).append(keyword)
+    return frozenset(os.path.commonprefix(group) for group in groups.values() if len(group) > 1)
+
+
+#: How many opening characters make a group; three put `probe_` beside `process.env`.
+_PREFIX_GROUP = 4
+
+
+@functools.cache
+def _is_run_gated(pattern: re.Pattern[str]) -> bool:
+    """Whether a text with none of ``pattern``'s keywords inside a run has no match: every match
+    lies in a run (`is_run_only`) and holds a lead that holds a keyword. Most vendor shapes."""
+    if not is_run_only(pattern):
+        return False
+    keywords = _quick_reach()[pattern][0]
+    leads = get_leads(pattern)
+    return leads is not None and all(
+        any(keyword in spelling.lower() for keyword in keywords) for lead in leads for spelling in lead.spellings
+    )
+
+
+@functools.lru_cache(maxsize=1)
+def _known_keywords() -> frozenset[str]:
+    """Every keyword the windows look for and every lead spelling, lower case."""
+    words = {keyword for keywords, _ in _quick_reach().values() for keyword in keywords}
+    for pattern in _LED_PATTERNS:
+        for lead in get_leads(pattern) or ():
+            words.update(spelling.lower() for spelling in lead.spellings)
+    return frozenset(words)
 
 
 def scan_quick(text: str) -> list[Finding]:
@@ -119,7 +288,7 @@ def scan_quick(text: str) -> list[Finding]:
 def redact_quick(text: str) -> tuple[str, list[str]]:
     """`redact`, with `scan_quick`."""
     return _replaced(text, scan_quick(text))
-from .credential_scan import Finding, Windows, scan  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .credential_scan import Finding, scan  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .events import _replaced  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .rules import _RULES  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .shapes import (  # noqa: E402 -- pieces need each other; the front door loads this one first
@@ -144,3 +313,9 @@ from .shapes import (  # noqa: E402 -- pieces need each other; the front door lo
     _YAML_WANDB_KEY,
 )
 from .values import _LONG_ANCHOR_KEYWORDS  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .decoding import _BASE64  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .starts import BASE64_MIN_RUN, FOLDS_TO_ASCII, Lead, find_base64_runs, get_leads, is_run_only  # noqa: E402 -- pieces need each other; the front door loads this one first
+
+#: The patterns whose matches are tried only at their leads' offsets: each starts with no literal
+#: the regex engine can skip to, and their keywords cover so much code that they read whole files.
+_LED_PATTERNS = (_ANCHORED, _SHORT_ANCHORED, _PASSWORD_ASSIGNMENT, _ENV_DEFAULT, _NETRC_PASSWORD)

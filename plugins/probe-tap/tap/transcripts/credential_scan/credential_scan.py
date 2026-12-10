@@ -140,6 +140,8 @@ def scan(
     lowered = ""
     findings: list[Finding] = []
     pair_anchors: list[tuple[int, int]] = []
+    # The keyword index (`_KeywordIndex`) has lowered the text and found most keywords already.
+    has_keyword = getattr(windows, "has_keyword", None)
 
     def present(keywords: tuple[str, ...], *patterns: re.Pattern[str]) -> bool:
         # An accelerator that found no candidate for any of these patterns has
@@ -147,6 +149,9 @@ def scan(
         nonlocal lowered
         if windows is not None and all(windows(p) == [] for p in patterns):
             return False
+        if has_keyword is not None:
+            lowered = windows.lowered  # type: ignore[union-attr]
+            return any(has_keyword(k) for k in keywords)
         if not lowered:
             # ASCII-only when `str.lower` would change the length (`İ`):
             # `lowered` offsets are used as `text` offsets below.

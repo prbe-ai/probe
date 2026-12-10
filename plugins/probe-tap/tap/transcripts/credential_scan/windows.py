@@ -1,6 +1,7 @@
 """read a pattern only where the windows say, scan long texts in overlapping windows, keep the outermost spans."""
 
 from __future__ import annotations
+import bisect
 import re
 from collections.abc import Iterator
 
@@ -29,6 +30,10 @@ def _matches(
     exactly what it would otherwise cut. Like `finditer`, a stretch resumes
     after the previous match, never inside it.
 
+    An accelerator that knows where a pattern can start (`_KeywordIndex.starts`)
+    has it tried only there (`_StartSearch`): the same matches, without the
+    regex engine trying every character.
+
     `skip_markers` drops any match that touches a redaction marker. Without it,
     scanning already-redacted text is not stable: the "secret" in
     `<redacted:anchored-secret>` anchors the next value, whose own marker then
@@ -46,15 +51,24 @@ def _matches(
         if skip_markers and "<redacted:" in text
         else []
     )
-    if spans is None and not markers:
-        yield from pattern.finditer(text)
-        return
+    get_starts = getattr(windows, "starts", None)
+    starts = get_starts(pattern) if get_starts is not None else None
+    search = pattern.search if starts is None else _StartSearch(pattern, starts).search
     end = len(text)
+    if spans is None and not markers:
+        if starts is None:
+            yield from pattern.finditer(text)
+            return
+        pos = 0
+        while (match := search(text, pos, end)) is not None:
+            yield match  # `get_leads` refuses a pattern that can match empty: `end` always moves
+            pos = match.end()
+        return
     resume = 0
     for lo, hi in spans if spans is not None else [(0, end)]:
         pos = max(lo, resume)
         while pos <= hi:
-            match = pattern.search(text, pos, hi)
+            match = search(text, pos, hi)
             if match is None:
                 break
             if hi < end and match.end() >= hi:
@@ -73,6 +87,27 @@ def _matches(
             else:
                 pos = max(crossed, match.start() + 1)
             resume = pos
+
+
+class _StartSearch:
+    """`pattern.search`, trying only the offsets in ``starts`` (sorted; every offset the pattern
+    can match at is in it). `search(text, pos, endpos)` tries each offset from `pos` to `endpos`
+    with that `endpos`, and lookbehinds read before `pos` either way: the same first match."""
+
+    def __init__(self, pattern: re.Pattern[str], starts: list[int]) -> None:
+        self.match = pattern.match
+        self.starts = starts
+
+    def search(self, text: str, pos: int, endpos: int) -> re.Match[str] | None:
+        starts, match = self.starts, self.match
+        for index in range(bisect.bisect_left(starts, pos), len(starts)):
+            at = starts[index]
+            if at > endpos:
+                return None
+            found = match(text, at, endpos)
+            if found is not None:
+                return found
+        return None
 
 
 def _scan_windowed(text: str, *, _decode: bool = True) -> list[Finding]:
