@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.840.0
+
+- **The daemon sees this session's saved project and runs.** Run by the Probe daemon, `probe session home show` printed `run_home: null` after `probe session home set` had saved one, and `probe session status` also lost the session's project, its run count and whether a run was running: the daemon's sandbox hides the folder those files sit in. Both commands (with or without `--json`) now run outside the sandbox, as `session home set` and `clear` already did, and print what they print when you run them yourself. `--session <another session>` still runs in the sandbox (on a machine that has one) and cannot read that session.
+- **`finish()` no longer holds a job forever when the server stores nothing.** With no limit set (no `flush_timeout=`, `PROBE_FINISH_TIMEOUT_SEC` or SIGTERM grace), the wait for the server to store a run's accepted points had no end: a stuck store kept a Slurm job and its machines alive with no end. The wait still has no total cap while the server keeps storing, but now stops once the server stored nothing for 2 min, or the run could not be read for 2 min. It says why and how many points were still pending, names `probe run check <run>`, and returns (exit 0): the server keeps the data and the close and stores them without the process. A refusal the server already reported still raises. A limit you set decides alone, as before; on a throwaway disk the 30-minute cap applies too.
+- **`log_artifact("latest.pt")` with no `path=` now uploads the file of that name.** A bare name -- no `path`, `uri`,
+  `content_hash`, `size_bytes`, `is_reference` or `reference` -- that is a readable file in the working folder is
+  uploaded exactly as `path="latest.pt"` would be (MLflow's `log_artifact(local_path)`), and output capture no longer
+  stores it a second time. Before, the call recorded the name with no bytes and said nothing. With no such file (or a
+  folder, or one it cannot read) it records the name as before and warns, once per name, for the first three names in
+  a process. Pass `has_bytes=False` for a row that is only a name and meta. `probe artifact add RUN --name X` with no
+  path records that row in both `--sync` and `--async`, and never reads a file from its own folder.
+
 ## 0.839.0
 
 - **Codex's background daemon no longer holds Probe's Codex update.** Codex 0.169's TUI starts an app-server
