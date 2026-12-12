@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.850.0
+
+- **A queued hook event whose route ran out of its own time is retried once.** The dispatcher used to
+  kill such a route and still report the event as finished, so the route's work could be lost. It now
+  reports the event as unfinished, and the retry runs only the routes that did not finish, under the same
+  event id: a route that finished is not run again. An event still unfinished after the retry is logged and
+  counted as a hook problem, as an event cut short by its deadline already was.
+- **The service no longer tries to wake a Codex thread loaded before Probe's hooks were approved.** No
+  hook runs in such a thread (`loaded_untrusted`), so a queued message could never be handed over there;
+  it is now skipped, as a thread whose Codex started before the hooks were added already was.
+- **A big file the server refused now counts as a dead letter everywhere, and `probe outbox discard` drops it.**
+  Big files (uploaded in parts) that the server refused wait in their own folder. Until now only
+  `probe outbox status --failed` counted them:
+  - plain `probe outbox status` said `failed: 0` beside one;
+  - the banner every command prints counted only the other dead letters;
+  - the training process never warned about them;
+  - `probe outbox discard` could not drop them.
+
+  All of these now count or drop them, `probe outbox status --verbose` lists them with the rest, and `--failed` says
+  how to clear each one. Discarding one also deletes the copy Probe kept of the file, at once. The warning about a
+  refused write now says that a big file is sent again by adding it again: `probe outbox retry` never resends one.
+- **After a refused write is discarded, retried or renamed, `probe outbox status` stops listing its run as stalled.**
+  It used to keep showing the run under `stalled_runs` with `cause: "refused"` and `failed: 0`, until the background
+  worker's next pass.
+- **`finish()` reports the delivery problems it held back, even when it raises.** A warning that repeats is printed
+  at most once every 5 minutes; the rest wait for `finish()`'s summary. When a refused write made `finish()` raise,
+  that summary was skipped. A process with two refused writes then said "1 of this process's writes were permanently
+  rejected", and never 2. The summary also counts a write refused while `finish()` waited.
+- **`finish()`'s progress line no longer calls the run's own writes "other runs'".** The run's best-effort writes,
+  such as its exit span, now count as writes left. Before, the line said "0 write(s) left; 1 write(s) of other runs
+  ahead of yours" when no other run existed. A write with no run, such as a project's, is now called "other write(s)
+  ahead of yours".
+- **No false "hooks stopped" report for an old Codex chat that Codex reopened.** When Codex is started again and reopens an old chat without a new message in it, Probe's hook check used to compare that chat's last message (from an earlier Codex, often weeks old) with a heartbeat that had already been cleared after 14 days, and reported the chat as running none of Probe's hooks. The check now reads such a chat as `idle`: nothing ran in it since this Codex opened it, so there is nothing to judge, and no report is sent. Its next message is checked as before.
+
 ## 0.849.0
 
 - **A blank `--uri` is no uri.** `probe artifact add ./results.json --uri "$URI"` with `URI` unset now uploads the file
