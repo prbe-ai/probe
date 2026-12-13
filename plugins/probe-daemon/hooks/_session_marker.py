@@ -2986,7 +2986,7 @@ DENY_REASON_OFF = (
 #: The two above in an auto chat (`is_auto_chat`), where the agent sets the state itself (probe auto mode).
 DENY_REASON_AUTO_OFF = (
     "Probe is off for this chat (auto mode), so `{matched}` was refused before it ran. If this is ML work, "
-    "run `probe session state on` (or `read` to only look something up) and retry; if not, leave Probe alone."
+    "run `probe session state on` (or `read` for lookups) in its own call, then retry; otherwise leave Probe alone."
 )
 DENY_REASON_AUTO_READ = (
     "Probe is read-only for this chat (auto mode), so `{matched}` was refused before it ran. If this work "
@@ -3659,7 +3659,7 @@ def read_worker_stamp(session_id: str) -> "dict | None":
         return None
     try:
         at = float(data.get("at"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: an int too big for a float
         return None
     return {"state": data["state"], "at": at} if math.isfinite(at) else None
 
