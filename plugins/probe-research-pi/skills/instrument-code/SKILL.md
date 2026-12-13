@@ -461,6 +461,18 @@ sbatch). The script loads `run.resume_checkpoint` (HF `resume_from_checkpoint=`,
 and Lightning integrations apply the new values after the load, a plain script applies `run.resume_overrides`
 itself and calls `run.confirm_resume_overrides()`.
 
+A job you may relaunch gets a key: `probe exec --external-id <key>` (the same key again resumes a failed,
+canceled or crashed incumbent in place, and after a `completed` one opens `<key>-r2`). A `--slug` never does
+this: no slug is reusable while its old run exists, in any state.
+
+To continue one run by id with no checkpoint (a resubmitted Slurm job): `probe run resume <run> --checkpoint none
+--print --token-ttl <job length + margin> > job.env` (chmod 600: it holds the run's token), then source it in the
+job. Its `probe.init()` joins the same run; stderr names the last step, so log from the next one. A failed,
+canceled or crashed run continues with nothing hidden. A `completed` one reopens only under a rewind: the command
+refuses it and prints the exact `--rewind-to <last step + 1>` command to run instead (`--rewind-to STEP` hides every
+step-indexed record from STEP on, an undoable edit). For exact state, resume from a checkpoint
+(`--checkpoint latest|best|STEP`).
+
 `Rewind` needs a server that declares it; the SDK refuses loudly on an older one. Never work around that by
 deleting and re-uploading the run: upgrade, or fork.
 
