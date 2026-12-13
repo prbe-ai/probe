@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.854.0
+
+- When the server keeps a file's first coordinate over the one a log sent (the same file logged again in another unit), the SDK says so once per file: the file is kept under its first coordinate, not this log's, and logging it under another name keeps both. The warning reaches the training process from a queued write or a queued byte upload too.
+- **A long or over-limit label no longer loses what it is attached to.** Inside `run.unit(...)` or on `log`/`log_artifact`/`span`, a label or coord over 256 chars, more than 8 coords or 32 labels, a nested value, NaN or a key in both maps is now sent in the short form the server stores, with one warning per key per process, instead of raising or being refused. Keys folded into `_more` cannot be filtered by their own name; the warning says so. A key in both coords and labels stays a coord, and a different label value is sent as `<key>.label` instead of raising `ValueError`. A `StrEnum` or `numpy.str_` key is sent as its plain text, and a `with run.span(...)` inside a unit of more than 8 coords now closes instead of being refused.
+
 ## 0.853.0
 
 - **A petname write to an old run lands.** A run past the team's retention window takes the same writes by petname that it already took by id: `probe log` (and `--derived`), `probe run set`, `probe run expect`, `probe span add`, `probe link`, `probe artifact add --uri`, `probe dataset use`, `probe checkpoint use`, `probe artifact move --to run --target` and `probe plan update --evidence run:`. A queued petname write to such a run is sent, not dead-lettered. Writes that read the run's details first (`probe run tag`, `probe run end`, a file upload) are refused by id and by petname alike, as before. A run ref is looked up whole: `calm-otter-42#x` no longer names run `calm-otter-42`. Needs a server that names the run in its `history_locked` refusal; an older one refuses as before.
