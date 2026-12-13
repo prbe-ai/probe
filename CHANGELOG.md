@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.851.0
+
+- **Probe picks a frozen service back up within seconds.** When the Probe service stops answering, your coding agent's hooks skip it so nothing waits; once it answers again, hooks now use it within about 5 s (they could keep skipping it for over 30 s). The service also starts a little lighter.
+
 ## 0.850.0
 
 - **A queued hook event whose route ran out of its own time is retried once.** The dispatcher used to
