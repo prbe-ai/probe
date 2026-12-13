@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.855.0
+
+- **`probe visuals set` says why it cannot change a page you cannot fully see.** When `probe visuals options`
+  reads `eligible: false`, the next `visuals set` from that draft (no `--file` or `--version`) prints the server's
+  reason and how to clear it, and sends nothing, instead of `visuals not found` for an entity it just read; a set the
+  server refuses prints the same words.
+
 ## 0.854.0
 
 - When the server keeps a file's first coordinate over the one a log sent (the same file logged again in another unit), the SDK says so once per file: the file is kept under its first coordinate, not this log's, and logging it under another name keeps both. The warning reaches the training process from a queued write or a queued byte upload too.
