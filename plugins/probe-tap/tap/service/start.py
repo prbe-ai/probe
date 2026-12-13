@@ -567,7 +567,7 @@ def _lock(fd: int, deadline: float) -> bool:
 
 def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_uninstall: bool = False,
            sdk_python: str | None = None, package_dir: str | None = None, starter_env: dict | None = None,
-           replacing: dict | None = None, is_command: bool = False) -> str:
+           replacing: dict | None = None, is_command: bool = False, is_private: bool = False) -> str:
     """Make sure a service runs (an `Ensured` value). Never raises.
 
     Where this machine's activation units are (`paths.get_activation_unit()`, D19) the OS starts
@@ -595,6 +595,7 @@ def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_un
     a CLI install (`get_cli_python`) the SDK starts the machine service like any client (H-3); only
     where it has none does it spawn the public delivery service on its own interpreter
     (`DELIVERY_MODULE`, plan D9, D28), with its loader variables (H-4) and `starter_env` (M-5).
+    `is_private`: the root is one SDK process's own (`handoff.use_own_service`): spawned however confined.
     """
     _reap()
     is_finishing = False
@@ -610,7 +611,7 @@ def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_un
     if reached == _FENCED:
         return _ensure_fenced(wait, min_version)
     spawn_args = {"sdk_python": sdk_python, "package_dir": package_dir, "starter_env": starter_env}
-    outcome = Ensured.RUNNING if reached else _start(wait, is_finishing, spawn_args)
+    outcome = Ensured.RUNNING if reached else _start(wait, is_finishing, spawn_args, is_private=is_private)
     if replacing is not None:
         # Only a service that was there when this call came can be the one that refused.
         return _replace_older(min_version, wait, refusing=replacing) if reached else outcome
@@ -646,17 +647,19 @@ def _is_folder_hidden() -> bool:
         return False
 
 
-def _start(wait: float, is_finishing: bool = False, spawn_args: dict | None = None) -> str:
+def _start(wait: float, is_finishing: bool = False, spawn_args: dict | None = None, *, is_private: bool = False) -> str:
     """No service answers: the OS starts it (`_activate`) where this machine's units are, else
     (or when the OS will not) one spawn; then, with `wait`, its first answer. A process with
     no_new_privs never spawns one where the units are (L4: it may be in a Landlock domain no check
     sees, and its service would be too); where none are (a container, a training box: every process
-    has it) it does."""
+    has it) it does. Both gates guard the machine's shared service: a `is_private` one serves only
+    the process that starts it, inside its confinement (D31's `is_confined_unlike_this_service`)."""
     is_activated = paths.get_activation_unit() is not None
     # The finisher of a halfway uninstall is always spawned with its mark: an activated service
     # carries none and would exit at once under the live barrier.
     outcome = _activate() if is_activated and not is_finishing else Ensured.UNAVAILABLE
-    if outcome == Ensured.UNAVAILABLE and not (is_activated and _has_no_new_privs()) and _is_like_its_ancestors():
+    is_spawnable = is_private or (not (is_activated and _has_no_new_privs()) and _is_like_its_ancestors())
+    if outcome == Ensured.UNAVAILABLE and is_spawnable:
         outcome = _spawn_once(is_finishing, **(spawn_args or {}))
     if wait > 0 and outcome in (Ensured.SPAWNED, Ensured.STARTING):
         asked = time.monotonic()
