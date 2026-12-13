@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.852.0
+
+- **A blank uri names no file.** `uri=""` (or `--uri "$URI"` with it unset) no longer records a pointer to nothing: `log_artifact` with a path uploads it, and without one records the name with no file (no size or hash) and warns, `reference=True` included; `probe artifact add RUN --name X --uri ""` and a manifest run row with `"uri": ""` say so on stderr; `create_artifact_version(uri="  ")` and `probe artifact version-add ART --uri "  "` are refused like a missing uri.
+- **`probe artifact add` no longer reports a row it delivered itself as a lost write.** When the outbox could not take
+  the row (a full or read-only disk, or below its free-space floor), the add sends it now, and that row was also
+  counted as dropped: a `write(s) dropped before they reached the outbox` warning, a capture gap and a loss report
+  naming a run that lost nothing. Only the add's own send counts now; if that fails too, the write is counted once.
+- **A write sent around a full outbox can no longer land twice.** Below the free-space floor a write goes to Probe
+  directly; when Probe stored it but the answer was lost, its resend went under a new key and could store a second
+  copy. It now keeps one key, so the resend gets the stored row back.
+- **`run.samples` no longer counts a delivered batch as lost.** A batch written while the outbox's 15-second check
+  found an older refused write of the run, or while another thread dropped a write, was counted as "N samples lost"
+  on the run and warned as not recorded. Each batch now reads only what happened to its own write. The Harbor
+  connector's reward verdict ("dropped") follows the same rule.
+- **`probe --async log` exits 2 for a write the outbox refused.** A metric for another run under a run token printed
+  "(queued)" and exited 0; it now says it was not queued, as a dropped write does.
+
 ## 0.851.0
 
 - **Probe picks a frozen service back up within seconds.** When the Probe service stops answering, your coding agent's hooks skip it so nothing waits; once it answers again, hooks now use it within about 5 s (they could keep skipping it for over 30 s). The service also starts a little lighter.
