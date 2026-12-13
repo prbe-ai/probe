@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.856.0
+
+- **CLI write gate no longer masks `--help` on nonexistent commands as daemon refusals.** Running `--help` on an unknown subcommand such as `probe run reopen --help` in daemon, read-only, or off mode now lets Click report `No such command` (exit 2) instead of a write-gate refusal (exit 3); the attach-conflict error now points to `probe run resume` / `Client.reopen_run(...)` instead of the nonexistent `probe run reopen`.
+
 ## 0.855.0
 
 - **`probe visuals set` says why it cannot change a page you cannot fully see.** When `probe visuals options`
