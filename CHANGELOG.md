@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.853.0
+
+- **A petname write to an old run lands.** A run past the team's retention window takes the same writes by petname that it already took by id: `probe log` (and `--derived`), `probe run set`, `probe run expect`, `probe span add`, `probe link`, `probe artifact add --uri`, `probe dataset use`, `probe checkpoint use`, `probe artifact move --to run --target` and `probe plan update --evidence run:`. A queued petname write to such a run is sent, not dead-lettered. Writes that read the run's details first (`probe run tag`, `probe run end`, a file upload) are refused by id and by petname alike, as before. A run ref is looked up whole: `calm-otter-42#x` no longer names run `calm-otter-42`. Needs a server that names the run in its `history_locked` refusal; an older one refuses as before.
+- **`finish()` no longer hangs for 10 minutes printing `0 write(s) left` when no worker starts on a previously drained outbox.** A prior worker's `progress.json` left `view.workers` non-empty, which suppressed `NO_SENDER` after repeated kicks until the 10-minute stall timeout, and the progress line rendered the stale record's `0` count instead of the folders' count. The waiter now tracks whether each queue's progress record advanced during the current wait and overlays the folders' counts onto stale progress lines.
+
 ## 0.852.0
 
 - **A blank uri names no file.** `uri=""` (or `--uri "$URI"` with it unset) no longer records a pointer to nothing: `log_artifact` with a path uploads it, and without one records the name with no file (no size or hash) and warns, `reference=True` included; `probe artifact add RUN --name X --uri ""` and a manifest run row with `"uri": ""` say so on stderr; `create_artifact_version(uri="  ")` and `probe artifact version-add ART --uri "  "` are refused like a missing uri.
