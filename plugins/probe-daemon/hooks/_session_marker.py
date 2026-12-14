@@ -2741,14 +2741,6 @@ def _plain_dry_run(args: "list[str]") -> bool:
     return False
 
 
-def _is_agent_recorded(session_id: str, state: str) -> bool:
-    """Is this chat inline: the agent records Probe itself (`on` in the agent profile, `/probe inline`
-    in the daemon profile)?"""
-    if state != STATE_FULL:
-        return False
-    return session_profile(session_id) != RECORDER_DAEMON or is_inline(session_id, state)
-
-
 def compute_refusal(args: "list[str]", session_id: "str | None" = None,
                     state: "str | None" = None) -> "str | None":
     """`COMPUTE_DIRECTED_DENY` for a `COMPUTE_CHANGES` command run without `--directed` outside an inline
@@ -2759,7 +2751,7 @@ def compute_refusal(args: "list[str]", session_id: "str | None" = None,
     if key is None or not changes or carries_directed(args) or not session_id:
         return None
     state = state if state is not None else session_state(session_id)
-    if state is None or _is_agent_recorded(session_id, state):
+    if state is None or (state == STATE_FULL and get_agent_access(session_id, state).is_recording):
         return None
     return COMPUTE_DIRECTED_DENY.format(matched="probe " + key)
 
@@ -2817,7 +2809,7 @@ def switch_refusal(args: "list[str]", deny: str = INLINE_SWITCH_DENY,
 
     `session state <target> --directed` runs (the person asked); without the
     flag it is refused with `deny`, unless `session_id` is in auto
-    (`is_auto_chat`: the agent sets it by the work); `session state` alone only
+    (`get_agent_access`: the agent sets it by the work); `session state` alone only
     prints it. `toggle`, `track` and `untrack` flip it, so they never run from an agent.
     """
     matched = moves_switch(args)
@@ -2827,7 +2819,7 @@ def switch_refusal(args: "list[str]", deny: str = INLINE_SWITCH_DENY,
         return SWITCH_FLIP_DENY.format(matched=matched)
     if get_switch_target(args) is None or carries_directed(args):
         return None
-    if session_id and is_auto_chat(session_id):
+    if session_id and get_agent_access(session_id).can_move_switch:
         return None
     return deny.format(matched=matched)
 
@@ -3753,17 +3745,71 @@ def daemon_status(
 def agent_writes_freely(session_id: str, state: "str | None" = None) -> bool:
     """May the AGENT make ambient writes in this session right now?
 
-    `full`, and `daemon` whose lease is not live (degraded). Not `read-only`,
-    not `off`, not `daemon` with a live lease -- there the daemon records and the
-    agent writes only what the researcher asks for (`--directed`) and what a run
-    launch needs.
+    `full` the agent records (`is_agent_recording`), and in a chat outside the daemon profile a `daemon`
+    whose lease is not live (degraded). Not `read-only`, not `off`, not `daemon` with a live lease, nor
+    a daemon-profile `daemon` at all, nor a daemon-profile `full` with no open inline stretch: its
+    profile keeps the team's records the daemon's (both gates' `daemon_profile_allows`) until the
+    researcher's `/probe inline`; `--directed` and a run launch still run.
     """
     if state is None:
         state = session_state(session_id)
     if state == STATE_FULL:
-        return True
+        return is_agent_recording(session_id, state)
+    if session_profile(session_id) == RECORDER_DAEMON:
+        return False
     status = daemon_status(session_id, state)
     return status is not None and status[0] == DAEMON_DEGRADED
+
+
+def is_agent_recording(session_id: str, state: "str | None" = None) -> bool:
+    """Does the agent record this chat itself, so no daemon profile reserves anything? An open inline
+    stretch (`is_inline`, a read-only one too), or a `full` outside the daemon profile. A daemon-profile
+    `full` with no open stretch is closed (anthrogen T15 D7b): only the researcher opens inline (#2323)."""
+    if state is None:
+        state = session_state(session_id)
+    return is_inline(session_id, state) or (state == STATE_FULL and session_profile(session_id) != RECORDER_DAEMON)
+
+
+#: `probe session status`'s `next_step` for a daemon-profile `full` with no open inline stretch (anthrogen
+#: T15 D7b): no daemon records it and the agent may not, until inline opens. `_AUTO`: the chat is in auto.
+INLINE_NOT_OPEN = ("No daemon records this chat and inline was never opened, so your Probe writes are refused. "
+                   "Ask the researcher to type `/probe inline`.")
+INLINE_NOT_OPEN_AUTO = ("No daemon records this chat and inline was never opened, so your Probe writes are "
+                        "refused. Run `probe session state inline`.")
+
+
+class AgentAccess:
+    """What the agent may do in a chat (`get_agent_access`)."""
+
+    __slots__ = ("is_recording", "can_write", "can_move_switch", "next_step")
+
+    def __init__(self, is_recording: bool, can_write: bool, can_move_switch: bool,
+                 next_step: "str | None" = None) -> None:
+        #: The agent records the chat itself (`is_agent_recording`): no daemon profile reserves anything.
+        self.is_recording = is_recording
+        #: Ambient writes run (`agent_writes_freely`): `probe session status`'s `writes_allowed`.
+        self.can_write = can_write
+        #: `session state <target>` runs without `--directed` (`is_auto_chat`): `probe session status`'s `auto`.
+        self.can_move_switch = can_move_switch
+        #: The one step that opens a closed `full` (`INLINE_NOT_OPEN`), else None.
+        self.next_step = next_step
+
+
+def get_agent_access(session_id: str, state: "str | None" = None) -> AgentAccess:
+    """THE rule for "may this chat's agent write, and move its switch": `probe session status`, the CLI's write
+    gate, the guard hook and `probe session state` all read it, so they never disagree (anthrogen T15). `state`:
+    the stored one, read when None. A state with no source file reads explicit (`state_source`), so it is the
+    researcher's: the agent moves it only with `--directed`."""
+    if state is None:
+        state = session_state(session_id)
+    is_recording = is_agent_recording(session_id, state)
+    can_move = bool(session_id) and is_auto_chat(session_id)
+    next_step = None
+    if state == STATE_FULL and not is_recording:
+        next_step = INLINE_NOT_OPEN_AUTO if can_move else INLINE_NOT_OPEN
+    # A `full`'s writes are its recording, read once, so `writes_allowed` and `next_step` never disagree.
+    can_write = is_recording if state == STATE_FULL else agent_writes_freely(session_id, state)
+    return AgentAccess(is_recording, can_write, can_move, next_step)
 
 
 #: How the agent reads a `[Probe]` message (a hint, an answer, the researcher's dashboard message): the DAEMON
@@ -4130,7 +4176,7 @@ def state_source(session_id: str, sessions: "Path | None" = None) -> str:
     try:
         raw = path.read_text(encoding="utf-8").strip()
         claimed = path.stat().st_mtime
-    except OSError:
+    except (OSError, ValueError):  # unreadable or not text: never called a default
         return SOURCE_EXPLICIT
     if raw != SOURCE_DEFAULT:
         return SOURCE_EXPLICIT
@@ -4141,9 +4187,9 @@ def state_source(session_id: str, sessions: "Path | None" = None) -> str:
     return SOURCE_EXPLICIT if moved > claimed + _SOURCE_SLACK_S else SOURCE_DEFAULT
 
 
-def _claim_default_source(session_id: str) -> bool:
-    """The seed claims `default` BEFORE it publishes the state, and only when no
-    source exists yet: an explicit writer that got there first keeps its claim."""
+def _claim_source(session_id: str, source: str) -> bool:
+    """Write `source` only when no source exists yet, so a writer that got there first keeps its claim:
+    the seed's `default`, claimed BEFORE it publishes the state, and `repair_switch`'s `explicit`."""
     path = state_source_path(session_id)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -4152,7 +4198,7 @@ def _claim_default_source(session_id: str) -> bool:
         return False
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as fh:
-            fh.write(SOURCE_DEFAULT + "\n")
+            fh.write(source + "\n")
         return True
     except OSError:
         return False
@@ -5222,6 +5268,21 @@ def seed_inline(session_id: str, default: "str | None" = None, now: "float | Non
         return False
 
 
+def repair_switch(session_id: "str | None") -> bool:
+    """Give a chat's stored switch the source file today's client writes (anthrogen T15): a missing
+    `.state-source` becomes `explicit`, what `state_source` already reads for it. Never an inline marker:
+    only the researcher opens inline (D7b, #2323). True when it wrote; never raises. The CLI and the guard
+    hook run it before they judge a command, so no person runs anything."""
+    try:
+        if not valid_session_id(session_id) or state_source_path(session_id).exists() or (
+                session_state(session_id) is None):
+            return False
+        with _StateLock(session_id):  # a switch forgotten meanwhile is undecided: its next seed claims `default`
+            return session_state(session_id) is not None and _claim_source(session_id, SOURCE_EXPLICIT)
+    except Exception:  # noqa: BLE001 -- a repair never costs the command or the hook
+        return False
+
+
 def inline_on_budget(session_id: str, expected_state: str, now: "float | None" = None) -> bool:
     """Trusted daemon handoff after a structured monthly-quota refusal.
 
@@ -5749,7 +5810,7 @@ def set_session_state_if_absent(
         return False
     if session_state(session_id) is not None:
         return False
-    claimed = source == SOURCE_DEFAULT and _claim_default_source(session_id)
+    claimed = source == SOURCE_DEFAULT and _claim_source(session_id, SOURCE_DEFAULT)
     seeded = _seed_state_unlocked(session_id, state)
     if seeded and source == SOURCE_EXPLICIT:
         _publish_atomically(state_source_path(session_id), SOURCE_EXPLICIT + "\n")

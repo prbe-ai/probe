@@ -2602,6 +2602,8 @@ def _deny_daemon_profile(payload: dict, session_id: str) -> None:
     if _refuse_for_the_harness(payload):
         return
     state = _state(session_id, _payload_cwd(payload))
+    # A lean-plugin chat is the daemon profile's even when its `.profile` write failed, so the agent records it
+    # only in an open inline stretch: `get_agent_access`'s answer for that profile (anthrogen T15 D7b).
     inline = _session_marker.is_inline(session_id, state)
     # Every state: the switch moves only by `session state <target> --directed`, and
     # what records less only with `--directed` (T2, T3). Off and inline answer the
@@ -2746,6 +2748,11 @@ def main() -> None:
         # write is written here, or `on` would store `full` and nothing records.
         if _session_marker.session_profile(session_id) is None:
             _session_marker.mark_session_profile(session_id, _session_marker.RECORDER_DAEMON)
+        # A switch an older client left with no source gets today's `explicit`, as the CLI does (anthrogen
+        # T15); never an inline marker. A warm host may hold an older `_session_marker` without it.
+        repair = getattr(_session_marker, "repair_switch", None)
+        if repair is not None:
+            repair(session_id)
         if hook_event == "PreToolUse":
             _deny_daemon_profile(payload, session_id)
         elif hook_event == "UserPromptSubmit" and _from_helper_agent(payload):
