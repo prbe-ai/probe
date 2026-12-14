@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.867.0
+
+- **A chat with no person in it records its own Probe work.** A headless run (`claude -p`, `codex exec`, and the print mode of Kimi Code, Cursor and Antigravity) now starts inline at the machine's default level, so its agent records and reads Probe itself instead of being refused and told to ask a researcher who isn't there. The agent's own harness decides there is no person (Claude Code's attended setting, else its command line), never the agent. A default of `off` stays off.
+- **A headless chat started from inside another chat takes that chat's switch.** When an agent runs `claude -p` or `codex exec` from its shell, the child chat starts with the state of the chat right above it, and never more writing than that chat has, so a chat closed to Probe cannot write through a child. A child whose parent Probe cannot name or read does not open by itself, and one launched with its own `PROBE_SESSION_STATE` keeps it, under the same limit.
+- **The guard hook and the CLI read one rule, and an older hook asks a newer CLI.** The lean plugin's guard now judges a chat with `get_agent_access`, as `probe session status` and the CLI's gate do. The CLI stamps its rule version in each chat, and a hook with an older copy asks `probe session status --json` (new field `agent_records`) instead of guessing.
+- **`probe edge remove --source --relation --target`.** Remove a wrong edge, such as a run's parent, by the same ends and relation `edge add` takes, with no edge id needed. `probe edge remove <id>` works as before.
+- **Run tokens live while the run is alive.** `probe exec --job-token` gives a job that runs elsewhere its run's
+  token; `probe run resume <run> --checkpoint none --print` always exports a fresh one. `--token-ttl`, `probe run token --ttl` and
+  `--extend` still work in old scripts, hidden: each prints one line saying it is ignored.
+
 ## 0.866.0
 
 - **A daemon upload that runs out of time now leaves the retry to the researcher.** When a file over 64 MiB cannot finish within the Probe daemon's 180 s limit for one command, the daemon says the file was not recorded, so the researcher can decide whether to add it; at their ask the main agent runs the same `probe artifact add` with `--directed`. The daemon never hands that flag on by itself. An upload stopped because its artifact was deleted meanwhile is not offered again, so a retry cannot bring the deleted file back.
