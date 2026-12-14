@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.857.0
+
+- **`log()` no longer hangs on an outbox that stopped answering.** On a hard NFS mount whose server went away,
+  one `log()` could block forever (the bound in `PROBE_OUTBOX_LOCK_TIMEOUT_SEC` covered only lock contention).
+  Now all of `log()`'s outbox work shares that bound: past it the point is dropped with the usual drop warning,
+  and later `log()` calls drop at once, on one helper thread, until the outbox answers again. A run's close
+  and uploads still wait as long as it takes, and say after 30 s which mount they wait on and that
+  `PROBE_OUTBOX_DIR` moves the outbox. The Kubernetes notice now asks for a persistent ReadWriteOnce volume,
+  not NFS/EFS/RWX.
+- **`finish()` says why no Probe service took the writes.** When nothing on the machine could send a run's
+  writes, the error now names the reason, for example `PROBE_SERVICE_START=never is set, so none is started`,
+  a start that kept failing, an uninstall running, no Python to start one with, or the machine's service
+  refusing the job as sandboxed. It still says the writes are kept on disk and that `probe outbox drain`
+  sends them.
+- **`probe exec` never makes a submit wait on the code snapshot.** A hand-off (`--detached-launcher`, or a detected `sbatch`/`ray job submit`/`kubectl` launcher) now starts the command first and records the snapshot beside it, waiting for it only before `probe exec` exits; a local run still snapshots first, so the code recorded is the code that started. A snapshot past 2 s prints `probe: capturing code snapshot (N files)…`, and a failed one can no longer abort the launch under `-W error`.
+- **Advice that matches the case.** When a wrapped command ended within 120 s and nothing joined its run, `probe exec` now says to use `--detached-launcher` (it keeps the run open and hands the job its token) instead of `--token-ttl`, which still closes the run when the command exits. A mistyped option names the nearest real one; `--no-auto-finish` points to `--detached-launcher`.
+- **Continue a run by id without a checkpoint.** `probe run resume RUN --checkpoint none --print` reopens the run with nothing hidden and prints `PROBE_RUN_ID` and `PROBE_RUN_EPOCH` for the next job, and says the run's last step; `--token-ttl 36h` adds `PROBE_TOKEN` (a token for that run only, on stdout only), and `--rewind-to STEP` hides the steps from STEP on. A failed, canceled or crashed run continues with nothing hidden; a completed run reopens only under a rewind, so the command refuses it before changing anything and prints the exact `--rewind-to <last step + 1>` command. The "will not be reopened by attach" error now names this command.
+- **`--fields` says which field you meant.** An unknown name is still refused, and the error now suggests the field the read carries: `--fields project` gets `did you mean project_id?`, an experiment's `--fields status` gets `did you mean outcome?`, and a typo gets the nearest name.
+- **The outbox banner says it is the whole machine.** It now reads `outbox: on this machine, …`, so an agent no longer reads queued or dead-lettered writes from earlier work as the command it just ran failing.
+- **`probe session status` says `starting` while the daemon comes up.** A daemon chat whose worker is still starting reports `daemon.status: starting` (the status line's rule), not `degraded`. In auto mode, a refused `probe` command now says to change the state in its own call, then retry.
+- **A job the machine's Probe service would fence now records anyway.** A Slurm or container job running
+  with `no_new_privs` (for example under `setpriv --no-new-privs`) failed at `probe.init` with `refused: api.call
+  is not served to a caller in a sandbox`, and no service could be started for it. The SDK now starts a Probe
+  service of its own for that job, on local disk and per job, and says so in one stderr line; a
+  `refused: sandboxed` answer also moves it and retries once. The same holds for a job with its own
+  `PROBE_TOKEN` on a machine whose login was revoked, an embedded Python (Blender, Isaac Sim, uWSGI), and a pod
+  whose `/tmp` is read-only (the outbox falls back to `$XDG_RUNTIME_DIR` or `/dev/shm`).
+- **`probe outbox status` names why a run's writes are stuck.** A run whose dead letters or held writes the outbox worker no longer tracked (idle for 10 minutes, a multipart upload, or a worker that exited) showed `cause` and `last_error` as null. Each `stalled_runs` row now shows the error of the run's newest dead letter or held write and names that write and its op id (`write`, `op_id`); a run no record names takes its cause from that write too (`refused` for a refusal that still holds the run, the held cause for a held write).
+- **A run no longer stops recording at start as if Probe had been uninstalled.** When the SDK's threads first looked at Probe's service folder while it was being made, one of them could read "not there" after another had already seen it, and the run then dropped every write with "Probe was uninstalled from this computer". A run now records as usual in that case; a real uninstall is still caught.
+- **Report all plan-file schema violations at once.** `probe plan save` now collects every formatting violation in a plan file (status line, `Project:` line, `## Steps` and `###` step format, `Stage:` keys, and `Done when:` criteria) in a single refusal instead of stopping at the first error, and the daemon relays multi-violation refusals without truncating them at 400 characters.
+
 ## 0.856.0
 
 - **CLI write gate no longer masks `--help` on nonexistent commands as daemon refusals.** Running `--help` on an unknown subcommand such as `probe run reopen --help` in daemon, read-only, or off mode now lets Click report `No such command` (exit 2) instead of a write-gate refusal (exit 3); the attach-conflict error now points to `probe run resume` / `Client.reopen_run(...)` instead of the nonexistent `probe run reopen`.
