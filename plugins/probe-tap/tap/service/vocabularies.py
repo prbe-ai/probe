@@ -73,7 +73,7 @@ class Cap:
     #: `api.call`, `files.hash` and `credentials.hold` (plan D10, D20, D21): a training
     #: process sends no HTTP and hashes nothing itself.
     SDK_RELAY = "sdk.relay.v1"
-    #: The 5 SDK methods (`handoff.FENCED_SDK_METHODS`) are served to a sandboxed caller (D31, N1): said only to a
+    #: The 5 SDK methods (`FENCED_SDK_METHODS`) are served to a sandboxed caller (D31, N1): said only to a
     #: hello with `drains_itself` (D-N1-4), and only while all 5 are (`policy`'s assert, D-N1-1). Decision 14.
     SDK_FENCED = "sdk_fenced"
     #: The drop folder carries `api.call` bodies and answers past 512 KiB as body files (N1-3, D-N1-13): a
@@ -95,6 +95,10 @@ CAPS = frozenset({
 })
 #: What a delivery service (the SDK's own, `probe.sdk.delivery.service`) serves: the SDK's parts only.
 DELIVERY_CAPS = frozenset({Cap.OUTBOX_JOURNAL, Cap.SDK_RELAY, Cap.SDK_RELAY_STREAM})
+#: The SDK's methods a machine service serves a fenced caller only when it says `sdk_fenced` (D31, N1): an older one
+#: refuses them `sandboxed`, and the SDK process moves to a service of its own (`handoff.check_own_service_first`,
+#: `handoff.request`). Here, not in `handoff`, so the service's policy reads it without loading the SDK's client door.
+FENCED_SDK_METHODS = frozenset({"api.call", "files.hash", "credentials.hold", "outbox.drain", "box.watch"})
 
 
 class ServiceRole(_StrEnum):
