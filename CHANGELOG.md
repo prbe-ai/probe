@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.865.0
+
+- **`probe compute connect` turns the job-queue reader on for a cluster that is already connected.** Pass a values file with `queue: {kubernetes: true}` (and `namespaces: [...]` to read only those) to `--values`: the plan shows one `helm upgrade` of the release whose pods run, with that release's own values and only `queue` changed, at the chart version it runs (unless the same plan updates the chart). Connect keeps one reader per cluster: it never moves a reader, turns one off or starts a second, and changes nothing when the release's values read empty or its chart has no reader. Before each change it checks that your values files and the cluster's readers are as the plan saw them, and stops otherwise.
+- **Deleted queued PyTorchJobs and Ray clusters can read canceled.** probe-node's Kubernetes queue reader has two opt-ins, each off by default: `queue.pytorchJobs` grants only `get` on kubeflow.org pytorchjobs, and `queue.rayClusters` only `get` on ray.io rayclusters. With one on, a pod of that kind deleted while it waits ends its run canceled once its PyTorchJob or RayCluster is gone, instead of untracked an hour later, when nothing else owns that owner. A RayJob's runs still end untracked, since a RayJob deletes its cluster to suspend it. Without the kind's CRD the opt-in reads nothing. The compute-setup skill and register-gpus steps ask which to turn on.
+
 ## 0.864.0
 
 - **Jobs waiting in a Kueue queue read Pending.** probe-node's Kubernetes queue reader now also reports a batch/v1 Job held suspended with no pod yet (Kueue's queue, a suspended JobSet's child Jobs) as a waiting job, so its run reads Pending instead of Queued. `probe-node install --queues slurm` (or `PROBE_NODE_QUEUES=slurm` with node.sh) turns the Slurm queue reader on for a host install, and the compute-setup skill and register-gpus steps now offer the queue reader for Kubernetes and Slurm.
