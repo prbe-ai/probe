@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.860.0
+
+- **Jailed daemon artifact uploads over 64 MiB now upload synchronously in parts.** The daemon's kernel jail sets `PROBE_NO_MULTIPART_QUEUE=1` on its per-command outbox (which drops `multipart/` ops on exit), so `probe artifact add` for run and project/experiment files over 64 MiB uploads directly via multipart instead of queueing into an outbox that is discarded when the command exits. Also fixes throwaway-disk (`PROBE_EPHEMERAL=1`) run uploads over 64 MiB falling through to the single-PUT size gate instead of uploading synchronously in parts.
+
+Daemon host now answers `probe notes show` and `probe notes list` in-process, reuses keep-alive HTTP connections across in-host reads, and drops redundant `GET /v1/projects/{id}` calls on `id:` note lookups.
+- The Probe service now honours `PROBE_TELEMETRY=off`, `PROBE_DIAGNOSTICS=off` and a non-hosted `PROBE_BASE_URL` set only for one command, script or job: every `probe` command and SDK process tells the service its own switches when it connects, and while it runs (and for 6 hours after) the service sends no automatic diagnostic report, no `service.*` event, and starts outbox drainers with those switches off. Before, the service read only the login shell's switches, so a command's own opt-out did not stop the machine's automatic reports.
+- **Preview HTML drafts initialize with empty `OLD` and read without false bookkeeping refusals.** `probe draft edit` (and the daemon `edit` tool) now accepts an empty `OLD` block on freshly checked-out preview starter HTML drafts, and the daemon shell bookkeeping guard no longer flags quoted `{`/`$` patterns or non-bookkeeping brace lists (such as `.{html,json}`) as checkout bookkeeping files.
+
 ## 0.859.0
 
 - **`finish()` no longer reports a delivered run as `running`.** When the close was delivered but the read after it
