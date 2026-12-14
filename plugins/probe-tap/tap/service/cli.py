@@ -8,7 +8,7 @@ import os
 import sys
 
 from .calls import check_now, end, locations, owner_of, register, wait_for_exit
-from .env import report_consent
+from .env import HELLO_CONSENT, get_consent_env, get_opt_outs, report_consent
 from .service_api import ServiceError, call
 from .start import ensure
 from .vocabularies import CHECK_TRIGGERS, SERVICE_CHECK_TRIGGERS, Client, Mode
@@ -41,7 +41,9 @@ def main(argv: list[str] | None = None, *, client: str = Client.CLI, client_vers
     # Where this machine's service listens, for a client that speaks API v1
     # itself (pi's tool guard, `hooks.run`): the machine key
     # needs the OS's machine id, which they would otherwise work out again.
-    # `socket` first, then `legacy_socket`; the rest is `locations()`.
+    # `socket` first, then `legacy_socket`; the rest is `locations()`, plus `consent`: the vote
+    # this process's `service.hello` comes to (`get_opt_outs(get_consent_env)`, N7: never a URL),
+    # for a client that builds its own hello (pi's forwarder), so its opt-out counts as every client's.
     sub.add_parser("socket", help="print this machine's service socket paths (JSON)")
     p_check = sub.add_parser("check-now", help="update.check_now, starting the service when none runs")
     p_check.add_argument("--trigger", default="cli", choices=sorted(CHECK_TRIGGERS - SERVICE_CHECK_TRIGGERS))
@@ -57,7 +59,7 @@ def main(argv: list[str] | None = None, *, client: str = Client.CLI, client_vers
         print(json.dumps({"ensured": ensure(wait=args.wait, min_version=args.min_version)}))
         return 0
     if args.cmd == "socket":
-        print(json.dumps(locations()))
+        print(json.dumps({**locations(), HELLO_CONSENT: get_opt_outs(get_consent_env(os.environ))}))
         return 0
     try:
         if args.cmd == "register":

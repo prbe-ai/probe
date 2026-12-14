@@ -27,7 +27,8 @@ vi.mock("node:child_process", () => ({
   execFileSync: () => "",
   execFile: (_command: string, args: string[], _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
     if (args.join(" ") === "-m tap service socket") {
-      callback(null, JSON.stringify({ socket: SOCKET }) + "\n", "");
+      // As the tap prints it: the socket, and pi's own switches for its hello (N7, T12b).
+      callback(null, JSON.stringify({ socket: SOCKET, consent: { PROBE_TELEMETRY: "off" } }) + "\n", "");
       return;
     }
     callback(null, JSON.stringify({ session_id: args[args.indexOf("--session") + 1], tracking: true, signal: "on", seeded: true, source: "machine" }), "");
@@ -121,6 +122,15 @@ async function start(): Promise<{ on: (name: string) => (event: unknown, ctx: un
 }
 
 describe("every turn goes to the service", () => {
+  it("says every hello with pi's own opt-outs, so the service counts pi as a voter (N7, T12b)", async () => {
+    const fake = await serve(() => ({ result: answer({ actions: [] }) }));
+    const { on, ctx } = await start();
+    await on("before_agent_start")({ prompt: "hi", systemPrompt: "BASE", systemPromptOptions: {} }, ctx);
+    const hellos = fake.requests.filter((r) => r.method === "service.hello").map((r) => r.params as Record<string, unknown>);
+    expect(hellos.length).toBeGreaterThan(1);
+    for (const hello of hellos) expect(hello.consent).toEqual({ PROBE_TELEMETRY: "off" });
+  });
+
   it("runs the session start there and keeps its context for every turn's prompt", async () => {
     const fake = await serve((request) => {
       if (eventOf(request) === "session_start") return { result: answer({ actions: [{ kind: "context", text: "SERVICE CONTEXT" }, { kind: "notify", text: "hello person", level: "info" }] }) };

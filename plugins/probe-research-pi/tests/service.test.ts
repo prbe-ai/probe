@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ENSURE_ARGS, ensureService, lookupServiceSocket, serviceSupported, ServicelessPlatform } from "../src/core/service.js";
+import { ENSURE_ARGS, ensureService, lookupService, serviceSupported, ServicelessPlatform } from "../src/core/service.js";
 import type { TrackingExecOptions } from "../src/core/trackingState.js";
 import type { SpawnFn } from "../src/core/daemon.js";
 
@@ -48,7 +48,7 @@ describe("ensureService: the CLI's own `ensure`, the one every client runs (serv
 });
 
 
-describe("lookupServiceSocket: `python -m tap` starts in the tap's folder, never pi's", () => {
+describe("lookupService: `python -m tap` starts in the tap's folder, never pi's", () => {
   it("names the tap's own folder (or /) as the child's folder, so a planted tap/ package is never imported", async () => {
     const seen: TrackingExecOptions[] = [];
     const execFile = (_command: string, _args: string[], options: TrackingExecOptions,
@@ -57,8 +57,25 @@ describe("lookupServiceSocket: `python -m tap` starts in the tap's folder, never
       callback(null, JSON.stringify({ socket: "/tmp/probe/service.sock" }), "");
     };
     const deps = { execFile, env: { PATH: "/usr/bin", HOME: "/home/u" }, log: () => {}, platform: "linux" as const };
-    expect(await lookupServiceSocket({ python: "/usr/bin/python3", tapRoot: "/opt/tap" }, deps)).toBe("/tmp/probe/service.sock");
-    expect(await lookupServiceSocket({ python: "/usr/bin/python3" }, deps)).toBe("/tmp/probe/service.sock");
+    const found = { socket: "/tmp/probe/service.sock", consent: null }; // an older tap prints none
+    expect(await lookupService({ python: "/usr/bin/python3", tapRoot: "/opt/tap" }, deps)).toEqual(found);
+    expect(await lookupService({ python: "/usr/bin/python3" }, deps)).toEqual(found);
     expect(seen.map((options) => options.cwd)).toEqual(["/opt/tap", "/"]);
+  });
+
+  it("keeps the hello consent the tap read from pi's own environment, bounded as the service reads one (N7, T12b)", async () => {
+    const seen: TrackingExecOptions[] = [];
+    const printed = { socket: "/tmp/probe/service.sock",
+      consent: { PROBE_TELEMETRY: "off", PROBE_DIAGNOSTICS: 3, OTHER: "x", PROBE_BASE_URL: "x".repeat(2049) } };
+    const execFile = (_command: string, _args: string[], options: TrackingExecOptions,
+      callback: (error: Error | null, stdout: string, stderr: string) => void) => {
+      seen.push(options);
+      callback(null, JSON.stringify(printed), "");
+    };
+    const env = { PATH: "/usr/bin", PROBE_TELEMETRY: "off" };
+    const deps = { execFile, env, log: () => {}, platform: "linux" as const };
+    expect(await lookupService({ python: "/usr/bin/python3" }, deps)).toEqual(
+      { socket: "/tmp/probe/service.sock", consent: { PROBE_TELEMETRY: "off" } });
+    expect(seen[0].env).toMatchObject({ PROBE_TELEMETRY: "off" }); // the tap reads pi's own switches
   });
 });

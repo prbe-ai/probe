@@ -79,6 +79,25 @@ describe("a forward ends answered, not accepted, or with no answer (D50)", () =>
     expect(run.event_id).toMatch(/^[0-9a-f]{32}$/);
   });
 
+  it("says hello with pi's own report opt-outs, as every client does (N7, T12b)", async () => {
+    const fake = await serve(() => ({ result: answer() }));
+    const consent = { PROBE_TELEMETRY: "off", PROBE_BASE_URL: "http://127.0.0.1:9" };
+    await forwardEvent(SOCKET, REQUEST, { ...DEPS, consent: () => consent });
+    await callService(SOCKET, "session.initialize", {}, 2000, { ...DEPS, consent: () => consent });
+    await ackReceipt(SOCKET, "r1", true, { ...DEPS, consent: () => consent });
+    const hellos = fake.requests.filter((r) => r.method === "service.hello").map((r) => r.params);
+    expect(hellos).toHaveLength(3);
+    for (const hello of hellos) expect(hello).toEqual({ client: "pi", client_version: DEPS.clientVersion, api: 1, consent });
+  });
+
+  it("sends no consent when there is none to send (an older tap, nothing set)", async () => {
+    const fake = await serve(() => ({ result: answer() }));
+    await forwardEvent(SOCKET, REQUEST, { ...DEPS, consent: () => ({}) });
+    await forwardEvent(SOCKET, REQUEST, DEPS);
+    const hellos = fake.requests.filter((r) => r.method === "service.hello").map((r) => r.params as Record<string, unknown>);
+    expect(hellos.map((hello) => "consent" in hello)).toEqual([false, false]);
+  });
+
   it("is not accepted by a service without the capability: nothing is sent", async () => {
     const fake = await serve(() => ({ result: answer() }), []);
     expect((await forwardEvent(SOCKET, REQUEST, DEPS)).outcome).toBe(ForwardOutcome.NotAccepted);

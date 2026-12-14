@@ -22,7 +22,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import type { PathEnv } from "./core/paths.js";
-import { privateFolder, SERVICE_API_VERSION, SERVICE_CLIENT_PI, ServiceMethod } from "./core/service.js";
+import { HELLO_CONSENT, privateFolder, SERVICE_API_VERSION, SERVICE_CLIENT_PI, ServiceMethod } from "./core/service.js";
 import { readActions, type ReplyAction } from "./serviceActions.js";
 
 /** The service runs extension events (`Cap.HOOKS_PROXY_V2`). */
@@ -90,6 +90,9 @@ export interface ForwardAnswer {
 
 export interface ForwardDeps {
   clientVersion: string;
+  /** What hello carries as `consent` (`lookupService`, N7): pi's own report opt-outs, so the machine
+   *  service keeps them as a voter as it does every other client's. Absent or empty: none sent. */
+  consent?: () => Record<string, string> | null | undefined;
   connect?: (path: string) => Socket;
   privateFolder?: (path: string) => boolean;
   log?: (message: string) => void;
@@ -104,6 +107,14 @@ export function makeEventId(): string {
 
 function line(id: number, method: string, params: Record<string, unknown>): string {
   return JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
+}
+
+/** `service.hello`'s params, as `wire.build_hello` builds every other client's. */
+export function buildHello(deps: ForwardDeps): Record<string, unknown> {
+  const hello: Record<string, unknown> = { client: SERVICE_CLIENT_PI, client_version: deps.clientVersion || "unknown", api: SERVICE_API_VERSION };
+  const consent = deps.consent?.();
+  if (consent && Object.keys(consent).length > 0) hello[HELLO_CONSENT] = consent;
+  return hello;
 }
 
 /**
@@ -151,7 +162,7 @@ function ask<T>(
     helloTimer = setTimeout(lost, Math.min(HELLO_WAIT_MS, waitMs));
     sock.setEncoding("utf8");
     sock.on("connect", () => {
-      sock!.write(line(1, ServiceMethod.Hello, { client: SERVICE_CLIENT_PI, client_version: deps.clientVersion || "unknown", api: SERVICE_API_VERSION }));
+      sock!.write(line(1, ServiceMethod.Hello, buildHello(deps)));
     });
     sock.on("data", (chunk: string) => {
       buffer += chunk;

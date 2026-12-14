@@ -57,7 +57,7 @@ import { ledgerFor, notifyLevel } from "./core/serverNotices.js";
 import { checkPairing } from "./core/pairing.js";
 import { buildStatusReport } from "./status.js";
 import { findCliPython, resolveTapRuntime, type TapRuntime, type TapRuntimeDeps } from "./core/tapRuntime.js";
-import { boundedHookEnv, ensureService, lookupServiceSocket } from "./core/service.js";
+import { boundedHookEnv, ensureService, lookupService, ServiceMethod, type ServiceLookup } from "./core/service.js";
 import { packageVersion } from "./packageVersion.js";
 import {
   answeredEffects,
@@ -70,7 +70,7 @@ import {
   wasAccepted,
   type ForwardState,
 } from "./forwarding.js";
-import { callService, ForwardedEvent, ForwardOutcome, piConfigRoot } from "./serviceForward.js";
+import { callService, ForwardedEvent, ForwardOutcome, piConfigRoot, type ForwardDeps } from "./serviceForward.js";
 import { handBackNotice, isTypedSwitchPrompt, parseSwitchIntent, switchAppliedNotice } from "./core/trackingSwitch.js";
 import { writeTurnSignal, type TurnSignalDeps } from "./core/turnSignal.js";
 import {
@@ -218,10 +218,26 @@ export interface SessionState {
   };
   /**
    * This machine's Probe service socket, where every event goes (`forwarding.ts`): asked of the
-   * tap (`lookupServiceSocket`, a Python start, so never on a tool call's path) once it is found,
+   * tap (`lookupService`, a Python start, so never on a tool call's path) once it is found,
    * and again at most every SOCKET_RETRY_MS while it is not. A failed lookup never forgets one found.
    */
-  service: { socket: string | null; asked: boolean; askedAt: number };
+  service: {
+    socket: string | null; asked: boolean; askedAt: number;
+    /** What every hello carries as `consent` (N7), once a lookup said; null until then. */
+    consent?: Record<string, string> | null;
+    /** The lookup under way, shared by whoever asks meanwhile (one Python start). */
+    lookup?: Promise<ServiceLookup | null> | null;
+    /** The machine service answered a hello that carried `consent` (`isConsentOwed`). */
+    isConsentAcked?: boolean;
+    /** That hello is under way. */
+    isConsentSending?: boolean;
+    /** A try that came while it was: run after it, if it failed (`canRetry`: either asker's). */
+    consentTryWaiting?: { canRetry: boolean } | null;
+    /** The last such hello took nothing: the next try asks the tap again (the socket may have moved). */
+    isConsentSendFailed?: boolean;
+    /** The one retry a failed lookup or hello arms (`armConsentRetry`). */
+    consentRetry?: ReturnType<typeof setTimeout> | null;
+  };
   /**
    * DAEMON READS (reads.ts): the daemon's reader answers `probe ask` and sends
    * team context, and the worker's run-alert poller sends run alerts; pi gets
@@ -264,7 +280,7 @@ function freshSession(): SessionState {
       daemonHealth: undefined,
       lastTurnInDaemon: false,
     },
-    service: { socket: null, asked: false, askedAt: 0 },
+    service: { socket: null, asked: false, askedAt: 0, consent: null, lookup: null },
     reads: { poller: null },
     questions: newAskerState(),
     current: { sessionId: null },
@@ -484,28 +500,136 @@ function guardDenied(key: keyof typeof GuardDenied, detail = ""): string {
 /** A socket lookup that found none is asked again after this long (M8: a service started meanwhile). */
 const SOCKET_RETRY_MS = 30_000;
 
-function askServiceSocket(s: SessionState, runtime: TapRuntime): void {
+/** Where the tap runtime comes from, asked only when a lookup will run (an uncached interpreter check blocks). */
+type GetRuntime = () => TapRuntime | null;
+
+function askServiceSocket(s: SessionState, getRuntime: GetRuntime): void {
   const service = s.service;
-  if (service.socket || (service.asked && Date.now() - service.askedAt < SOCKET_RETRY_MS)) return;
+  // A shared state an older version made has no `consent` yet: asked once more for it.
+  // A socket that took nothing is asked of the tap again: the service may have moved it.
+  if ((service.socket && service.consent && !service.isConsentSendFailed)
+    || (service.asked && Date.now() - service.askedAt < SOCKET_RETRY_MS)) return;
+  const runtime = getRuntime();
+  if (!runtime) return;
   service.asked = true;
   service.askedAt = Date.now();
-  void lookupServiceSocket(runtime, { execFile: realTrackingExecFile, env: process.env, log: logLine }).then((socket) => {
-    if (!socket) return; // a failed lookup never forgets a socket found (and is asked again later)
-    service.socket = socket;
-    logLine(`probe service: pi's events go to the service at ${socket}`);
+  void startLookup(s, runtime).then((found) => {
+    if (found) logLine(`probe service: pi's events go to the service at ${found.socket}`);
   });
 }
+
+/** The tap's lookup, or the one already under way; what it finds is kept (a failed one forgets nothing).
+ *  `canRetry`: a failed one tries once more later (`armConsentRetry`). */
+function startLookup(s: SessionState, runtime: TapRuntime, canRetry = true): Promise<ServiceLookup | null> {
+  const service = s.service;
+  if (service.lookup) return service.lookup;
+  const getRuntime = () => runtime;
+  const lookup = lookupService(runtime, { execFile: realTrackingExecFile, env: process.env, log: logLine }).then((found) => {
+    if (found) keepLookup(s, found, getRuntime, canRetry);
+    else if (canRetry) armConsentRetry(s, getRuntime);
+    return found;
+  }).finally(() => {
+    if (service.lookup === lookup) service.lookup = null;
+  });
+  service.lookup = lookup;
+  return lookup;
+}
+
+function keepLookup(s: SessionState, found: ServiceLookup, getRuntime: GetRuntime, canRetry: boolean): void {
+  const service = s.service;
+  service.socket = found.socket;
+  if (found.consent === null && service.consent == null) {
+    logLine("probe service: the tap is older and says nothing of pi's report opt-outs; the service does not count them");
+  }
+  const consent = found.consent ?? {};
+  if (JSON.stringify(consent) !== JSON.stringify(service.consent)) service.isConsentAcked = false;
+  service.consent = consent;
+  void deliverConsent(s, getRuntime, canRetry);
+}
+
+/**
+ * Pi's opt-outs are owed to the machine service until it answers a hello that carries them (N7): while
+ * unknown (no lookup has said), or known and not yet acknowledged. Pi's other hellos never count: they go
+ * to the hook entry's socket, the bypass responder's while tripped (D12), which answers and drops the vote.
+ */
+function isConsentOwed(s: SessionState): boolean {
+  const { consent, isConsentAcked } = s.service;
+  return consent == null || (Object.keys(consent).length > 0 && !isConsentAcked);
+}
+
+/** Pays what `isConsentOwed` says: the hello to the socket pi knows (no Python start), and a lookup
+ *  (`askServiceSocket`'s pace) while unknown or after that socket took nothing (it may have moved). */
+function settleConsent(s: SessionState, getRuntime: GetRuntime, canRetry = true): void {
+  if (!isConsentOwed(s)) return;
+  const service = s.service;
+  if (service.consent != null) void deliverConsent(s, getRuntime, canRetry);
+  if (service.consent != null && !service.isConsentSendFailed) return;
+  if (canRetry) {
+    askServiceSocket(s, getRuntime);
+  } else {
+    const runtime = getRuntime();
+    if (runtime) void startLookup(s, runtime, false);
+  }
+}
+
+/** Says hello with pi's opt-outs straight to the machine service's own socket (the lookup's, never the
+ *  hook entry's); only its answer settles them. A missing socket, a timeout or an error leaves them owed.
+ *  A try that comes while one is under way runs after it, if it failed (to the socket known then). */
+async function deliverConsent(s: SessionState, getRuntime: GetRuntime, canRetry: boolean): Promise<void> {
+  const service = s.service;
+  if (!isConsentOwed(s) || service.consent == null) return;
+  if (service.isConsentSending) {
+    service.consentTryWaiting = { canRetry: canRetry || service.consentTryWaiting?.canRetry === true };
+    return;
+  }
+  service.isConsentSending = true;
+  let answered: Record<string, unknown> | null = null;
+  try {
+    const socket = service.socket;
+    answered = socket
+      ? await callService(socket, ServiceMethod.Status, {}, CONSENT_HELLO_WAIT_MS, serviceDeps(s)).catch(() => null)
+      : null;
+  } finally {
+    service.isConsentSending = false;
+  }
+  const waiting = service.consentTryWaiting;
+  service.consentTryWaiting = null;
+  if (answered) {
+    service.isConsentAcked = true;
+    service.isConsentSendFailed = false;
+    return;
+  }
+  service.isConsentSendFailed = true;
+  if (waiting) return deliverConsent(s, getRuntime, waiting.canRetry);
+  if (canRetry) armConsentRetry(s, getRuntime);
+}
+
+/** After a failed try a session start or a turn made, one more this long later: an idle pi has no next
+ *  event to try at. The retry's own failure waits for the next event (no loop of Python starts). */
+const CONSENT_RETRY_MS = 30_000;
+
+function armConsentRetry(s: SessionState, getRuntime: GetRuntime): void {
+  if (s.service.consentRetry) return;
+  const timer = setTimeout(() => {
+    s.service.consentRetry = null;
+    settleConsent(s, getRuntime, false);
+  }, CONSENT_RETRY_MS);
+  timer.unref?.();
+  s.service.consentRetry = timer;
+}
+
+/** How long the hello that carries pi's consent may take (`deliverConsent`). */
+const CONSENT_HELLO_WAIT_MS = 2000;
 
 /** At most this long, a forwarded session start waits for the socket lookup it needs. */
 const SOCKET_WAIT_MS = 1500;
 
-/** The service's socket, looked up now if unknown (bounded): a forwarded session start needs it. */
+/** The service's socket and the hello's consent, looked up now if unknown (bounded): a forwarded session start needs both. */
 async function waitForSocket(s: SessionState, runtime: TapRuntime): Promise<void> {
-  const found = await Promise.race([
-    lookupServiceSocket(runtime, { execFile: realTrackingExecFile, env: process.env, log: logLine }),
+  await Promise.race([
+    startLookup(s, runtime),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), SOCKET_WAIT_MS).unref?.()),
   ]);
-  if (found) s.service.socket = found;
 }
 
 /** Where a call to the service goes now: the hook entry's socket (the bypass responder's while tripped, D12), else the looked-up one. */
@@ -515,6 +639,14 @@ function getServiceSocket(s: SessionState): string | null {
 
 /** This package's version, for the service's `service.hello`. */
 const PACKAGE_VERSION = packageVersion();
+
+/** What every call to the service says in its hello: this version, and pi's own opt-outs (N7). */
+function serviceDeps(s: SessionState): ForwardDeps {
+  return {
+    clientVersion: PACKAGE_VERSION, log: logLine,
+    consent: () => s.service.consent,
+  };
+}
 
 const READS_POLL_MS = 2000;
 
@@ -667,7 +799,7 @@ async function refreshTrackingStatus(
 ): Promise<boolean> {
   const state = await initializeTrackingState(sessionId, cwd, {
     call: (method, params, waitMs) =>
-      callService(getServiceSocket(s), method, params, waitMs, { clientVersion: PACKAGE_VERSION, log: logLine }),
+      callService(getServiceSocket(s), method, params, waitMs, serviceDeps(s)),
     env: process.env,
     log: logLine,
   });
@@ -819,7 +951,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
   const daemonSkills = readDaemonSkills(resourceRoot);
   const asker = new QuestionAsker(s.questions);
   const forwarder = new Forwarder({
-    state: s.forward, env: process.env, socket: () => s.service.socket, clientVersion: PACKAGE_VERSION, log: logLine,
+    state: s.forward, env: process.env, socket: () => s.service.socket, ...serviceDeps(s),
     // The one thing pi does itself when no service answers: ask the CLI to start one (`ensure`).
     startService: () => {
       if (checkPairing(process.env).paired) ensureService(findCliPython(tapRuntimeDeps()), { spawn: realSpawn, env: process.env, log: logLine });
@@ -969,7 +1101,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
     const inbox = ids.filter((id) => INBOX_ID.test(id));
     if (!inbox.length) return;
     await callService(getServiceSocket(s), "mailbox.delivered", { sid: sessionId, message_ids: inbox, env: boundedHookEnv(process.env) },
-      DELIVERED_WAIT_MS, { clientVersion: PACKAGE_VERSION, log: logLine });
+      DELIVERED_WAIT_MS, serviceDeps(s));
   }
 
   function startReadsPoller(ctx: any): void {
@@ -1040,11 +1172,13 @@ export function prepareExtension(env: ImplEnv): Candidate {
     footerClock.cancel(); // the previous session's (or context's) redraw; this start draws and arms its own
 
     // The service's socket first: everything below asks it. Asked for once found; this event
-    // waits for it, bounded, unless the hook entry names one.
+    // waits for it, bounded, unless the hook entry names one and the hello's consent is known (N7:
+    // a hello before it would leave pi's opt-out uncounted).
     const runtime = resolveTapRuntime(tapRuntimeDeps());
     if (runtime) {
-      askServiceSocket(s, runtime);
-      if (!getServiceSocket(s)) await waitForSocket(s, runtime);
+      askServiceSocket(s, () => runtime);
+      if (!getServiceSocket(s) || s.service.consent == null) await waitForSocket(s, runtime);
+      settleConsent(s, () => runtime);
     }
     // Seeds the ONE durable session signal before any capture-specific early
     // return, then renders that same answer in Pi's persistent footer. Reloads
@@ -1196,7 +1330,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
           ...realDaemonDeps(),
           // `session.finish` on the service itself: the extension spawns no `tap finish`.
           finish: (sid, waitS) => callService(getServiceSocket(s), "session.finish", { sid, wait: waitS },
-            waitS * 1000 + 1000, { clientVersion: PACKAGE_VERSION, log: logLine }),
+            waitS * 1000 + 1000, serviceDeps(s)),
         },
       );
     } catch (err) {
@@ -1314,6 +1448,9 @@ export function prepareExtension(env: ImplEnv): Candidate {
   const onBeforeAgentStart: EventHandler = async (event, ctx) => {
     // Not awaited: the prompt must not wait on a footer read.
     void rereadPendingCapture(ctx, "before_agent_start");
+    // Pi's opt-outs while still owed (N7): a version pi switched to mid-chat (no session start here), a
+    // failed lookup, or a hello the machine service never answered. The runtime only when a lookup runs.
+    if (isConsentOwed(s)) settleConsent(s, () => resolveTapRuntime(tapRuntimeDeps()));
     const sessionId = ctx?.sessionManager?.getSessionId();
     const isTypedSwitch = takeTypedSwitch(sessionId, event?.prompt);
     // `probe session state inline` from a terminal moves the switch on disk

@@ -3,8 +3,9 @@
  *
  *   start      ->  the CLI's own `ensure` (`python -I -m probe.service.client ensure`, detached,
  *                  never waited on), the one `ensure` every client calls (service-only T37)
- *   socket     ->  `tap service socket`, asked once per pi process (`lookupServiceSocket`): it is
- *                  keyed by the OS's machine id, which the Python already knows how to read
+ *   socket     ->  `tap service socket`, asked once per pi process (`lookupService`): it is
+ *                  keyed by the OS's machine id, which the Python already knows how to read;
+ *                  it also says what pi's `service.hello` carries as `consent` (N7)
  *   capture    ->  the service's own (M9): it asks for the session's recorder at pi's session
  *                  start, naming the pi process it verified as the owner, so it sees the session
  *                  end the moment pi exits
@@ -82,7 +83,7 @@ export const SERVICE_API_VERSION = 1;
 /** `protocol.Client.PI`: who this client is to the service. */
 export const SERVICE_CLIENT_PI = "pi"; // harness-literal-ok: an API v1 client kind (the contract), not a harness lookup
 /** `protocol.Method`: what this client sends. */
-export const ServiceMethod = { Hello: "service.hello", HooksRun: "hooks.run" } as const;
+export const ServiceMethod = { Hello: "service.hello", HooksRun: "hooks.run", Status: "service.status" } as const;
 /** `protocol.MAX_HOOK_ENV` / `MAX_HOOK_ENV_VALUE`: what `env` may carry. */
 export const MAX_HOOK_ENV = 200;
 export const MAX_HOOK_ENV_VALUE = 8192;
@@ -97,12 +98,28 @@ export interface SocketLookupDeps {
   platform?: NodeJS.Platform;
 }
 
+/** `service.hello`'s optional `consent` (`wire.HELLO_CONSENT`, N7). */
+export const HELLO_CONSENT = "consent";
+
+/** The names a `consent` may hold (`env.CONSENT_VARS`), and a value's longest (`CONSENT_VALUE_MAX`). */
+const CONSENT_NAMES: ReadonlySet<string> = new Set(["PROBE_TELEMETRY", "PROBE_DIAGNOSTICS", "PROBE_BASE_URL"]);
+const CONSENT_VALUE_MAX = 2048;
+
+/** Where the service listens, and what this process's hello carries as its `consent`. */
+export interface ServiceLookup {
+  socket: string;
+  /** The vote pi's own environment comes to, as the tap read it (`get_opt_outs(get_consent_env)`: the one
+   *  rule every client's hello follows, never worked out again here, and never a URL); null from an
+   *  older tap, which prints none. */
+  consent: Record<string, string> | null;
+}
+
 /**
- * This machine's service socket: `python -m tap service socket` (the tap's copy
- * of `probe.service.paths.socket_path`), or null when it cannot be had (no
- * service on this platform, an older tap without the command). Never rejects.
+ * This machine's service socket and pi's hello `consent`: `python -m tap service socket` (the tap's
+ * copy of `probe.service.paths.socket_path`, run with pi's environment), or null when it cannot be
+ * had (no service on this platform, an older tap without the command). Never rejects.
  */
-export function lookupServiceSocket(runtime: TapRuntime, deps: SocketLookupDeps): Promise<string | null> {
+export function lookupService(runtime: TapRuntime, deps: SocketLookupDeps): Promise<ServiceLookup | null> {
   if (!serviceSupported(deps.platform)) return Promise.resolve(null);
   return new Promise((resolve) => {
     try {
@@ -126,8 +143,10 @@ export function lookupServiceSocket(runtime: TapRuntime, deps: SocketLookupDeps)
           }
           try {
             const last = String(stdout).trim().split("\n").pop() ?? "";
-            const socket = (JSON.parse(last) as { socket?: unknown } | null)?.socket;
-            resolve(typeof socket === "string" && socket.startsWith("/") ? socket : null);
+            const answer = JSON.parse(last) as Record<string, unknown> | null;
+            const socket = answer?.socket;
+            resolve(typeof socket === "string" && socket.startsWith("/")
+              ? { socket, consent: readConsent(answer?.[HELLO_CONSENT]) } : null);
           } catch {
             resolve(null);
           }
@@ -138,6 +157,14 @@ export function lookupServiceSocket(runtime: TapRuntime, deps: SocketLookupDeps)
       resolve(null);
     }
   });
+}
+
+/** A `consent` as the tap printed it, bounded as the service reads one (`_read_consent`); null when absent. */
+function readConsent(value: unknown): Record<string, string> | null {
+  if (value === undefined) return null;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] =>
+    CONSENT_NAMES.has(entry[0]) && typeof entry[1] === "string" && entry[1].length <= CONSENT_VALUE_MAX));
 }
 
 /** One event for `hooks.run`, as the service checks it (`protocol.need_hook_run`). */
