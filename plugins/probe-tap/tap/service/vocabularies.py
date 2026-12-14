@@ -76,6 +76,9 @@ class Cap:
     #: The 5 SDK methods (`handoff.FENCED_SDK_METHODS`) are served to a sandboxed caller (D31, N1): said only to a
     #: hello with `drains_itself` (D-N1-4), and only while all 5 are (`policy`'s assert, D-N1-1). Decision 14.
     SDK_FENCED = "sdk_fenced"
+    #: The drop folder carries `api.call` bodies and answers past 512 KiB as body files (N1-3, D-N1-13): a
+    #: sandboxed SDK that reaches this service only there is served (`sdk_fenced`) only beside it.
+    DROP_BODIES = "drop.bodies.v1"
     #: `api.call` with `stream: true` (the live events' SSE, rl-next W55): a held response whose
     #: body goes into a socket the caller passed, as it comes.
     SDK_RELAY_STREAM = "sdk.relay.stream.v1"
@@ -88,6 +91,7 @@ class Cap:
 CAPS = frozenset({
     Cap.ACTION_SANDBOX, Cap.HOOKS_PROXY, Cap.HOOKS_PROXY_V2, Cap.HOOKS_PROXY_SHIM2,
     Cap.OUTBOX_JOURNAL, Cap.SDK_RELAY, Cap.SDK_RELAY_STREAM, Cap.MESSAGE_PARTIAL, Cap.SDK_FENCED,
+    Cap.DROP_BODIES,
 })
 #: What a delivery service (the SDK's own, `probe.sdk.delivery.service`) serves: the SDK's parts only.
 DELIVERY_CAPS = frozenset({Cap.OUTBOX_JOURNAL, Cap.SDK_RELAY, Cap.SDK_RELAY_STREAM})
