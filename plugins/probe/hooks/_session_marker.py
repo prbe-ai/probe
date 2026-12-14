@@ -4713,7 +4713,8 @@ DECISIONS_FEATURE = "decisions"
 #: Added while the cache says the team has decisions off (D1), to the rules of a chat whose agent records Probe
 #: itself (DECISIONS_LINE_KINDS). Short: every team's note room pays for it (`get_team_note_room`).
 DECISIONS_OFF_RULES_LINE = (
-    "Decisions are off for this team: put choices and approvals in the experiment's note (`probe notes append`)."
+    "Decisions are off for this team: put choices and approvals in the experiment's or project's note "
+    "(`probe notes append`)."
 )
 #: How old the newest cached answer may be and still say decisions are off: older says nothing, so a team that
 #: turns decisions on is never told "off" for the cache's whole keep (TEAM_FEATURES_KEEP_S). What refreshes it: the
@@ -4723,9 +4724,20 @@ DECISIONS_OFF_MAX_AGE_S = 24 * 3600.0
 #: An entry stamped later than this past now (another clock, a bad one) never counts as the newest.
 TEAM_FEATURES_CLOCK_SKEW_S = 300.0
 #: The rules kinds (`_get_rules_kind`) that get it: never `daemon` (the daemon's writer records, and the write gate
-#: refuses the agent's `probe notes append`) nor `inline_read_only` (it records nothing); nor any chat whose state
-#: is read only or off, which a `full` chat can be (`_has_decisions_line`).
+#: refuses the agent's `probe notes append`) nor `inline_read_only` (it records nothing); nor any chat whose agent
+#: may not write now, which a `full` chat can be (`_has_decisions_line`).
 DECISIONS_LINE_KINDS = frozenset({"inline", "full"})
+#: Sent once in place of DECISIONS_OFF_RULES_LINE to a chat that holds that line, once a fresh answer says the team
+#: has decisions on (`_get_decisions_switch`; a day-old answer says nothing). No longer than that line
+#: (`get_team_note_room`).
+DECISIONS_BACK_RULES_LINE = (
+    "Decisions are on again for this team: record choices with `probe decision add`, not in a note."
+)
+#: Joined to the rules' delivery key (`<sid>.rules` `kind`) by the decisions line they carry
+#: (`_get_decisions_key`): a change of it owes the rules again, so learning the team's switch, or the agent gaining
+#: writes, after delivery sends the off line (B2c, B2d), and a fresh answer that they are on sends the correction.
+DECISIONS_OFF_KEY = "+decisions-off"
+DECISIONS_BACK_KEY = "+decisions-back"
 
 
 def get_team_features_path() -> Path:
@@ -4774,9 +4786,15 @@ def _get_active_credentials() -> "list[tuple[str, str]]":
     url = row.get("base_url")
     base = url if isinstance(url, str) and url.strip() else DEFAULT_SERVER
     pairs = [(base, row.get(name)) for name in ("token", "companion_token")]
-    if os.environ.get("PROBE_TOKEN"):
-        pairs.append((os.environ.get("PROBE_BASE_URL") or base, os.environ["PROBE_TOKEN"]))
+    if _get_env_token():
+        pairs.append((os.environ.get("PROBE_BASE_URL") or base, _get_env_token()))
     return [(server, token) for server, token in pairs if isinstance(token, str) and token]
+
+
+def _get_env_token() -> str:
+    """PROBE_TOKEN as the CLI reads it (`settings.read_env_token`): stripped, as a Secret from a file keeps its
+    newline, so the cache key matches the one the CLI wrote; "" when unset or blank."""
+    return (os.environ.get("PROBE_TOKEN") or "").strip()
 
 
 def has_project_previews() -> bool:
@@ -4794,24 +4812,42 @@ def has_project_previews() -> bool:
     return False
 
 
+def _get_cli_credentials() -> "list[tuple[str, str]]":
+    """The server and credentials the chat's `probe` calls go out with: PROBE_TOKEN alone when set, as the CLI
+    picks it over the saved login (`settings.resolve`), whose team may differ (B2a); else the saved ones. A
+    PROBE_TOKEN that is the saved login's own key on its server is that login, daemon key's answers included."""
+    pairs = _get_active_credentials()
+    if not _get_env_token():
+        return pairs
+    server, token = pairs[-1]
+    saved = pairs[:-1]
+    is_saved_login = any(key == token and get_key_server(at) == get_key_server(server) for at, key in saved)
+    return pairs if is_saved_login else pairs[-1:]
+
+
 def has_decisions_off(now: "float | None" = None) -> bool:
-    """Does the cache say the active context's team has decisions off? The newest entry that lists the team's
-    switches answers, whichever of the chat's keys wrote it, and only while it is under DECISIONS_OFF_MAX_AGE_S;
-    a missing, old or unreadable entry says nothing."""
+    """Does the cache say the team the chat's CLI writes to has decisions off (`_get_decisions_switch`)?"""
+    return _get_decisions_switch(now) is False
+
+
+def _get_decisions_switch(now: "float | None" = None) -> "bool | None":
+    """Is the decisions switch on for the team the chat's CLI writes to (`_get_cli_credentials`)? The newest entry
+    that lists the team's switches answers, whichever of those keys wrote it, and only while it is under
+    DECISIONS_OFF_MAX_AGE_S; a missing, old or unreadable entry says nothing (None)."""
     try:
         entries = _load_team_features_file()
-        keys = [get_team_features_key(base, token) for base, token in _get_active_credentials()]
+        keys = [get_team_features_key(base, token) for base, token in _get_cli_credentials()]
     except Exception:  # noqa: BLE001 -- the rules still go out, without the line
-        return False
+        return None
     at_now = time.time() if now is None else now
     listed = [entry for entry in (entries.get(key) for key in keys)
               if isinstance(entry, dict) and isinstance(entry.get("features"), list)
               and (_finite(entry.get("at")) or 0.0) <= at_now + TEAM_FEATURES_CLOCK_SKEW_S]
     if not listed:
-        return False
+        return None
     newest = max(listed, key=lambda entry: _finite(entry.get("at")) or 0.0)
     age = max(0.0, at_now - (_finite(newest.get("at")) or 0.0))  # within the skew: just written
-    return age < DECISIONS_OFF_MAX_AGE_S and DECISIONS_FEATURE not in newest["features"]
+    return DECISIONS_FEATURE in newest["features"] if age < DECISIONS_OFF_MAX_AGE_S else None
 
 
 def save_team_feature(base_url: str, token: str, name: str, is_on: bool, now: "float | None" = None) -> bool:
@@ -4827,17 +4863,50 @@ def save_team_feature(base_url: str, token: str, name: str, is_on: bool, now: "f
     return save_team_features(base_url, token, sorted(features), now=now)
 
 
-def _has_decisions_line(kind: str, state: "str | None") -> bool:
-    """Does this chat get the decisions-off line? A kind that records itself, in a state that may write."""
-    return kind in DECISIONS_LINE_KINDS and state not in (STATE_READ_ONLY, STATE_OFF) and has_decisions_off()
+def _has_decisions_line(kind: str, state: "str | None", session_id: "str | None" = None) -> bool:
+    """Does this chat get the decisions-off line? One whose agent records decisions itself
+    (`_can_record_decisions`), on a team with decisions off."""
+    return kind in DECISIONS_LINE_KINDS and has_decisions_off() and _can_record_decisions(kind, state, session_id)
 
 
-def _get_team_lines(kind: str, state: "str | None") -> str:
-    """The rules lines the team's switches add (the cache) to a `kind` of rules in `state`: previews on,
-    decisions off (`_has_decisions_line`)."""
+def _can_record_decisions(kind: str, state: "str | None", session_id: "str | None") -> bool:
+    """Does this chat's agent record decisions itself now? A kind that records itself, in a state that may write,
+    whose agent may write now (`get_agent_access`, the gates' rule; no session: the kind and state decide). An
+    unreadable access says no: the rules still go out, without a decisions line."""
+    if kind not in DECISIONS_LINE_KINDS or state in (STATE_READ_ONLY, STATE_OFF):
+        return False
+    try:
+        return not session_id or get_agent_access(session_id, state).can_write
+    except Exception:  # noqa: BLE001 -- a hook never fails on it
+        return False
+
+
+def _get_decisions_key(saved_kind: "str | None", held: "str | None", base: str, kind: str, state: "str | None",
+                       session_id: str) -> str:
+    """Which decisions line a delivery of the `base` rules (`kind`) carries, as its key: the off line while this
+    chat gets it (`_has_decisions_line`); the correction (DECISIONS_BACK_RULES_LINE) once the chat `held` the off
+    line, whatever rules it got since, and a fresh answer says decisions are on and its agent records them; else
+    the line the saved delivery of these rules carried (a day-old answer, lost writes: the chat holds it already,
+    and the parts left are cut from the same text); else none."""
+    if _has_decisions_line(kind, state, session_id):
+        return DECISIONS_OFF_KEY
+    if (held == DECISIONS_OFF_KEY and _get_decisions_switch() is True
+            and _can_record_decisions(kind, state, session_id)):
+        return DECISIONS_BACK_KEY
+    for key in (DECISIONS_OFF_KEY, DECISIONS_BACK_KEY):
+        if saved_kind == base + key:
+            return key
+    return ""
+
+
+def _get_team_lines(decisions_key: str = "") -> str:
+    """The rules lines the team's switches add (the cache): previews on, and the decisions line `decisions_key`
+    names (`_get_decisions_key`)."""
     lines = [PREVIEWS_RULES_LINE] if has_project_previews() else []
-    if _has_decisions_line(kind, state):
+    if decisions_key == DECISIONS_OFF_KEY:
         lines.append(DECISIONS_OFF_RULES_LINE)
+    elif decisions_key == DECISIONS_BACK_KEY:
+        lines.append(DECISIONS_BACK_RULES_LINE)
     return "".join("\n" + line + "\n" for line in lines)
 
 
@@ -4849,7 +4918,8 @@ def get_team_note_room() -> int:
     longest = max(len(DAEMON_RULES), len(NO_DAEMON_FULL_RULES), *(
         len(get_inline_rules(is_read_only=is_read_only, has_bridge=has_bridge))
         for is_read_only in (False, True) for has_bridge in (False, True)))
-    team_lines = len("\n" + PREVIEWS_RULES_LINE + "\n") + len("\n" + DECISIONS_OFF_RULES_LINE + "\n")
+    decisions_line = max(len(DECISIONS_OFF_RULES_LINE), len(DECISIONS_BACK_RULES_LINE))
+    team_lines = len("\n" + PREVIEWS_RULES_LINE + "\n") + len("\n\n") + decisions_line
     return RULES_MAX_CHARS - longest - team_lines - len(heading)
 
 
@@ -4885,15 +4955,14 @@ def make_rules_text(session_id: "str | None" = None, state: "str | None" = None,
     (`has_decisions_off`), in a chat whose agent records (DECISIONS_LINE_KINDS). The rules follow the chat's
     state (`_get_rules_kind`), so an inline or daemonless chat never gets `probe ask`; without a session, the
     daemon's. `has_bridge`: as `get_inline_rules`."""
-    return _make_rules_text_for(_get_rules_kind(session_id, state) if session_id else "daemon", has_bridge, state)
+    kind = _get_rules_kind(session_id, state) if session_id else "daemon"
+    decisions_key = DECISIONS_OFF_KEY if _has_decisions_line(kind, state, session_id) else ""
+    return _make_rules_text_for(kind, has_bridge, decisions_key)
 
 
-def _make_rules_text_for(kind: str, has_bridge: bool, state: "str | None" = None) -> str:
-    rules = _get_rules_body(kind, has_bridge) + _get_team_lines(kind, state)
-    try:
-        note = get_team_note_context_path().read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeDecodeError):
-        note = ""
+def _make_rules_text_for(kind: str, has_bridge: bool, decisions_key: str = "") -> str:
+    rules = _get_rules_body(kind, has_bridge) + _get_team_lines(decisions_key)
+    note = _load_team_note()
     if not note:
         return rules.rstrip("\n")
     document = str(get_team_note_document())
@@ -4903,32 +4972,59 @@ def _make_rules_text_for(kind: str, has_bridge: bool, state: "str | None" = None
     return rules + "\n" + piece
 
 
+def _load_team_note() -> str:
+    """The team note the rules end with; "" when there is none or it can't be read."""
+    try:
+        return get_team_note_context_path().read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
 def _get_rules_path(session_id: str) -> Path:
     return sessions_dir() / (session_id + RULES_SUFFIX)
 
 
-def _load_given_rules_state(session_id: str) -> "tuple[int, int | None, str | None]":
+def _load_given_rules_state(session_id: str) -> dict:
+    """`<sid>.rules`, each field checked: `next` (0), `of`, `kind`; `digest`, the text the parts were cut from
+    (`_get_text_digest`); `bridge`, the `has_bridge` they were cut with; `held`, the decisions line the chat was
+    last given whole (DECISIONS_OFF_KEY, DECISIONS_BACK_KEY), kept across rules kinds (an older record: its
+    `kind` says it). Absent or unreadable: None."""
     try:
         given = json.loads(_get_rules_path(session_id).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return 0, None, None
-    index = given.get("next") if isinstance(given, dict) else None
-    total = given.get("of") if isinstance(given, dict) else None
-    kind = given.get("kind") if isinstance(given, dict) else None
-    index = index if isinstance(index, int) and not isinstance(index, bool) and index >= 0 else 0
-    total = total if isinstance(total, int) and not isinstance(total, bool) else None
-    return index, total, kind if isinstance(kind, str) else None
+        given = {}
+    given = given if isinstance(given, dict) else {}
+    index, total, kind = given.get("next"), given.get("of"), given.get("kind")
+    kind = kind if isinstance(kind, str) else None
+    held = given.get("held") if "held" in given else next(
+        (key for key in (DECISIONS_OFF_KEY, DECISIONS_BACK_KEY) if kind and kind.endswith(key)), None)
+    return {
+        "next": index if isinstance(index, int) and not isinstance(index, bool) and index >= 0 else 0,
+        "of": total if isinstance(total, int) and not isinstance(total, bool) else None,
+        "kind": kind,
+        "digest": given.get("digest") if isinstance(given.get("digest"), str) else None,
+        "bridge": given.get("bridge") if isinstance(given.get("bridge"), bool) else None,
+        "held": held if held in (DECISIONS_OFF_KEY, DECISIONS_BACK_KEY) else None,
+    }
 
 
 def _load_given_rules(session_id: str) -> "tuple[int, int | None]":
-    index, total, _kind = _load_given_rules_state(session_id)
-    return index, total
+    given = _load_given_rules_state(session_id)
+    return given["next"], given["of"]
+
+
+def _get_text_digest(text: str) -> str:
+    """A short name for the text a delivery's parts are cut from; any str, lone surrogates too."""
+    import hashlib  # noqa: PLC0415 -- off the status line's path
+
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
 def _get_progress_for_kind(
     index: int, total: "int | None", saved_kind: "str | None", kind: str, *, is_by_hook: bool,
 ) -> "tuple[int, int | None]":
-    """Reset delivery progress whenever the active rules variant changed (e.g. daemon <-> inline)."""
+    """Reset delivery progress whenever the active rules variant changed (e.g. daemon <-> inline), or the
+    decisions line it carries did (`_get_decisions_key`): a part index counts only in the text it was cut from."""
     effective = saved_kind if saved_kind is not None else ("daemon" if is_by_hook else "previews")
     if effective != kind:
         return 0, None
@@ -4947,26 +5043,47 @@ def take_owed_rules(session_id: str, state: "str | None", instruction: "Path | s
     if not valid_session_id(session_id) or state in (None, STATE_OFF):
         return None
     is_by_hook = has_hook_stamp(instruction)
-    team_lines = "" if is_by_hook else _get_team_lines(_get_rules_kind(session_id, state), state).strip("\n")
+    rules_kind = _get_rules_kind(session_id, state)
+    # "previews": the stored kind of the team's lines alone, named before the decisions line joined them. The key
+    # says which decisions line rides along (`_get_decisions_key`), so a change of it owes the rules again.
+    base = rules_kind if is_by_hook else "previews"
+    given = _load_given_rules_state(session_id)
+    index, total, saved_kind = given["next"], given["of"], given["kind"]
+    decisions_key = _get_decisions_key(saved_kind, given["held"], base, rules_kind, state, session_id)
+    team_lines = "" if is_by_hook else _get_team_lines(decisions_key).strip("\n")
     if not is_by_hook and not team_lines:
         return None
-    # "previews": the stored kind of the team's lines alone, named before the decisions line joined them.
-    kind = _get_rules_kind(session_id, state) if is_by_hook else "previews"
-    index, total, saved_kind = _load_given_rules_state(session_id)
+    kind = base + decisions_key
     index, total = _get_progress_for_kind(index, total, saved_kind, kind, is_by_hook=is_by_hook)
     if total is not None and index >= total:
         return None
-    has_bridge = inline_bridge() if inline_bridge is not None and kind.startswith("inline") else True
+    # Only the hook's rules text reads it: a file agent's team lines never ask the CLI.
+    is_inline_by_hook = is_by_hook and rules_kind.startswith("inline")
+    is_mid_delivery = 0 < index < (total or 0) and given["bridge"] is not None
+    if is_mid_delivery:  # the parts left are cut as the first were: a flapping CLI check never re-cuts them
+        has_bridge = given["bridge"]
+    else:
+        has_bridge = inline_bridge() if inline_bridge is not None and is_inline_by_hook else True
     path = _get_rules_path(session_id)
     # Locked: parallel tool calls each run the hook, and two reading part 1 as next would send it twice.
     with _StateLock(session_id, path.with_suffix(RULES_SUFFIX + "-lock")):
-        index, _total, saved_kind = _load_given_rules_state(session_id)
-        index, _total = _get_progress_for_kind(index, _total, saved_kind, kind, is_by_hook=is_by_hook)
+        # Again under the lock, record and switch both: another hook may have delivered since the look above.
+        given = _load_given_rules_state(session_id)
+        index, _total, locked_kind, held = given["next"], given["of"], given["kind"], given["held"]
+        decisions_key = _get_decisions_key(locked_kind, held, base, rules_kind, state, session_id)
+        team_lines = "" if is_by_hook else _get_team_lines(decisions_key).strip("\n")
+        if not is_by_hook and not team_lines:
+            return None
+        kind = base + decisions_key
+        index, _total = _get_progress_for_kind(index, _total, locked_kind, kind, is_by_hook=is_by_hook)
         reserve = len(RULES_LEAD) + len(RULES_PART_OF) + len(RULES_MORE) + 8
-        parts = split_parts(
-            _make_rules_text_for(kind, has_bridge, state) if is_by_hook else team_lines,
-            RULES_PART_CHARS - reserve,
-        )
+        whole_text = _make_rules_text_for(rules_kind, has_bridge, decisions_key) if is_by_hook else team_lines
+        parts = split_parts(whole_text, RULES_PART_CHARS - reserve)
+        # A part index counts only in the text it was cut from: an edit mid-delivery (the team note at the end, a
+        # team line) starts over, so nothing is skipped.
+        text_digest = _get_text_digest(whole_text)
+        if 0 < index < (_total or 0) and given["digest"] not in (None, text_digest):
+            index = 0
         if index >= len(parts):
             return None
         if is_whole:
@@ -4980,7 +5097,13 @@ def take_owed_rules(session_id: str, state: "str | None", instruction: "Path | s
         text = lead + "\n\n" + "".join(parts[index:last]).strip("\n")
         if not is_whole and len(text) > room:
             return None
-        if not _publish_atomically(path, json.dumps({"next": last, "of": len(parts), "kind": kind}) + "\n"):
+        # `held` once the part with the decisions line is given (none: the line left, `held` stays).
+        line = {DECISIONS_OFF_KEY: DECISIONS_OFF_RULES_LINE, DECISIONS_BACK_KEY: DECISIONS_BACK_RULES_LINE}
+        line_at = next((at for at, piece in enumerate(parts) if line.get(decisions_key, "\0") in piece), None)
+        held = decisions_key if line_at is not None and line_at < last else held
+        record = {"next": last, "of": len(parts), "kind": kind, "digest": text_digest, "bridge": has_bridge,
+                  "held": held}
+        if not _publish_atomically(path, json.dumps(record) + "\n"):
             return None
     return text
 
