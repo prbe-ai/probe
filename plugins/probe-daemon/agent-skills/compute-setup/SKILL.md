@@ -31,10 +31,10 @@ Without a current, complete reader, say Probe can't see the queue; never call it
 A run opened before its job starts (`probe exec -- sbatch …`, `kubectl apply`) reads Queued while Probe can't see
 the queue, and Pending once a queue reader sees its job waiting. When the team queues jobs on Slurm or Kubernetes,
 offer the reader as register-gpus.md's step 6 says: Kubernetes, a values file with `queue: {kubernetes: true}`
-passed to `compute connect --values` on a new install, or on a connected cluster the `helm upgrade` of
-register-gpus.md's step 6 (its own context and chart version, its values read into a variable and piped, never a file or a shell trace,
-since they hold the enrollment token; it stops unless they were read; `probe-node`, or `probe-node-reserved` when every GPU
-pool is reserved; chart 0.1.3 or later; without `queue.namespaces` the chart grants, cluster-wide, `list` and `watch` on pods and `get` and `list` on Jobs; with it, those in each named namespace (which must exist: the chart makes a Role in each) plus `list` on pods in `probe-system` (where the reader finds its peers). Either way it grants `list` on nodes cluster-wide. Two opt-ins, off by default, each add only `get` on one kind in those same places, so a queued one deleted reads canceled: `queue.pytorchJobs` on kubeflow.org pytorchjobs, `queue.rayClusters` on ray.io rayclusters (only owners nothing else owns: a RayJob's runs still end untracked); chart 0.1.21 or later; register-gpus.md asks which.); Slurm, `PROBE_NODE_QUEUES=slurm` on the node.sh install of one machine that
+passed to `compute connect --values`, on a new install or a cluster already connected (there its dry run shows one
+`helm upgrade` of the release whose pods run, its own values kept and never shown, only `queue` changed, at the chart
+it runs unless its plan also moves the chart (pods restart); connect never starts a second reader or turns one off; the page's guarded manual `helm upgrade` is only the
+fallback it names); chart 0.1.3 or later; without `queue.namespaces` the chart grants, cluster-wide, `list` and `watch` on pods and `get` and `list` on Jobs; with it, those in each named namespace (which must exist: the chart makes a Role in each) plus `list` on pods in `probe-system` (where the reader finds its peers). Either way it grants `list` on nodes cluster-wide. Two opt-ins, off by default, each add only `get` on one kind in those same places, so one deleted while its pods are pending reads canceled: `queue.pytorchJobs` on kubeflow.org pytorchjobs, `queue.rayClusters` on ray.io rayclusters (only owners nothing else owns: a RayJob's runs still end untracked); chart 0.1.21 or later; register-gpus.md asks which.; Slurm, `PROBE_NODE_QUEUES=slurm` on the node.sh install of one machine that
 runs `squeue`. After, `probe compute queue` must show a current, complete reader for that cluster; if not, say
 Probe can't see its queue.
 
