@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.859.0
+
+- **`finish()` no longer reports a delivered run as `running`.** When the close was delivered but the read after it
+  timed out, `finish()` returned (and kept) the row it had before the close. It now returns the status it delivered
+  with `"row_fresh": False`, warns once, and `run.status` agrees.
+- **A queued tag change no list can hold stops retrying.** A `tag --set` over 32 tags, or a tag over 64 characters,
+  is set aside for you after one refusal instead of retrying for days; an add refused only because the list is full
+  still retries.
+- **Code snapshots under `-W error`, and around rotating logs.** The automatic "recorded where they live" notice no
+  longer aborts `run.snapshot()` when warnings are errors; a log that rotates during capture frees the room it held,
+  so a snapshot that fits is no longer refused; a log that grew past the upload cap is referenced before its scan,
+  so it no longer uses up the scan time other files need.
+- **`probe outbox rename` pairs each checkpoint version with its own upload.** With two refused versions of one file,
+  renaming the older one's fallback renamed the newer bytes; fallbacks now pair by content hash and step.
+- **Codex hook shim cleanup across marketplaces.** `take_out_unrunnable` now also removes untrusted or changed `probe-hooks` / `probe-hooks-2` shims left under Probe's old marketplace name once Codex runs the new one (for example a leftover `probe-hooks@research-os-agent` beside a verified `probe-hooks@probe` while open Codex windows defer the rename), so Codex stops prompting for hook review and `probe doctor` stops reporting unapproved hooks that `probe doctor --fix` cannot approve. Their table and hook keys go in one write with any hook you switched off carried to the new name, never onto a hook the running shim has on, so cleanup never silently switches off the working hooks.
+
 ## 0.858.0
 
 - **A database restart no longer fails a launch.** When Probe answers 503, 502, 504 or 429, these calls now keep retrying, as `probe.init()` does, and say so once on stderr: `probe exec` (opening its run, reading `--parent`, minting the job's token), `probe run token`, and `probe run resume` (reading the run, minting its `--token-ttl` token). They wait up to 240 s by default, long enough for a database restart, e.g. `probe: the Probe API answered 503; probe run token keeps retrying for up to 240s (the launch default; PROBE_INIT_TIMEOUT_SEC sets it)`. A `PROBE_INIT_TIMEOUT_SEC` you set wins; `probe.init()` keeps its 90 s default. A machine that cannot reach Probe at all keeps the quick tries it had before, so `probe exec` on an offline node still starts the job in seconds.
