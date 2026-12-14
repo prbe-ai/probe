@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.868.0
+
+- **WekaFS, PanFS, virtiofs, 9p, CephFS and davfs homes now get the NFS protections, and a home whose file locks stay on one machine is handled.** One list of shared filesystems and one read of the mount table now answer both "is this folder on network storage" and "do file locks here reach the other machines". On NFS mounted `nolock` or `local_lock=`, SMB `nobrl` and the like, the default outbox queues in a per-machine folder (with the existing one-time warning), and auto-update no longer deletes another machine's live run lock and goes ahead under its run (each machine keeps its own entry, refreshed while the run lives).
+
 ## 0.867.0
 
 - **A chat with no person in it records its own Probe work.** A headless run (`claude -p`, `codex exec`, and the print mode of Kimi Code, Cursor and Antigravity) now starts inline at the machine's default level, so its agent records and reads Probe itself instead of being refused and told to ask a researcher who isn't there. The agent's own harness decides there is no person (Claude Code's attended setting, else its command line), never the agent. A default of `off` stays off.
