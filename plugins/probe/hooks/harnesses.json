@@ -24,6 +24,11 @@
       "session_env": "CLAUDE_CODE_SESSION_ID",
       "version_env": "CLAUDE_CODE_VERSION",
       "pid_env": "CLAUDE_PID",
+      "headless_args": [
+        "-p",
+        "--print"
+      ],
+      "attended_env": "CLAUDE_CODE_SESSION_ATTENDED",
       "min_version": [
         2,
         1,
@@ -108,6 +113,18 @@
       "session_env": "CODEX_THREAD_ID",
       "version_env": null,
       "pid_env": null,
+      "headless_args": [
+        "exec",
+        "e",
+        "review"
+      ],
+      "unwatched_args": [
+        "app-server",
+        "exec-server",
+        "mcp-server",
+        "cloud",
+        "remote-control"
+      ],
       "min_version": null,
       "home": {
         "path": ".codex",
@@ -189,6 +206,10 @@
       "session_env": "PI_SESSION_ID",
       "version_env": null,
       "pid_env": null,
+      "headless_args": [
+        "-p",
+        "--print"
+      ],
       "min_version": null,
       "home": {
         "path": ".pi/agent",
@@ -258,6 +279,10 @@
       "session_env": "PROBE_KIMI_SESSION_ID",
       "version_env": null,
       "pid_env": null,
+      "headless_args": [
+        "-p",
+        "--prompt"
+      ],
       "min_version": [
         2,
         1,
@@ -339,6 +364,10 @@
       "session_env": "CURSOR_CONVERSATION_ID",
       "version_env": null,
       "pid_env": null,
+      "headless_args": [
+        "-p",
+        "--print"
+      ],
       "min_version": null,
       "home": {
         "path": ".cursor",
@@ -417,6 +446,11 @@
       "session_env": "ANTIGRAVITY_CONVERSATION_ID",
       "version_env": null,
       "pid_env": null,
+      "headless_args": [
+        "-p",
+        "--print",
+        "--prompt"
+      ],
       "min_version": null,
       "home": {
         "path": ".gemini",

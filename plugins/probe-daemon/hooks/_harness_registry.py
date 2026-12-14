@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -260,10 +260,40 @@ class Harness:
     hook_payload_marker: str | None = None
     #: How it starts a turn for a late answer (WAKE_BY_*): set exactly when it can (`wake`).
     wake_by: str | None = None
+    #: Whole arguments that start it with no person in front of it, a one-shot run (Claude Code's `-p`,
+    #: Codex's `exec`): `is_headless`. Matched anywhere after the command.
+    headless_args: tuple[str, ...] = ()
+    #: A variable the harness sets in its hooks' and shells' environment to say whether a person attends
+    #: the session ("1") or not ("0") (Claude Code: `CLAUDE_CODE_SESSION_ATTENDED`). Read before the argv.
+    attended_env: str | None = None
+    #: More whole arguments whose process runs threads no terminal shows (an app server, a cloud bridge):
+    #: a person may watch them in another app, but no line queued there reaches one (`is_unwatched`).
+    unwatched_args: tuple[str, ...] = ()
     #: Where a desktop app bundles this harness's command, per platform: absolute
     #: (or `~/`) glob patterns, most preferred first (the ChatGPT app's Codex, the
     #: Claude app's Claude Code). Asked only when PATH has no `binary`.
     app_paths: Mapping[str, tuple[str, ...]] | None = None
+
+    def is_headless(self, argv: Sequence[str], env: Mapping[str, str] | None = None) -> bool:
+        """Does the harness say no person is present in this session? Its own attended variable when it
+        sets one, else its process's argv (`headless_args`): a flag anywhere, a subcommand only as the first
+        word past the leading flags, each flag without `=` taken to hold the next word (`codex -C review` is
+        a folder, not `review`; a flag that holds nothing before the subcommand reads as attended). An argv
+        not read is not headless."""
+        attended = (env or {}).get(self.attended_env or "")
+        if attended in ("0", "1"):
+            return attended == "0"
+        if any(arg in self.headless_args for arg in argv[1:] if arg.startswith("-")):
+            return True
+        at = 1
+        while at < len(argv) and argv[at].startswith("-"):
+            at += 1 if "=" in argv[at] else 2
+        return at < len(argv) and argv[at] in self.headless_args
+
+    def is_unwatched(self, argv: Sequence[str]) -> bool:
+        """Does the harness process with this argv run threads no terminal shows (headless, or a server)?
+        A line queued for one would start a turn with no person in front of it. No argv read: unwatched."""
+        return not argv or any(arg in self.headless_args or arg in self.unwatched_args for arg in argv[1:])
 
     def can(self, capability: str) -> bool:
         """Whether this harness has a CAPABILITY_* (unknown means no)."""
@@ -425,6 +455,14 @@ def _app_paths(value: Any, where: str) -> Mapping[str, tuple[str, ...]] | None:
     return out
 
 
+def _parse_words(value: Any, where: str) -> tuple[str, ...]:
+    """A list of non-empty strings."""
+    words = _tuple(value, where)
+    if not all(isinstance(word, str) and word for word in words):
+        raise RegistryError(f"{where} must hold non-empty strings")
+    return words
+
+
 def _str_or_none(value: Any, where: str) -> str | None:
     if value is not None and not isinstance(value, str):
         raise RegistryError(f"{where} must be a string or null")
@@ -522,6 +560,9 @@ def _harness(row: Any, index: int) -> Harness:
         hook_payload_marker=_str_or_none(row.get("hook_payload_marker"), f"{where}.hook_payload_marker"),
         app_paths=_app_paths(row.get("app_paths"), f"{where}.app_paths"),
         wake_by=wake_by,
+        headless_args=_parse_words(row.get("headless_args", []), f"{where}.headless_args"),
+        attended_env=_str_or_none(row.get("attended_env"), f"{where}.attended_env"),
+        unwatched_args=_parse_words(row.get("unwatched_args", []), f"{where}.unwatched_args"),
     )
     if harness.captured and (
         harness.route is None or harness.capture is None or harness.transcripts is None

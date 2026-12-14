@@ -446,9 +446,29 @@ def _seed_tracking_signal() -> None:
         # 2026-09-29: the daemon is the wizard's alone); inline while the team's
         # daemon allowance is spent. Who decided it (`seed_source`): `probe session
         # status` says whether the researcher set the state or it is a machine default.
-        _session_marker.seed_started(session_id, state, source)
+        # A chat no person attends opens inline, or takes the switch of the chat it
+        # was started from (`_find_headless`, Q3 audit 12-13).
+        headless = _find_headless(session_id)
+        if headless is None:
+            _session_marker.seed_started(session_id, state, source)
+        else:
+            _session_marker.seed_started(session_id, state, source, headless=headless)
     except Exception:
         pass
+
+
+def _find_headless(session_id: str) -> "dict | None":
+    """`find_headless_start` for this hook's harness (its registry row says whether a person attends the
+    chat), or None: attended, or a warm host's older `_session_marker` without it."""
+    find = getattr(_session_marker, "find_headless_start", None)
+    if find is None:
+        return None
+    try:
+        hooks = _hook_harness()
+        rows = hooks.registry()
+        return find(session_id, rows.get(hooks.current().id), rows.all())
+    except Exception:
+        return None
 
 
 #: The harness whose hooks do not get the variables it was started with: Codex

@@ -3745,32 +3745,35 @@ def daemon_status(
     return (DAEMON_LIVE, None)
 
 
-def agent_writes_freely(session_id: str, state: "str | None" = None) -> bool:
+def agent_writes_freely(session_id: str, state: "str | None" = None, profile: "str | None" = None) -> bool:
     """May the AGENT make ambient writes in this session right now?
 
     `full` the agent records (`is_agent_recording`), and in a chat outside the daemon profile a `daemon`
     whose lease is not live (degraded). Not `read-only`, not `off`, not `daemon` with a live lease, nor
     a daemon-profile `daemon` at all, nor a daemon-profile `full` with no open inline stretch: its
     profile keeps the team's records the daemon's (both gates' `daemon_profile_allows`) until the
-    researcher's `/probe inline`; `--directed` and a run launch still run.
+    researcher's `/probe inline`; `--directed` and a run launch still run. `profile`: the chat's plugin profile
+    when the caller knows it (the lean hook), else its `.profile` mark.
     """
     if state is None:
         state = session_state(session_id)
     if state == STATE_FULL:
-        return is_agent_recording(session_id, state)
-    if session_profile(session_id) == RECORDER_DAEMON:
+        return is_agent_recording(session_id, state, profile)
+    if (profile or session_profile(session_id)) == RECORDER_DAEMON:
         return False
     status = daemon_status(session_id, state)
     return status is not None and status[0] == DAEMON_DEGRADED
 
 
-def is_agent_recording(session_id: str, state: "str | None" = None) -> bool:
+def is_agent_recording(session_id: str, state: "str | None" = None, profile: "str | None" = None) -> bool:
     """Does the agent record this chat itself, so no daemon profile reserves anything? An open inline
     stretch (`is_inline`, a read-only one too), or a `full` outside the daemon profile. A daemon-profile
-    `full` with no open stretch is closed (anthrogen T15 D7b): only the researcher opens inline (#2323)."""
+    `full` with no open stretch is closed (anthrogen T15 D7b): only the researcher opens inline (#2323), or
+    the chat's start when no person attends it (`seed_started`, Q3 audit 12-13)."""
     if state is None:
         state = session_state(session_id)
-    return is_inline(session_id, state) or (state == STATE_FULL and session_profile(session_id) != RECORDER_DAEMON)
+    return is_inline(session_id, state) or (
+        state == STATE_FULL and (profile or session_profile(session_id)) != RECORDER_DAEMON)
 
 
 #: `probe session status`'s `next_step` for a daemon-profile `full` with no open inline stretch (anthrogen
@@ -3798,21 +3801,62 @@ class AgentAccess:
         self.next_step = next_step
 
 
-def get_agent_access(session_id: str, state: "str | None" = None) -> AgentAccess:
+def get_agent_access(session_id: str, state: "str | None" = None, profile: "str | None" = None) -> AgentAccess:
     """THE rule for "may this chat's agent write, and move its switch": `probe session status`, the CLI's write
     gate, the guard hook and `probe session state` all read it, so they never disagree (anthrogen T15). `state`:
-    the stored one, read when None. A state with no source file reads explicit (`state_source`), so it is the
-    researcher's: the agent moves it only with `--directed`."""
+    the stored one, read when None. `profile`: the chat's plugin profile when the caller knows it (the lean
+    hook, `RECORDER_DAEMON`, though its `.profile` write failed), else its mark. A state with no source file
+    reads explicit (`state_source`), so it is the researcher's: the agent moves it only with `--directed`.
+    Written by ACCESS_RULE_VERSION: a hook whose copy is older than the CLI that last ran in the chat asks
+    that CLI (`is_access_rule_newer`)."""
     if state is None:
         state = session_state(session_id)
-    is_recording = is_agent_recording(session_id, state)
+    is_recording = is_agent_recording(session_id, state, profile)
     can_move = bool(session_id) and is_auto_chat(session_id)
     next_step = None
     if state == STATE_FULL and not is_recording:
         next_step = INLINE_NOT_OPEN_AUTO if can_move else INLINE_NOT_OPEN
     # A `full`'s writes are its recording, read once, so `writes_allowed` and `next_step` never disagree.
-    can_write = is_recording if state == STATE_FULL else agent_writes_freely(session_id, state)
+    can_write = is_recording if state == STATE_FULL else agent_writes_freely(session_id, state, profile)
     return AgentAccess(is_recording, can_write, can_move, next_step)
+
+
+#: The version of `get_agent_access`'s rule: raise it with any change to what it answers for files on disk.
+#: The CLI stamps it in each chat it runs in (`stamp_access_rule`, `<sid>.rule`), and a hook whose copy of
+#: this file is older asks that CLI (`probe session status --json`) instead of guessing (D6, audit 12-13):
+#: the plugin and the CLI update apart.
+ACCESS_RULE_VERSION = 1
+ACCESS_RULE_SUFFIX = ".rule"
+
+
+def get_access_rule_path(session_id: str) -> Path:
+    return state_path(session_id).with_suffix(ACCESS_RULE_SUFFIX)
+
+
+def read_access_rule(session_id: str) -> int:
+    """The newest rule version a CLI stamped in this chat; 0 when none or unreadable."""
+    try:
+        text = get_access_rule_path(session_id).read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return 0
+    return int(text) if text.isascii() and text.isdigit() else 0
+
+
+def stamp_access_rule(session_id: "str | None") -> bool:
+    """The CLI, before a command in a chat: stamp this copy's ACCESS_RULE_VERSION, raising it only (an older
+    CLI on the same machine never hides a newer one). True when it wrote; never raises."""
+    try:
+        if not valid_session_id(session_id) or read_access_rule(session_id) >= ACCESS_RULE_VERSION:
+            return False
+        return _publish_atomically(get_access_rule_path(session_id), "%d\n" % ACCESS_RULE_VERSION)
+    except Exception:  # noqa: BLE001 -- a stamp never costs the command
+        return False
+
+
+def is_access_rule_newer(session_id: str) -> bool:
+    """Was this chat last judged by a CLI whose rule is newer than this copy's? Then this copy's
+    `get_agent_access` may answer what that CLI would not: ask it."""
+    return valid_session_id(session_id) and read_access_rule(session_id) > ACCESS_RULE_VERSION
 
 
 #: How the agent reads a `[Probe]` message (a hint, an answer, the researcher's dashboard message): the DAEMON
@@ -5169,6 +5213,9 @@ INLINE_SHOWN_SUFFIX = ".inline-shown"
 INLINE_FROM = (STATE_DAEMON, STATE_READ_ONLY, STATE_OFF)
 #: The marker `reason` of a stretch a spent daemon allowance opened (`inline_on_budget`, `_publish_budget_marker`).
 BUDGET_INLINE_REASON = "budget_exhausted"
+#: The marker `reason` of a stretch a headless chat opened at its start (`seed_started`, Q3 audit 12-13): its
+#: harness says no person is present, so nobody could type `/probe inline`.
+HEADLESS_INLINE_REASON = "headless"
 INLINE_DISPLAY = INLINE_STATE_DISPLAY[STATE_FULL]
 #: The skills an inline agent records by (the main agent's versions), shipped as
 #: plain files in the lean plugin's `inline/` folder (`make sync-daemon-plugin`;
@@ -5278,8 +5325,8 @@ def inline_marker(session_id: str) -> "dict | None":
         if data["mode"] not in (STATE_FULL, STATE_READ_ONLY):
             return None
         marker["mode"] = data["mode"]
-    if data.get("reason") == BUDGET_INLINE_REASON:
-        marker["reason"] = BUDGET_INLINE_REASON
+    if data.get("reason") in (BUDGET_INLINE_REASON, HEADLESS_INLINE_REASON):
+        marker["reason"] = data["reason"]
     if "until" in data:
         until = _finite(data.get("until"))
         if until is None or until < since:
@@ -5443,13 +5490,18 @@ def inline_on_budget(session_id: str, expected_state: str, now: "float | None" =
         return True
 
 
-def seed_started(session_id: str, default: str, where: str, agent: "str | None" = None) -> bool:
+def seed_started(session_id: str, default: str, where: str, agent: "str | None" = None,
+                 headless: "dict | None" = None) -> bool:
     """Seed a chat Probe's hooks started (the session-start hook, `probe session initialize`): its state from
     `default` by who records (`seed_state`), its source by where that default came from (`seed_source(where)`).
     While the team's daemon allowance is spent a daemon seed starts inline (`get_budget_inline_state`), marker
-    first. True when this call seeded it."""
+    first. A chat no person attends (`headless`, `find_headless_start`) opens inline by itself, or takes the
+    switch of the chat it was started from (`_seed_headless_locked`). True when this call seeded it."""
     state = seed_state(session_id, default, agent)
     source = seed_source(where)
+    if headless is not None:
+        with _StateLock(session_id):
+            return _seed_headless_locked(session_id, state, source, headless)
     if get_budget_inline_state(session_id, state) is None:
         return set_session_state_if_absent(session_id, state, source=source)
     with _StateLock(session_id):
@@ -5470,6 +5522,66 @@ def _seed_started_locked(session_id: str, state: str, source: "str | None") -> b
     if not _publish_budget_marker(session_id, state, budget, None):
         return set_session_state_if_absent(session_id, state, source=source)
     if set_session_state_if_absent(session_id, budget, source=source):
+        return True
+    _remove_inline_marker(session_id)
+    return False
+
+
+def _seed_headless_locked(session_id: str, state: str, source: "str | None", headless: dict) -> bool:
+    """`seed_started` for a chat no person attends (Q3, audit 12-13), the chat's `_StateLock` held.
+
+    Started from inside another chat (`nested`): its switch, as `_seed_child_locked` takes it, when Probe reads
+    the parent's; else seeded as any chat, never opened by itself. Else, in the daemon profile, a seed that
+    records or reads opens inline at that level, as `/probe inline` would: nobody is there to type it. The agent
+    profile's own `full` already records."""
+    if session_state(session_id) is not None:
+        return False
+    parent = headless.get("parent")
+    parent_state = session_state(parent) if parent else None
+    if parent_state is not None:
+        return _seed_child_locked(session_id, state, source, parent, parent_state)
+    if parent or headless.get("nested"):
+        return _seed_started_locked(session_id, state, source)
+    if session_profile(session_id) != RECORDER_DAEMON or state not in (STATE_DAEMON, STATE_FULL, STATE_READ_ONLY):
+        return _seed_started_locked(session_id, state, source)
+    return _open_headless_locked(session_id, state, STATE_READ_ONLY if state == STATE_READ_ONLY else STATE_FULL,
+                                 source)
+
+
+def _seed_child_locked(session_id: str, state: str, source: "str | None", parent: str, parent_state: str) -> bool:
+    """A headless chat started from inside `parent` (R5, audit 12-13): the parent's stored state and its open
+    inline stretch, or the child's own state when its launch named one that records less (`PROBE_SESSION_STATE`
+    `off`, or `read-only` under a parent that isn't off): a daemon or quota handoff never takes it past the parent.
+    Never more writing than the parent has, decided before anything is published, and the agent moves the
+    child's switch only where the parent's agent may move the parent's: a closed chat can't write through a child."""
+    parent_access = get_agent_access(parent, parent_state)
+    if source == SOURCE_EXPLICIT and (state == STATE_OFF or (state == STATE_READ_ONLY and parent_state != STATE_OFF)):
+        seed, mode = state, None  # the child's own launch records less: kept (more is never the child's to take)
+    else:
+        seed = parent_state
+        mode = parent_state if parent_access.is_recording and parent_state in (STATE_FULL, STATE_READ_ONLY) else None
+    if not parent_access.can_move_switch:
+        source = SOURCE_EXPLICIT  # the parent's agent may not move its switch, so the child's may not either
+    if mode is not None:
+        return _open_headless_locked(session_id, parent_state, mode, source)
+    if get_agent_access(session_id, seed).can_write and not parent_access.can_write:
+        seed = STATE_READ_ONLY  # this chat's profile would write where the parent can't
+    return set_session_state_if_absent(session_id, seed, source=source)
+
+
+def _open_headless_locked(session_id: str, from_state: str, mode: str, source: "str | None") -> bool:
+    """Seed `mode` (`full` or `read-only`) as an open inline stretch from `from_state`, reason headless: the marker
+    first, as every inline move. Outside the daemon profile the state alone (no marker: nothing reserves it)."""
+    if session_profile(session_id) != RECORDER_DAEMON:
+        return set_session_state_if_absent(session_id, mode, source=source)
+    stale = inline_marker(session_id)
+    if stale is not None and "until" in stale and not _log_inline_interval(session_id, stale, stale["until"]):
+        return False  # overwriting it would hand that stretch back to the daemon
+    marker = {"from": from_state if from_state in INLINE_FROM else STATE_OFF, "since": time.time(), "mode": mode,
+              "reason": HEADLESS_INLINE_REASON}
+    if not _publish_atomically(inline_path(session_id), json.dumps(marker) + "\n"):
+        return set_session_state_if_absent(session_id, from_state, source=source)
+    if set_session_state_if_absent(session_id, mode, source=source):
         return True
     _remove_inline_marker(session_id)
     return False
@@ -7622,8 +7734,13 @@ def _ancestors(pid: "int | None" = None) -> "list[tuple[int, str, str]]":
     return chain
 
 
+#: A release asset named for its target (`codex-x86_64-unknown-linux-musl`) is that harness's binary too.
+_TARGET_SUFFIX = ("-x86_64-", "-aarch64-", "-arm64-")
+
+
 def _titled(title: str, wanted: str) -> bool:
-    return os.path.basename(title) == wanted or title == wanted
+    base = os.path.basename(title)
+    return base == wanted or title == wanted or any(base.startswith(wanted + suffix) for suffix in _TARGET_SUFFIX)
 
 
 #: The machine's own pid namespace: the kernel gives it this fixed inode (PROC_PID_INIT_INO).
@@ -7908,6 +8025,16 @@ def harness_process(
     return None
 
 
+def _read_process_record(pid: int, start: str, harness: str) -> "str | None":
+    """The chat `harness`'s hook recorded for that exact process (`record_harness_process`), or None."""
+    try:
+        data = json.loads(_process_record_path(pid, start).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    session_id = data.get("session_id") if isinstance(data, dict) and data.get("harness") == harness else None
+    return session_id if valid_session_id(session_id) else None
+
+
 def _any_harness_process_record() -> bool:
     """Whether any harness process is recorded here (`record_harness_process`)."""
     try:
@@ -7941,6 +8068,117 @@ def harness_process_session(
     return None
 
 
+
+
+# ---------------------------------------------------------------------------
+# A CHAT NO PERSON ATTENDS (Q3, audit 12-13), read once, at its start.
+#
+# The harness decides "no person", never the agent: its registry row answers
+# `is_headless` (Claude Code's own attended variable, else `-p` / `--print`;
+# Codex's `exec`). A headless chat started from inside another chat (an agent
+# shelling out to `claude -p` or `codex exec`) is that chat's child: the
+# harness process was launched from the parent's shell, so its own launch
+# environment carries the parent's session variable (every harness puts it in
+# the shells it starts). Where that cannot be read (no /proc) the hook's own
+# environment names a parent of another harness; failing both, a harness
+# process above this one says there is a parent Probe cannot name.
+# ---------------------------------------------------------------------------
+
+
+def _read_argv(pid: int) -> "list[str]":
+    """A process's argv (Linux /proc, else one `ps`), or [] when unreadable. Off Linux the
+    command line is split at spaces, and only its leading flags are kept."""
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            return [part.decode("utf-8", "replace") for part in fh.read().split(b"\0") if part]
+    except OSError:
+        pass
+    if os.path.isdir("/proc/self"):
+        return []
+    import subprocess  # noqa: PLC0415 -- only off Linux
+
+    try:
+        out = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)],  # noqa: S603,S607
+                             capture_output=True, text=True, timeout=3, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    # Split at spaces, a prompt's words read as arguments, and a subcommand can't be told from a prompt's first
+    # word: keep only the leading flags (`claude -p` reads; `codex exec` off Linux reads as attended).
+    words = out.split()
+    first = next((at for at, word in enumerate(words[1:], 1) if not word.startswith("-")), len(words))
+    return words[:first]
+
+
+def _get_harness_titles(row: object) -> "tuple[str, ...]":
+    return tuple(t for t in (getattr(row, "binary", None), getattr(row, "process_title", None)) if t)
+
+
+def _find_harness_pid(harness: object, env: "dict | os._Environ") -> "int | None":
+    """The pid of the harness process running this hook: the variable it sets to its own pid
+    (`pid_env`) for a harness that sets one, else the nearest ancestor titled as it is."""
+    pid_env = getattr(harness, "pid_env", None)
+    if pid_env:
+        named = env.get(pid_env) or ""
+        return int(named) if named.isascii() and named.isdigit() and int(named) > 1 else None
+    titles = _get_harness_titles(harness)
+    for pid, _start, title in _ancestors():
+        if any(_titled(title, wanted) for wanted in titles):
+            return pid
+    return None
+
+
+def _find_process_harness(harnesses: "tuple | list", pid: int, title: str, launched: "dict | None") -> list:
+    """The harness row the process `pid` (titled `title`) runs, as a list of at most one: its title first, then the
+    pid a harness put in its shells' `pid_env` (Claude Code run as `node .../cli.js` sets `CLAUDE_PID`), as
+    `launched` carries it. A title wins: an inherited pid variable can name a process of another harness."""
+    for row in harnesses:
+        if any(_titled(title, wanted) for wanted in _get_harness_titles(row)):
+            return [row]
+    for row in harnesses:
+        pid_env = getattr(row, "pid_env", None)
+        if pid_env and launched and launched.get(pid_env) == str(pid):
+            return [row]
+    return []
+
+
+def find_headless_start(
+    session_id: str, harness: object, harnesses: "tuple | list", env: "dict | None" = None
+) -> "dict | None":
+    """From a hook at a chat's start: None when a person attends it (its harness's registry row,
+    `harness.is_headless`), else `{"parent": <chat id> | None, "nested": bool}`: the chat it was
+    started from, and whether it was started from inside one at all (`nested` with no `parent`: a
+    chat Probe cannot name). `harness` is the current registry row, `harnesses` every row. Never raises."""
+    try:
+        values = os.environ if env is None else env
+        pid = _find_harness_pid(harness, values)
+        argv = _read_argv(pid) if pid is not None else []
+        if not harness.is_headless(argv, values):
+            return None
+        own = getattr(harness, "session_env", None)
+        launched = process_environ(pid) if pid is not None else None
+        above = _ancestors(pid)[1:] if pid is not None else []
+        found = next(((row, above_pid, start) for above_pid, start, title in above for row in _find_process_harness(
+            harnesses, above_pid, title, launched)), None)
+        nearest = found[0] if found is not None else None
+        # The nearest harness above started this one: only its variable names the parent (an outer chat's
+        # is inherited through it). With none in sight, any harness's variable, in registry order.
+        if nearest is not None:
+            names = [nearest.session_env] if getattr(nearest, "session_env", None) else []
+        else:
+            names = [row.session_env for row in harnesses if getattr(row, "session_env", None)]
+        # The launch environment names the parent whatever its harness; the hook's own has this
+        # harness's variable set to this chat, so there only another harness's names one.
+        source, wanted = (launched, names) if launched is not None else (values, [n for n in names if n != own])
+        for name in wanted:
+            parent = source.get(name)
+            if parent != session_id and valid_session_id(parent):
+                return {"parent": parent, "nested": True}
+        recorded = _read_process_record(found[1], found[2], nearest.id) if found is not None else None
+        if recorded is not None and recorded != session_id:
+            return {"parent": recorded, "nested": True}  # a harness that exports no id (Kimi Code): its hook's record
+        return {"parent": None, "nested": nearest is not None}
+    except Exception:  # noqa: BLE001 -- a hook must never break; an unread start is attended
+        return None
 # ---------------------------------------------------------------------------
 # `.probe.config`, removed 2026-11-04: one notice when an old file is found
 # ---------------------------------------------------------------------------

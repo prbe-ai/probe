@@ -2602,9 +2602,9 @@ def _deny_daemon_profile(payload: dict, session_id: str) -> None:
     if _refuse_for_the_harness(payload):
         return
     state = _state(session_id, _payload_cwd(payload))
-    # A lean-plugin chat is the daemon profile's even when its `.profile` write failed, so the agent records it
-    # only in an open inline stretch: `get_agent_access`'s answer for that profile (anthrogen T15 D7b).
-    inline = _session_marker.is_inline(session_id, state)
+    # The one rule (`get_agent_access`, F8 audit 12-13): the agent records this chat itself, an open inline stretch
+    # in this profile (anthrogen T15 D7b), or what a newer CLI says when it judged the chat last (D6).
+    inline = _get_access(session_id, state).is_recording
     # Every state: the switch moves only by `session state <target> --directed`, and
     # what records less only with `--directed` (T2, T3). Off and inline answer the
     # switch as the switch; otherwise a typed `/probe` may have moved it already.
@@ -2686,6 +2686,50 @@ def _refuse_off_profile(payload: dict, session_id: str) -> bool:
             _refuse(text)
             return True
     return False
+
+
+#: The CLI gets this long to answer `session status` for a chat a newer rule judged (its start is most of it),
+#: well inside the guard's own 5 s budget (`routes.json`), so this copy still answers when it is slow.
+ACCESS_CLI_TIMEOUT_S = 3.0
+
+
+def _get_access(session_id: str, state: "str | None") -> object:
+    """`get_agent_access` for a lean-plugin chat: the daemon profile's, even when its `.profile` write failed.
+    A chat a CLI with a newer rule stamped (`is_access_rule_newer`) is that CLI's to judge: it is asked
+    (`probe session status --json`), and this copy answers only when it cannot say. The CLI reads the profile
+    from the chat's mark, so it is asked only when that mark says daemon. A warm host may hold an older
+    `_session_marker` without the stamp: its open stretch, as that copy judged."""
+    marker = _session_marker
+    if getattr(marker, "is_access_rule_newer", None) is None:
+        return _Access(marker.is_inline(session_id, state))
+    if marker.is_access_rule_newer(session_id) and marker.session_profile(session_id) == marker.RECORDER_DAEMON:
+        asked = _ask_cli_access(session_id)
+        if asked is not None:
+            return asked
+    return marker.get_agent_access(session_id, state, profile=marker.RECORDER_DAEMON)
+
+
+class _Access:
+    __slots__ = ("is_recording",)
+
+    def __init__(self, is_recording: bool) -> None:
+        self.is_recording = is_recording
+
+
+def _ask_cli_access(session_id: str) -> "_Access | None":
+    """What the machine's CLI says of the chat (`agent_records`), or None when it cannot be asked."""
+    import subprocess  # noqa: PLC0415 -- only when the CLI's rule is newer than this copy's
+
+    try:
+        probe = _hook_harness().load_sibling("version_check")._probe_bin()
+        out = subprocess.run([probe, "session", "status", "--json", "--session", session_id],  # noqa: S603
+                             capture_output=True, text=True, timeout=ACCESS_CLI_TIMEOUT_S, stdin=subprocess.DEVNULL)
+        lines = (out.stdout or "").strip().splitlines()
+        shown = json.loads(lines[-1]) if out.returncode == 0 and lines else None
+    except Exception:  # noqa: BLE001 -- no CLI, a slow one or no JSON: this copy judges
+        return None
+    recording = shown.get("agent_records") if isinstance(shown, dict) else None
+    return _Access(recording) if isinstance(recording, bool) else None
 
 
 def _cli_judges_off(session_id: str) -> bool:
