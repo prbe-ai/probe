@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.869.0
+
+- **`probe.finish()` ends the job's run token.** A run-token job on a `leases` run whose close stored every write and
+  ended `completed` asks the server, as its last request (after the log of what printed after `finish()`), to stop its token; the server does it only once every
+  other writer has ended. A failed, stopped or preempted job, or one that finished with writes still queued, never
+  asks. Token hints say to run `probe run resume <run> --checkpoint none --print` once the job has stopped, from a
+  signed-in shell, and name a run whose slug is not plain by its id.
+
 ## 0.868.0
 
 - **WekaFS, PanFS, virtiofs, 9p, CephFS and davfs homes now get the NFS protections, and a home whose file locks stay on one machine is handled.** One list of shared filesystems and one read of the mount table now answer both "is this folder on network storage" and "do file locks here reach the other machines". On NFS mounted `nolock` or `local_lock=`, SMB `nobrl` and the like, the default outbox queues in a per-machine folder (with the existing one-time warning), and auto-update no longer deletes another machine's live run lock and goes ahead under its run (each machine keeps its own entry, refreshed while the run lives).
