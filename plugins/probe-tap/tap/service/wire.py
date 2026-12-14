@@ -232,9 +232,22 @@ def request(id_: Any, method: str, params: dict | None = None) -> dict:
     return {"jsonrpc": JSONRPC, "id": id_, "method": method, "params": params or {}}
 
 
-def build_hello(client: str, client_version: str, *, is_keepalive: bool = False, environ=None) -> dict:
+#: `service.hello`'s optional fields (N7, N1): an older service or client neither sends nor reads them.
+#: Params: the caller's report opt-outs (`env.HELLO_CONSENT`); an SDK that sends its own queue when a drain ask is
+#: answered `drain_in_process`, and the API it sends to (`sends_to`: the service says `sdk_fenced` only for an
+#: API its relay sends a sandbox to). Answer, to a `drains_itself` hello: is this connection's caller sandboxed?
+HELLO_DRAINS_ITSELF = "drains_itself"
+HELLO_SENDS_TO = "sends_to"
+HELLO_FENCED = "fenced"
+HELLO_FIELDS = frozenset({"consent", HELLO_DRAINS_ITSELF, HELLO_SENDS_TO, HELLO_FENCED})
+
+
+def build_hello(client: str, client_version: str, *, is_keepalive: bool = False, environ=None,
+                does_drain_itself: bool = False, sends_to: str | None = None) -> dict:
     """`service.hello`'s params: who calls, and its report opt-outs (`consent`, N7) from `environ`
-    (default this process's), so the machine service never reports past a caller that said no."""
+    (default this process's), so the machine service never reports past a caller that said no.
+    `does_drain_itself`: an SDK that sends its own queue from a sandbox (N1, D-N1-4), to the API `sends_to`.
+    """
     import os
 
     from .env import HELLO_CONSENT, get_consent_env
@@ -242,6 +255,10 @@ def build_hello(client: str, client_version: str, *, is_keepalive: bool = False,
     parameters: dict[str, Any] = {"client": client, "client_version": client_version or "unknown", "api": API_VERSION}
     if is_keepalive:
         parameters["keepalive"] = True
+    if does_drain_itself:
+        parameters[HELLO_DRAINS_ITSELF] = True
+        if sends_to:
+            parameters[HELLO_SENDS_TO] = sends_to
     consent = get_consent_env(os.environ if environ is None else environ)
     if consent:
         parameters[HELLO_CONSENT] = consent
