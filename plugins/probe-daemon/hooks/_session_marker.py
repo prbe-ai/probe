@@ -2152,11 +2152,14 @@ def get_every_page_deny(session_id: "str | None") -> str:
 
 #: What the papers hook answers a paper-type web search it holds (`papers_hook.py`):
 #: at most once per `PAPER_FIND_WINDOW_S`, and never after `probe paper find` ran
-#: inside it. Richard approved the wording 2026-10-12.
+#: inside it. Richard approved the wording 2026-10-12. Its last sentence (C1): a sandbox
+#: that may not write the drop folder gets exit 69 from every `probe`; Probe's hosted MCP
+#: needs no local service, and a held search runs when asked again (the hold stamp).
 PAPER_SEARCH_HOLD = (
     "Probe searches research papers, so this web search was held. Run "
     '`probe paper find "<the question as a sentence>"` first. After that, web searches run '
-    f"normally for {PAPER_FIND_WINDOW_S // 60} minutes."
+    f"normally for {PAPER_FIND_WINDOW_S // 60} minutes. If your sandbox stops `probe paper find` "
+    "(exit 69), use the `find_papers` tool of Probe's MCP server if you have it, else run this web search again."
 )
 
 

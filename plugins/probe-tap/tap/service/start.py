@@ -626,18 +626,18 @@ _FENCED = "fenced"
 
 def _reach(timeout: float) -> str | None:
     """RUNNING when something listens on the socket, _FENCED when a sandbox refuses it to this
-    process (EPERM / EACCES) or hides this machine's folder from it (`_is_folder_hidden`), else None. A private-folder
+    process (EPERM / EACCES) or hides this machine's folder from it (`is_folder_hidden`), else None. A private-folder
     refusal (a PermissionError with no errno) is None."""
     try:
         Connection.open(timeout).close()
     except PermissionError as exc:
-        return _FENCED if exc.errno in (errno.EPERM, errno.EACCES) or _is_folder_hidden() else None
+        return _FENCED if exc.errno in (errno.EPERM, errno.EACCES) or is_folder_hidden() else None
     except OSError:
-        return _FENCED if _is_folder_hidden() else None
+        return _FENCED if is_folder_hidden() else None
     return Ensured.RUNNING
 
 
-def _is_folder_hidden() -> bool:
+def is_folder_hidden() -> bool:
     """Has a sandbox hidden this machine's service folder from this process? It mounts something
     else over it (an empty tmpfs): the folder is on another device than the folder holding it. A
     machine no service ran on yet has no folder at all, and that one spawns."""
