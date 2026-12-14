@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.863.0
+
+- **A daemon upload over 64 MiB no longer runs into its command limit.** Inside the Probe daemon's jail, a file sent in parts stops before the daemon's 180 s limit for one command, cancels its server upload only when the server says parts are missing (it keeps one the server holds whole, and leaves one that may still finish) and asks the user to run the same `probe artifact add` in their own terminal.
+- **Sandboxed training jobs record through the machine's Probe service.** A job under `setpriv --no-new-privs`, in
+  its own network or mount namespace, or in a container with the service's socket mounted is now served the
+  SDK's methods by the machine service instead of starting a Probe service of its own: the job's own process
+  sends its queue through the service, `finish()` waits for it there, and a job with no network still records.
+  From a sandbox the service sends only to the Probe API and the storage it hands out, and only with a key of
+  the team this computer is signed in to; writes made with another team's key wait on disk.
+- **`probe pane push` says when a pane was saved but its browser check ran out of time.** A newer server answers
+  `check.status: "published_unverified"` for that push, and the CLI now prints "Warning: saved and live, but the
+  browser check ran out of time; the pane may still fail to draw." instead of nothing.
+
 ## 0.862.0
 
 - **Daemon session reads leave the machine's outbox alone.** `probe session home show|set|clear` and `probe session status`, run by the daemon outside its jail, now get an empty outbox of their own, so the CLI's every-command check can no longer lift the machine's paused outbox or start sending its queue, and the daemon no longer takes their answer as a sign to send its own kept writes. On a full disk the two reads still answer, on an outbox that holds nothing; `set` and `clear` are not run. Naming the daemon's own session (`--session <its id>`) reads the saved run home instead of `run_home: null`.
