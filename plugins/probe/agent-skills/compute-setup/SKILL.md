@@ -26,6 +26,18 @@ pending when you finish is a blocker: say so in your final message, never report
 work whatever the Probe switch says.
 Without a current, complete reader, say Probe can't see the queue; never call it empty.
 
+## Queued jobs
+
+A run opened before its job starts (`probe exec -- sbatch …`, `kubectl apply`) reads Queued while Probe can't see
+the queue, and Pending once a queue reader sees its job waiting. When the team queues jobs on Slurm or Kubernetes,
+offer the reader as register-gpus.md's step 6 says: Kubernetes, a values file with `queue: {kubernetes: true}`
+passed to `compute connect --values` on a new install, or on a connected cluster the `helm upgrade` of
+register-gpus.md's step 6 (its own context and chart version, its values read into a variable and piped, never a file or a shell trace,
+since they hold the enrollment token; it stops unless they were read; `probe-node`, or `probe-node-reserved` when every GPU
+pool is reserved; chart 0.1.3 or later; without `queue.namespaces` the chart grants, cluster-wide, `list` and `watch` on pods and `get` and `list` on Jobs; with it, those in each named namespace (which must exist: the chart makes a Role in each) plus `list` on pods in `probe-system` (where the reader finds its peers). Either way it grants `list` on nodes cluster-wide.); Slurm, `PROBE_NODE_QUEUES=slurm` on the node.sh install of one machine that
+runs `squeue`. After, `probe compute queue` must show a current, complete reader for that cluster; if not, say
+Probe can't see its queue.
+
 ## Use the queue
 
 Submit through the team's queue the way `instrument-code` says, so each job records its run. Cancel only jobs
