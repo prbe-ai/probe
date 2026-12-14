@@ -281,6 +281,51 @@ def drop_fence_endpoint_names(env: dict) -> dict:
 #: an older registrant, which then counts as "no".
 REPORT_ENV = "report_env"
 _REPORTS_OFF = frozenset({"off", "0", "false", "no", "disabled"})
+#: The variables a report's consent reads (`report_policy`), never more of an environment.
+CONSENT_VARS = ("PROBE_TELEMETRY", "PROBE_DIAGNOSTICS", "PROBE_BASE_URL")
+#: `service.hello`'s optional `consent` (N7): the caller's own CONSENT_VARS that are set. The machine
+#: service keeps a caller's opt-out as a voter (`watch.CallerVotes`); an older service ignores it.
+HELLO_CONSENT = "consent"
+#: One value's longest: a longer switch is cut to it, a longer backend sent as OVERLONG_BASE_URL.
+CONSENT_VALUE_MAX = 2048
+#: What a caller's backend past CONSENT_VALUE_MAX is sent as: not Probe's hosted one, so a no (fail closed).
+OVERLONG_BASE_URL = "unreadable:too-long"
+#: What every child the service starts for the machine carries (`analytics.WORKER_SURFACE_ENV`, S4): its
+#: switches are the service's own doing (the login shell's and the voters' noes), so it votes nothing, or
+#: one no would renew itself through each drainer started in its window.
+SERVICE_CHILD_ENV = ("PROBE_TELEMETRY_SURFACE", "service")
+#: What a process Probe starts with its own switches off carries (an update's smoke test, a daemon's
+#: command): that `off` is Probe's doing, not the person's, so it votes nothing either.
+SKIP_VOTE_ENV = ("PROBE_CONSENT_VOTE", "skip")
+
+
+def get_consent_env(environ) -> dict:
+    """The CONSENT_VARS `environ` sets, as `service.hello`'s `consent` carries them; none for a process
+    Probe set the switches of (SERVICE_CHILD_ENV, SKIP_VOTE_ENV)."""
+    if any(environ.get(name) == value for name, value in (SERVICE_CHILD_ENV, SKIP_VOTE_ENV)):
+        return {}
+    return {name: _cut_consent_value(name, environ[name]) for name in CONSENT_VARS
+            if isinstance(environ.get(name), str)}
+
+
+def _cut_consent_value(name: str, value: str) -> str:
+    """A switch as read (`strip`), cut to CONSENT_VALUE_MAX; a longer backend is never judged hosted (a cut
+    URL could read as another host), so it is sent as one that says no."""
+    if name != BASE_URL_ENV:
+        return value.strip()[:CONSENT_VALUE_MAX]
+    return value if len(value) <= CONSENT_VALUE_MAX else OVERLONG_BASE_URL
+
+
+def get_opt_outs(env) -> dict:
+    """What `env`'s report switches come to (N7), each on its own: `PROBE_TELEMETRY=off` for telemetry
+    off or a `PROBE_BASE_URL` that is not Probe's hosted service, `PROBE_DIAGNOSTICS=off` for diagnostics
+    off. Empty when it allows (`report_consent`). Holds no URL, so it is what a vote keeps."""
+    out = {}
+    if _is_off(env, "PROBE_TELEMETRY") or not _is_hosted(env.get(BASE_URL_ENV) or ""):
+        out["PROBE_TELEMETRY"] = "off"
+    if _is_off(env, "PROBE_DIAGNOSTICS"):
+        out["PROBE_DIAGNOSTICS"] = "off"
+    return out
 
 
 def report_consent(env) -> bool:
@@ -293,10 +338,15 @@ def report_consent(env) -> bool:
     bool as said (it holds none of the registrant's variables), and the report
     child, handed `{}` for such a session, checks only the CLI config's
     backend: this is the one place the session's own opt-outs are read."""
-    for name in ("PROBE_TELEMETRY", "PROBE_DIAGNOSTICS"):
-        if (env.get(name) or "").strip().lower() in _REPORTS_OFF:
-            return False
-    base_url = env.get(BASE_URL_ENV) or ""
+    return not get_opt_outs(env)
+
+
+def _is_off(env, name: str) -> bool:
+    value = env.get(name)
+    return isinstance(value, str) and value.strip().lower() in _REPORTS_OFF
+
+
+def _is_hosted(base_url: str) -> bool:
     if not base_url:
         return True
     from urllib.parse import urlsplit

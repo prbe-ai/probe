@@ -51,7 +51,8 @@ from pathlib import Path
 
 from . import paths
 from .vocabularies import Client
-from .wire import API_VERSION, JSONRPC, MAX_LINE_BYTES, Method, encode, request
+from .wire import API_VERSION as API_VERSION  # a name the old module served
+from .wire import JSONRPC, MAX_LINE_BYTES, Method, build_hello, encode, request
 
 #: Every socket operation's deadline (plan X6: the registrant's own 2 s).
 TIMEOUT_S = 2.0
@@ -189,10 +190,7 @@ class Connection:
             return message.get("result")
 
     def hello(self, client: str, client_version: str, *, keepalive: bool = False) -> dict:
-        params = {"client": client, "client_version": client_version or "unknown", "api": API_VERSION}
-        if keepalive:
-            params["keepalive"] = True
-        answer = self.call(Method.HELLO, params)
+        answer = self.call(Method.HELLO, build_hello(client, client_version, is_keepalive=keepalive))
         return answer if isinstance(answer, dict) else {}
 
     def next_event(self, timeout: float) -> dict | None:
@@ -282,7 +280,7 @@ def call_within(
         return remaining
 
     with Connection.open(left()) as conn:
-        hello = {"client": client, "client_version": client_version or "unknown", "api": API_VERSION}
+        hello = build_hello(client, client_version)
         conn.sock.settimeout(left())
         if on_sent is not None:
             on_sent()

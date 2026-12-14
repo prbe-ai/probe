@@ -232,6 +232,22 @@ def request(id_: Any, method: str, params: dict | None = None) -> dict:
     return {"jsonrpc": JSONRPC, "id": id_, "method": method, "params": params or {}}
 
 
+def build_hello(client: str, client_version: str, *, is_keepalive: bool = False, environ=None) -> dict:
+    """`service.hello`'s params: who calls, and its report opt-outs (`consent`, N7) from `environ`
+    (default this process's), so the machine service never reports past a caller that said no."""
+    import os
+
+    from .env import HELLO_CONSENT, get_consent_env
+
+    parameters: dict[str, Any] = {"client": client, "client_version": client_version or "unknown", "api": API_VERSION}
+    if is_keepalive:
+        parameters["keepalive"] = True
+    consent = get_consent_env(os.environ if environ is None else environ)
+    if consent:
+        parameters[HELLO_CONSENT] = consent
+    return parameters
+
+
 def result(id_: Any, value: Any) -> dict:
     return {"jsonrpc": JSONRPC, "id": id_, "result": value}
 
