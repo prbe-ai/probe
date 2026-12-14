@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.866.0
+
+- **A daemon upload that runs out of time now leaves the retry to the researcher.** When a file over 64 MiB cannot finish within the Probe daemon's 180 s limit for one command, the daemon says the file was not recorded, so the researcher can decide whether to add it; at their ask the main agent runs the same `probe artifact add` with `--directed`. The daemon never hands that flag on by itself. An upload stopped because its artifact was deleted meanwhile is not offered again, so a retry cannot bring the deleted file back.
+
 ## 0.865.0
 
 - **`probe compute connect` turns the job-queue reader on for a cluster that is already connected.** Pass a values file with `queue: {kubernetes: true}` (and `namespaces: [...]` to read only those) to `--values`: the plan shows one `helm upgrade` of the release whose pods run, with that release's own values and only `queue` changed, at the chart version it runs (unless the same plan updates the chart). Connect keeps one reader per cluster: it never moves a reader, turns one off or starts a second, and changes nothing when the release's values read empty or its chart has no reader. Before each change it checks that your values files and the cluster's readers are as the plan saw them, and stops otherwise.
