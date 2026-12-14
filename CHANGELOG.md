@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.862.0
+
+- **Daemon session reads leave the machine's outbox alone.** `probe session home show|set|clear` and `probe session status`, run by the daemon outside its jail, now get an empty outbox of their own, so the CLI's every-command check can no longer lift the machine's paused outbox or start sending its queue, and the daemon no longer takes their answer as a sign to send its own kept writes. On a full disk the two reads still answer, on an outbox that holds nothing; `set` and `clear` are not run. Naming the daemon's own session (`--session <its id>`) reads the saved run home instead of `run_home: null`.
+- **The decisions-off rule follows the right team and arrives late.** With `PROBE_TOKEN` set to another key, the chat rules judge "decisions are off" by that token's team only, as the CLI writes to it, never by a newer answer from the saved login's team; set to the saved login's own key, it is that login. A chat that got its rules before Probe learned decisions are off, or that moves from read only to on, now gets them again with the line; a chat whose agent may not write is never told to write notes. Once Probe hears decisions are back on, a chat that was told they were off gets its rules once more, with a line taking that back; a day-old answer sends nothing. A team note cut off mid-delivery by a change of the rules or the note itself now still arrives. The line, `probe decision add`'s answer and the daemon writer's notice now name the project's note too, for a project-wide choice.
+- **Stale-install CLI import error and crash-reporter import guard.** A `probe` command that hits a missing `probe.*` import after an in-place upgrade or reinstall now exits 1 with a clear retry message instead of a traceback (its crash report still goes out, tagged `stale_install`), and crash reporting across the CLI, core runner, MCP server, and daemon worker suppresses import failures so a missing `probe.analytics` never chains a second exception over the original error.
+
 ## 0.861.0
 
 - **`probe paper find` that cannot reach Probe now says where to search instead.** When the `probe` command itself
