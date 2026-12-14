@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.861.0
+
+- **`probe paper find` that cannot reach Probe now says where to search instead.** When the `probe` command itself
+  exits 69 (no Probe service reached: a coding agent's sandbox that may not write Probe's drop folder, a sandbox that
+  hides Probe's folder, a read-only home), `probe paper find` now says first to use the `find_papers` tool of Probe's
+  MCP server, which needs no local service, in its text and in `--json`'s message. A sandbox that hides Probe's
+  folder is told so, instead of "no Python to start it with" and a reinstall link. The papers hook's hold (daemon
+  profile) says the same, and that a held web search runs when asked again. Plugin hooks change (`_session_marker.py`
+  in both plugins, the tap's `service/start.py`).
+- **A run's wrong parent can be removed from the MCP lineage view.** `entity(view="lineage")` on a run now lists each parent and child link under `run_ancestry.links` with its `edge_id`, the id `probe edge remove` takes. Before, these links were left out of `edges` and their ids were shown nowhere.
+
 ## 0.860.0
 
 - **Jailed daemon artifact uploads over 64 MiB now upload synchronously in parts.** The daemon's kernel jail sets `PROBE_NO_MULTIPART_QUEUE=1` on its per-command outbox (which drops `multipart/` ops on exit), so `probe artifact add` for run and project/experiment files over 64 MiB uploads directly via multipart instead of queueing into an outbox that is discarded when the command exits. Also fixes throwaway-disk (`PROBE_EPHEMERAL=1`) run uploads over 64 MiB falling through to the single-PUT size gate instead of uploading synchronously in parts.
