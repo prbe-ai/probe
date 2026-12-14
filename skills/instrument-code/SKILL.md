@@ -202,8 +202,8 @@ retry one where its framework allows (`rl-frameworks.md`, LIVE; no adapter: LIVE
 ## WHAT MUST REACH THE JOB:
 
 Three things, none of which travel on their own: the PACKAGE, the run id + epoch, and a TOKEN. `probe exec
---token-ttl <the job's expected length plus a margin>` exports `PROBE_RUN_ID`, `PROBE_RUN_EPOCH` and a
-`PROBE_TOKEN` that records that one run only into its child, but that export dies at the machine boundary:
+--job-token` exports `PROBE_RUN_ID`, `PROBE_RUN_EPOCH` and a `PROBE_TOKEN` that records that one run only into its
+child (a hand-off always gets one), but that export dies at the machine boundary:
 
 | Launcher | id + epoch + token | the package |
 |---|---|---|
@@ -212,7 +212,7 @@ Three things, none of which travel on their own: the PACKAGE, the run id + epoch
 | Slurm | `sbatch --export=ALL,PROBE_TOKEN,PROBE_RUN_ID=...,PROBE_RUN_EPOCH=...` | the venv the job activates |
 | SkyPilot | `probe exec`, naming the project, around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install probe-research` |
 | Docker / k8s | `-e PROBE_TOKEN -e PROBE_RUN_ID=...` / `env:` on the pod | the image |
-| SSH host | connected by `probe compute connect --accept-env`: `probe exec --project <slug> --token-ttl <job length + margin> -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
+| SSH host | connected by `probe compute connect --accept-env`: `probe exec --project <slug> --job-token -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
 
 With them set (the token alone is enough), `probe.init(config=args)` joins the launcher's run. A `project` /
 `experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises; a different
@@ -232,8 +232,8 @@ one line. If `probe exec` itself fails, show the error and never resubmit: the j
 with one short CPU job before any GPU job: its run must appear.
 
 The credential is `PROBE_TOKEN` (plus `PROBE_BASE_URL` off the default server); there is NO `PROBE_API_KEY`.
-Give the job the run's own token from `probe exec --token-ttl`. Near expiry on a live run Probe alerts you; `probe run
-token <run> --extend 7d` extends it (without `--extend` it prints a new token instead). Never copy your Probe login (`config.json`) to another machine or a secret: every job would write as
+Give the job the run's own token from `probe exec --job-token`. It lives while the run is alive (30 days after its
+last beat, at most 365 days); a job back after that gets a fresh one from `probe run resume <run> --checkpoint none --print`. Never copy your Probe login (`config.json`) to another machine or a secret: every job would write as
 the researcher. Only a job that opens runs of its own (a sweep controller, an array, a queue nobody is signed in
 to) needs an SDK key: `probe token create --name <job> --project <slug> --ttl <job length + margin>`, which the
 researcher runs in their own terminal and keeps in the platform's secret store with the `PROBE_PROJECT` and
@@ -466,7 +466,7 @@ canceled or crashed incumbent in place, and after a `completed` one opens `<key>
 this: no slug is reusable while its old run exists, in any state.
 
 To continue one run by id with no checkpoint (a resubmitted Slurm job): `probe run resume <run> --checkpoint none
---print --token-ttl <job length + margin> > job.env` (chmod 600: it holds the run's token), then source it in the
+--print > job.env` (chmod 600: it holds the run's token), then source it in the
 job. Its `probe.init()` joins the same run; stderr names the last step, so log from the next one. A failed,
 canceled or crashed run continues with nothing hidden. A `completed` one reopens only under a rewind: the command
 refuses it and prints the exact `--rewind-to <last step + 1>` command to run instead (`--rewind-to STEP` hides every
