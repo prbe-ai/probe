@@ -1692,9 +1692,13 @@ def _save_receipt(path: str, sid: str, event: str, ids: "list[str]", banners: li
 
 
 def _owns_marker(banner: dict) -> bool:
-    """Is a receipt's banner still its marker's owner? One that names the mtime its marker was claimed for (`mtime_ns`:
-    pi's told line, `hook_routes._save_told_receipt`) owns it only while the marker carries that mtime: a later
-    claim re-stamped it, and giving this one back must not delete it."""
+    """Is a receipt's banner still its marker's owner? One that names the claim its marker holds (`told_claim`: pi's
+    told line, `hook_routes._save_told_receipt`, `_session_marker.claim_manual_line`) owns it only while the marker
+    still holds that claim: a later claim rewrote it (a second compaction's, for the same switch change too), and
+    giving this one back must not delete it. A receipt from before claim ids names the mtime instead (`mtime_ns`)."""
+    claim = banner.get("told_claim")
+    if claim is not None:
+        return _hook_harness().load_sibling("_session_marker").get_manual_line_claim(banner["marker"]) == claim
     claimed = banner.get("mtime_ns")
     if claimed is None:
         return True

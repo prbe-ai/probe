@@ -4960,32 +4960,51 @@ def claim_first_prompt(session_id: str) -> bool:
 
 
 #: A chat the researcher took on an auto machine: the switch change its agent was last told of (`claim_manual_line`),
-#: as this file's mtime set to the `.state` file's; a compaction drops it (`forget_manual_line`).
+#: as this file's mtime set to the `.state` file's; a compaction drops it (`forget_manual_line`). It holds the claim's
+#: own id: two claims of one switch change (one per compaction) carry the same mtime, never the same id.
 MANUAL_TOLD_SUFFIX = ".manual-told"
 
 
-def claim_manual_line(session_id: str) -> bool:
-    """True once per change of this chat's switch (its `.state` mtime) and once more after a compaction: the
-    researcher's state line (`MANUAL_STATE_LINE`) is due. Two stats when nothing changed; an unwritable folder or a
-    chat with no `.state` claims nothing."""
+def claim_manual_line(session_id: str) -> "str | None":
+    """The claim's id (`get_manual_line_claim` reads it back) once per change of this chat's switch (its `.state` mtime)
+    and once more after a compaction: the researcher's state line (`MANUAL_STATE_LINE`) is due. None otherwise: two
+    stats when nothing changed; an unwritable folder or a chat with no `.state` claims nothing."""
     if not valid_session_id(session_id):
-        return False
+        return None
     try:
         changed = state_path(session_id).stat().st_mtime_ns
     except OSError:
-        return False
+        return None
     told = sessions_dir() / (session_id + MANUAL_TOLD_SUFFIX)
     try:
         if told.stat().st_mtime_ns == changed:
-            return False
+            return None
     except OSError:
         pass  # never told in this chat, or since its compaction
+    claim = os.urandom(8).hex()
+    partial = "%s.%d.tmp" % (told, os.getpid())
     try:
-        told.touch()
-        os.utime(told, ns=(changed, changed))
+        with open(partial, "w", encoding="utf-8") as handle:
+            handle.write(claim)
+        os.utime(partial, ns=(changed, changed))
+        os.replace(partial, told)  # its id and its mtime land together
     except OSError:
-        return False
-    return True
+        try:
+            os.unlink(partial)
+        except OSError:
+            pass
+        return None
+    return claim
+
+
+def get_manual_line_claim(told: "str | os.PathLike[str]") -> "str | None":
+    """The id of the claim a told mark (`claim_manual_line`) holds now, None without one (a mark from before ids
+    holds none). A receipt's give-back deletes the mark only while it still holds that receipt's claim."""
+    try:
+        with open(told, encoding="utf-8") as handle:
+            return handle.read(64).strip() or None
+    except (OSError, ValueError):
+        return None
 
 
 def forget_manual_line(session_id: str) -> None:
