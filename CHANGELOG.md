@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.890.0
+
+- **SkyPilot disconnect leaves no reader lock behind.** Disconnecting Probe from a team's own SkyPilot server now also removes the lock file SkyPilot kept for Probe's queue-reader user (`~/.sky/.probe-queue-reader.lock`), so nothing named after Probe stays on their volume.
+- **SkyPilot policy health keeps naming the team's own admin policy.** On a server that runs managed jobs itself, the jobs controller's own requests carry no admin policy, and each job's start used to blank the team policy's name in Probe's policy status. The name now changes only when the server's own config changes. Switching `admin_policy` to Probe's own policy clears the old name.
+- **SkyPilot queue readers now run probe-node 0.1.25.** `probe compute connect` installs the queue reader from probe-node 0.1.25, whose policy health names the team's own admin policy when it runs before Probe's.
+- **Disconnecting a SkyPilot SSH host also takes back the packages apt added as dependencies.**
+  - **At connect:** each package install records what its own apt run added, read from dpkg's own output. For
+    example, `python3.10-venv` brings in `python3-pip-whl` and `python3-setuptools-whl`.
+  - **At `--undo`:** those are put back. A package that was absent is purged, and one left in `config-files` before
+    connect goes back to that state.
+  - **Upgrades:** a package the install upgraded stays at the new version (apt can't downgrade). Undo names it.
+  - **Other apt runs:** packages that unattended-upgrades installs or upgrades during connect are never touched.
+  - **Errors:** apt's error lines still show when an install fails.
+
 ## 0.889.0
 
 - **A frozen network home no longer holds a job's `print()`, `finish()` or sync writes.** After the 1 s cap on
