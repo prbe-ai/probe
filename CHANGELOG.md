@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.888.0
+
+- **Bringing in past runs from other trackers works in every chat, not only when Probe is on.** An agent can now run `import find` and `import check` with the flags trackers.md uses in a chat that is off, read-only or recorded by the background recorder, the same as `import review`; 0.884.0 to 0.886.0 refused both there. The `npx probe-research` launcher 0.68.0 hands agents 0.888.0 or newer.
+- **The launcher asks for CLI 0.888.0, the first release where bringing in past runs works in every chat.** `npx probe-research` 0.68.0 hands agents 0.888.0 or newer; 0.887.0 was released before the fix landed and still refuses `import find` and `import check` in a chat that is off.
+
 ## 0.887.0
 
 - **Disconnecting a SkyPilot SSH host puts each package Probe installed back in the state dpkg had.**
