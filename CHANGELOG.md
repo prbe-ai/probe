@@ -1,5 +1,57 @@
 # Changelog
 
+## 0.886.0
+
+- **A run naming no project files where the Probe daemon put the chat.** `probe.init()`, `Client.run()`,
+  `probe run start` and `probe exec` with no project now read the defaults, as `project=probe.FROM_ENV` does:
+  `PROBE_PROJECT`, else this chat's project (the Probe daemon's pick), else `probe project use`, saying which on
+  stderr. Before, a bare `probe.init()` stopped the job with "this run needs a project". `probe.FROM_ENV` still
+  works, and `--project-from-env` stays as an alias for one release. A new experiment (`experiment=` with
+  `question=`) and no project is made in that project, online and offline; a named existing experiment is still
+  found wherever it is. The Miles integration no longer falls back to a project named `miles`: with no
+  `--probe-project` it reads the same defaults. With nothing set the error says: set `PROBE_PROJECT`, or pass `project=`. The
+  `instrument-code` skill, the managed rules block and the daemon prompt now tell agents to open runs with no
+  project or experiment unless the researcher named one.
+- **Training never stops for a missing project; a stopped Probe daemon is said loudly, with the fix.** In a chat
+  the Probe daemon files (or an inline one), a run with no project set yet opens at once and waits in this
+  machine's outbox for the chat's project, then is filed there with everything it logged. Before, it waited up
+  to 90 s and then stopped the job. Its project is fixed when it is first sent, so a retry never lands somewhere
+  else. `probe session home set` sends waiting runs at once, and `probe outbox status` lists them. A hand-off
+  launch (`probe exec -- sbatch ...`) still waits up to 90 s, then is refused before it launches, naming the
+  fix. An `off` or `read` chat with nothing set still stops, naming `/probe on` and `PROBE_PROJECT`. A full disk
+  is still a CRITICAL stop.
+- When the Probe daemon is down, the job prints a boxed banner, the researcher's line names the runs waiting,
+  and the agent is told once: in an auto chat it switches to inline itself and says so; in a manual chat it
+  tells you the fix and `/probe inline`. Every text says why the Probe daemon is down and how to fix it, from
+  one table.
+- The same holds with `PROBE_MODE=offline`: a run with no project set yet opens at once and waits in its offline
+  queue for the chat's project. Once it is set, `probe session home set` fixes that project into the run, and
+  `probe sync` files it there. Until then `probe sync` keeps it queued and says in one line who sets the project,
+  or how to name one (`probe sync <dir> --project <slug>`), which it leads with when the chat's project is set on
+  another server or team, or the chat is not on this machine.
+- A chat's project set on another Probe server or team never files a run there, and no longer keeps the outbox
+  worker running; a run that keeps logging while it waits no longer makes the worker spin. "The Probe service
+  isn't running" is said only when it is not: not during an update or while a worker takes over. pi says each
+  outage once, by the same rule as the hooks.
+- In a chat whose Probe switch you set yourself on an auto computer (a terminal, pi's command), your agent is told
+  once, after each change and after a compaction, that you set it ("Probe is on here (set by the researcher with
+  /probe)."), so it no longer tries to move it.
+- A child run that `finish()` waits on, under a run still waiting for its chat's project, waits with it instead of
+  keeping the outbox worker up. "The Probe service isn't running" is never said on a guess: a reused process id,
+  an unreadable service folder or a sandbox that hides the process now read as unknown. The status line and pi's
+  footer say "starting" exactly when the notices say nothing is wrong.
+- `probe session home set` waits up to 2 s for a `probe sync` holding an offline queue, and binds an offline run
+  listed just after the project was set; `probe sync --project` no longer records the chat's project as the source.
+- In a container or on another throwaway disk, `finish()` of a run still waiting for its chat's project no longer
+  blocks for up to 30 min and then says it "never reached Probe". It waits at most 90 s while the Probe daemon runs,
+  and not at all when it is down or the chat is inline, then prints a boxed banner: where the run waits, that the
+  disk is throwaway, and who sets the project.
+- In a container, a Probe service that stopped in that same container is said as down again (the service now names
+  its pid namespace beside its lock); one a sandbox only cannot see stays unknown, as does a sandbox whose pid
+  namespace won't read. An update that stops a chat's Probe daemon no longer reads as an outage while it holds new
+  ones back. After a Codex compaction (PreCompact), the researcher's state line is said again at the next prompt.
+- **The launcher hands agents CLI 0.884.0 or newer** (launcher 0.66.0): trackers.md runs `import find`, `import check` and `import key`, which 0.883.0 and older lack, so an older local CLI hands off to 0.884.0 rather than answering "No such command".
+
 ## 0.885.0
 
 - **An agent adding Probe to a script installs the SDK first, so `import probe` no longer fails on the first
