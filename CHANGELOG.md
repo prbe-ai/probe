@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.889.0
+
+- **A frozen network home no longer holds a job's `print()`, `finish()` or sync writes.** After the 1 s cap on
+  `log()`, waits were left when a cluster's NFS home stopped answering: the console log was written in the home,
+  so a job printing a lot blocked once its pipe filled; `finish()` waited out the outage (86-111 s in a 120 s
+  freeze) on its bookkeeping there and, in a rank that joined its launcher's run, on a module it imported from a
+  venv in the home; and a sync or strict write whose Probe service had gone waited on the home to start another.
+  The console log now sits on the machine's own disk beside the outbox when the home is network storage, a close no
+  longer loads code from the home, and the rest waits about 1 s for a home that does not answer, then
+  goes on without it.
+
 ## 0.888.0
 
 - **Bringing in past runs from other trackers works in every chat, not only when Probe is on.** An agent can now run `import find` and `import check` with the flags trackers.md uses in a chat that is off, read-only or recorded by the background recorder, the same as `import review`; 0.884.0 to 0.886.0 refused both there. The `npx probe-research` launcher 0.68.0 hands agents 0.888.0 or newer.
