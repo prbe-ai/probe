@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.897.0
+
+### Fixed
+
+- Bringing in past runs a second time now says what that import did: "no new runs; 3 already in Probe" instead of repeating the first import's "3 copied", and it says it is looking for runs added since the last import.
+- `probe import status` shows every tracker's result and check lines for an import of several trackers, naming any lines it left out and where the whole report is, and no longer shows one tracker's run count as the whole import's.
+- `--key NAME=<.env file>` now reads NAME in that file, and a key place that holds nothing says each form `--key` takes, so agents no longer have to read Probe's code to fix it.
+
+### Fixed
+
+- Past runs from Aim and other trackers keep the tracker's metric names: a metric's context (Aim's `subset: train`, a train or validation split) arrives as its own series under that name, so `loss` lines up across teams instead of landing as `train/loss` for one and `loss/train` for another. A run the tracker still shows as running now waits for the next import instead of being copied half-done, and `probe import check` says how many runs are in each state. Aim repos have a ready reader.
+
 ## 0.896.0
 
 - **`probe outbox status` counts a run waiting for its chat's project in `waiting`.** `waiting` is now everything held by design: `waiting_for_scan` (uploads before their credential scan, the old `waiting`) plus `waiting_for_project`. A producer whose unsent writes all belong to such a run counts in `producer_counts.waiting`, not `undelivered` or `flagged`, and its row says `waiting_for_project`. Exit codes are unchanged: an upload waiting for its scan, or any other undelivered write, still exits 2.
