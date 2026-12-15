@@ -1519,12 +1519,13 @@ OUTAGE_LOOK_S = 30.0
 
 
 def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None":
-    """The daemon profile's text for the agent while this chat's Probe daemon is down and runs wait for its project
-    (daemon-files-runs D15, D16; Q3: an auto chat switches itself, a manual one tells the researcher), once per
-    outage and waiting count. After a tool call it looks only when `<sid>.waiting`, the lease or the worker stamp is
-    newer than its last look (D25: a run just started waiting, the Probe daemon let go or was asked for), or that
-    look is OUTAGE_LOOK_S old: a chat with no run waiting costs one stat, one with runs waiting four; at a prompt,
-    always. Never raises."""
+    """The daemon profile's text for the agent while this chat's Probe daemon is down (daemon-files-runs B5, D15, D16;
+    Q3: an auto chat switches itself, a manual one tells the researcher), once per outage and waiting count. An auto
+    chat is told even with no run waiting (nobody records it until it switches); a manual one only once runs wait (the
+    researcher's line already names the fix). After a tool call it looks only when `<sid>.waiting` exists and it,
+    the lease or the worker stamp is newer than its last look (D25: a run just started waiting, the Probe daemon let
+    go or was asked for), or that look is OUTAGE_LOOK_S old: a chat with no run waiting costs one stat, one with runs
+    waiting four; at a prompt, always. Never raises."""
     try:
         marker = _session_marker
         waiting = marker.get_waiting_path(session_id)
@@ -1532,7 +1533,9 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
         try:
             changed = waiting.stat().st_mtime
         except OSError:
-            return None
+            if not is_prompt:
+                return None
+            changed = 0.0
         try:
             if not is_prompt:
                 looked = told.stat().st_mtime
@@ -1548,12 +1551,17 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
             last = ""
         reason = marker.get_daemon_outage(session_id)
         names = marker.get_waiting_names(session_id)
-        key = "%s|%d" % (reason, len(names))
-        if key != last or not is_prompt:
+        is_auto = marker.is_auto_chat(session_id)
+        # The chat's kind is in the key: a manual chat made auto mid-outage, nothing waiting, is told once it is auto.
+        key = "%s|%d|%s" % (reason, len(names), "auto" if is_auto else "manual")
+        # A prompt in a healthy chat never told of an outage leaves no file behind.
+        if not is_prompt or (key != last and (reason is not None or names or last)):
             told.write_text(key, encoding="utf-8")
-        if reason is None or not names or key == last:
+        if reason is None or key == last:
             return None
-        return marker.make_daemon_down_agent_text(reason, names, marker.is_auto_chat(session_id))
+        if not names and not is_auto:
+            return None
+        return marker.make_daemon_down_agent_text(reason, names, is_auto)
     except Exception:  # noqa: BLE001 -- an older marker, or an unwritable folder: the refusal still says it
         return None
 
