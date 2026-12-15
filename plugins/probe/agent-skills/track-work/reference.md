@@ -117,8 +117,9 @@ what opens inside it, and it closes `failed` if the body raises.
 durable local outbox and return at once; a project or experiment upload blocks
 unless it is over 64 MB or you ask for async.
 
-- `probe outbox status` exits 0 when everything is delivered; MCP reads lag
-  the same way.
+- `probe outbox status` exits 0 when everything is delivered, or when the rest
+  only waits for its chat's project (`waiting_for_project` > 0: those writes are
+  still only on this machine); MCP reads lag the same way.
 - **`probe run end` is the barrier**: it waits for the queued data, or queues
   the close behind it.
 - **Failures surface** as a stderr `outbox:` banner and in `probe outbox

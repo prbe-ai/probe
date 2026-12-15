@@ -72,8 +72,14 @@ MAX_AGE_SECONDS = 30 * 86400
 #: marker whole. `prune` sweeps it with the rest of the directory.
 SCOPE_SUFFIX = ".scope"
 #: `<session>.home` beside it: where this session's runs go (`write_run_home`), set by
-#: the daemon. Not a key in `.scope`, which every landed write rewrites. `prune` sweeps it.
+#: the daemon, an inline chat's agent or `probe example start` (its `set_by`). Not a key in `.scope`, which every
+#: landed write rewrites. `prune` sweeps it.
 HOME_SUFFIX = ".home"
+#: Who set a session's run home (`write_run_home`'s `set_by`): the run's line names it. A record an older CLI wrote
+#: has none, and the line then names no one.
+HOME_SET_BY_DAEMON = "daemon"
+HOME_SET_BY_CHAT = "chat"
+HOME_SET_BY_EXAMPLE = "example"
 #: `<session>.workspace` beside it: where a project this session creates is filed
 #: (`write_session_workspace`), set by `probe example start` (agent-prompt install D68). `prune` sweeps it.
 WORKSPACE_SUFFIX = ".workspace"
@@ -395,10 +401,12 @@ def home_path(session_id: str) -> Path:
 
 
 def write_run_home(session_id: str, *, project: str, project_id: str, experiment: "str | None" = None,
-                   experiment_id: "str | None" = None, base_url: str, customer_id: "str | None") -> bool:
+                   experiment_id: "str | None" = None, base_url: str, customer_id: "str | None",
+                   set_by: "str | None" = None) -> bool:
     """Record where this session's runs go (`probe session home set`): the project, and the
     experiment when one is named, by slug and id, with the server and team they were
-    resolved on. True when it landed. No expiry: the daemon replaces it when the work moves."""
+    resolved on, and who set it (`set_by`: a `HOME_SET_BY_*`). True when it landed. No expiry:
+    the daemon replaces it when the work moves."""
     names_ok = _printable(project) and (experiment is None or _printable(experiment))
     ids_ok = (isinstance(project_id, str) and bool(project_id) and (experiment is None) == (experiment_id is None)
               and (experiment_id is None or isinstance(experiment_id, str) and bool(experiment_id)))
@@ -406,7 +414,7 @@ def write_run_home(session_id: str, *, project: str, project_id: str, experiment
         return False
     record = {"project": project, "project_id": project_id, "experiment": experiment,
               "experiment_id": experiment_id, "base_url": base_url, "customer_id": customer_id,
-              "decided_at": time.time()}
+              "set_by": set_by, "decided_at": time.time()}
     return _publish_atomically(home_path(session_id), json.dumps(record) + "\n")
 
 
