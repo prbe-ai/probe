@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.887.0
+
+- **Disconnecting a SkyPilot SSH host puts each package Probe installed back in the state dpkg had.**
+  `probe compute connect --undo` now purges the packages it installed (socat, netcat-openbsd, `python3.X-venv`, jq).
+  Before, it only removed them, and dpkg kept `python3.10-venv` listed as `config-files`.
+  - A package that already sat in `config-files` before connect goes back to that state.
+  - A package that something installed since needs is kept. That check now covers socat and netcat-openbsd too.
+  - Hosts connected with an older CLI keep the plain remove.
+- **A tracker check that runs out of time no longer leaves its script running.** When a check is stopped (a time
+  limit, Ctrl-C, a closed terminal, or the check being killed outright on Linux), its script and everything the
+  script started stop with it, so checking again starts one fresh copy and reuses what the first one installed.
+
 ## 0.886.0
 
 - **A run naming no project files where the Probe daemon put the chat.** `probe.init()`, `Client.run()`,
