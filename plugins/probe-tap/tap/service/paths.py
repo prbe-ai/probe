@@ -123,8 +123,18 @@ MACHINE_ID_FILES = ("/etc/machine-id", "/var/lib/dbus/machine-id")
 MACHINE_KEY_LEN = 16
 #: `ioreg` is the fallback where gethostuuid() cannot be called.
 _IOREG_TIMEOUT_S = 5
+#: In `<state dir>/service/<machine key>/`: which host first used that key on this home (`machine_key`),
+#: `{"host", "boot", "pidns"}`. Another host there means a cloned machine-id (audit D13).
+HOST_CLAIM_NAME = "host.json"
+#: Changes every boot; one boot and one pid namespace is one host, whatever it is called now.
+BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id"
+_MAX_CLAIM_BYTES = 4096
 
 _machine_key: str | None = None
+#: Whether `machine_key` found this home's key claimed by another host (a cloned machine-id).
+_is_key_shared: bool | None = None
+#: The claim `machine_key` left for `ensure_dirs`: no service had made its folder yet.
+_unwritten_claim: Path | None = None
 
 
 def home() -> Path:
@@ -205,6 +215,18 @@ def _darwin_uuid() -> str | None:
     return None
 
 
+def _read_machine_id_file() -> str:
+    """Linux's machine-id as its file holds it, or "" (no file, or empty)."""
+    for name in MACHINE_ID_FILES:
+        try:
+            value = Path(name).read_text(encoding="ascii", errors="replace").strip()
+        except OSError:
+            continue
+        if value:
+            return value
+    return ""
+
+
 def machine_id() -> str:
     """This machine's own id as the OS keeps it: Linux's machine-id, macOS's
     hardware UUID, else the hostname (never empty)."""
@@ -213,23 +235,170 @@ def machine_id() -> str:
         if found:
             return found
     else:
-        for name in MACHINE_ID_FILES:
-            try:
-                value = Path(name).read_text(encoding="ascii", errors="replace").strip()
-            except OSError:
-                continue
-            if value:
-                return value
+        value = _read_machine_id_file()
+        if value:
+            return value
     return socket.gethostname() or "localhost"
 
 
+def _hash_key(*parts: str) -> str:
+    digest = hashlib.sha256(b"probe-service\0" + "\0".join(parts).encode("utf-8", "replace")).hexdigest()
+    return digest[:MACHINE_KEY_LEN]
+
+
 def machine_key() -> str:
-    """The folder name of this machine's service (computed once per process)."""
-    global _machine_key
+    """The folder name of this machine's service (computed once per process): a hash of
+    `machine_id`. Only where another host already claimed that key on this home (one image's
+    baked machine-id, a cloned VM) is it a hash of the id and this hostname (audit D13)."""
+    global _machine_key, _is_key_shared, _unwritten_claim
+    if _unwritten_claim is not None and os.path.isdir(_unwritten_claim.parent):
+        _machine_key = None  # read before any folder; one is there now: whose key it is is settled below
     if _machine_key is None:
-        digest = hashlib.sha256(b"probe-service\0" + machine_id().encode("utf-8", "replace")).hexdigest()
-        _machine_key = digest[:MACHINE_KEY_LEN]
+        machine = machine_id()
+        key = _hash_key(machine)
+        claim = state_dir() / SERVICE_DIRNAME / key / HOST_CLAIM_NAME
+        is_claimed = sys.platform != "darwin" and machine == _read_machine_id_file()
+        # No folder yet: no service ever ran under this key here; its `ensure_dirs` claims it (a
+        # read never makes the folder: hooks and the statusline read its absence).
+        is_shared = is_claimed and os.path.isdir(claim.parent) and not _claim_key(claim)
+        _unwritten_claim = claim if is_claimed and not os.path.isdir(claim.parent) else None
+        _is_key_shared = is_shared
+        _machine_key = _hash_key(machine, socket.gethostname() or "localhost") if is_shared else key
     return _machine_key
+
+
+def install_key() -> str:
+    """What a per-home install record (`runtime.json`'s `machine`) names: the hash of `machine_id`
+    alone, `machine_key` before any clone's salt. Clones of one image share their install (its
+    interpreter runs on each), and older clients compare that record against this value."""
+    return _hash_key(machine_id())
+
+
+def _settle_unwritten_claim() -> bool:
+    """The first service on this key claims it (`machine_key` left the claim: no folder yet). When
+    another host claimed it first (two clones starting at once, or the machine itself taking its
+    key from this container), this process moves to its own key. True when it moved."""
+    global _unwritten_claim, _machine_key, _is_key_shared
+    claim, _unwritten_claim = _unwritten_claim, None
+    if claim is None:
+        return False
+    try:
+        private_dir(claim.parent)  # under a PROBE_SERVICE_ROOT, the service folder is elsewhere
+    except OSError:
+        return False
+    if _write_claim(claim, _get_host_claim(), should_replace=False) or _claim_key(claim):
+        return False
+    _is_key_shared = True
+    _machine_key = _hash_key(machine_id(), socket.gethostname() or "localhost")
+    return True
+
+
+def is_machine_key_shared() -> bool:
+    """Did `machine_key` find this machine's id claimed by another host on this home?"""
+    machine_key()
+    return bool(_is_key_shared)
+
+
+def _read_line(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+
+
+def _get_host_claim() -> dict:
+    """This host as a key's claim names it: hostname, boot, pid namespace."""
+    try:
+        pidns = os.readlink("/proc/self/ns/pid")
+    except OSError:
+        pidns = ""
+    return {"host": socket.gethostname(), "boot": _read_line(BOOT_ID_FILE), "pidns": pidns}
+
+
+#: The kernel's first pid namespace (`PROC_PID_INIT_INO`): a process here is not in a container.
+_ROOT_PID_NAMESPACE = "pid:[4026531836]"
+
+#: What `_read_claim` returns when it has no claim to give.
+_CLAIM_ABSENT = "absent"
+_CLAIM_UNREADABLE = "unreadable"  # an error other than "no such file": this host cannot tell
+_CLAIM_DAMAGED = "damaged"  # read whole, but not a claim: safe to repair
+
+
+def _read_claim(path: Path) -> dict | str:
+    import json
+
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read(_MAX_CLAIM_BYTES)
+    except FileNotFoundError:
+        return _CLAIM_ABSENT
+    except OSError:
+        return _CLAIM_UNREADABLE
+    try:
+        data = json.loads(raw.decode("utf-8", "replace"))
+    except ValueError:
+        return _CLAIM_DAMAGED
+    return data if isinstance(data, dict) else _CLAIM_DAMAGED
+
+
+def _write_claim(path: Path, claim: dict, *, should_replace: bool) -> bool:
+    """Write `claim` at `path` whole; unless `should_replace`, only when none is there (a hard link
+    never overwrites, also on NFS). False when it could not."""
+    import json
+    import secrets
+
+    # A name no other host or process makes (pids repeat across pods), never a link followed.
+    temp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(claim) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError:
+        with contextlib.suppress(OSError):
+            temp.unlink()
+        return False
+    try:
+        if should_replace:
+            os.replace(temp, path)
+        else:
+            os.link(temp, path)
+        return True
+    except OSError:
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            temp.unlink()
+
+
+def _claim_key(path: Path) -> bool:
+    """Is this host the one that uses this key on this home? It is when the claim is its own,
+    when none was there (it claims it now), or when it cannot tell (today's key). Another name
+    with the same boot and pid namespace is this host renamed: its claim moves to the new name.
+    The machine itself (the root pid namespace) takes a claim back from a container of its own.
+    A host renamed across a reboot reads as another host (no evidence says otherwise)."""
+    mine = _get_host_claim()
+    claim = _read_claim(path)
+    if claim == _CLAIM_ABSENT:
+        if _write_claim(path, mine, should_replace=False):
+            return True
+        claim = _read_claim(path)
+    if claim == _CLAIM_DAMAGED:  # read whole but not a claim: this host repairs it
+        _write_claim(path, mine, should_replace=True)
+        return True
+    if not isinstance(claim, dict):  # cannot read it (or write one): today's key
+        return True
+    if claim.get("host") == mine["host"]:
+        if mine["boot"] and claim.get("boot") != mine["boot"]:  # once a boot, not per pid namespace
+            _write_claim(path, mine, should_replace=True)  # this boot's evidence, for a rename later in it
+        return True
+    # Same boot: this machine. The same pid namespace is this host renamed; the root one is the
+    # host itself, whose key a container sharing its machine-id and home must not take.
+    if mine["boot"] and claim.get("boot") == mine["boot"] and mine["pidns"] in (claim.get("pidns"), _ROOT_PID_NAMESPACE):
+        _write_claim(path, mine, should_replace=True)
+        return True
+    return False
 
 
 #: Another copy's own service roots (service-only D13): `<machine root>/copies/<hash of its prefix>`.
@@ -314,11 +483,13 @@ def get_activation_path() -> Path | None:
     return None
 
 
-def get_activation_unit() -> Path | None:
+def get_activation_unit(*, must_match_host: bool = True) -> Path | None:
     """This machine's OS unit that starts the service on its first connection (service-only plan
     D19, `get_activation_path`), when it is on disk AND listens on this machine's socket
-    (`ListenStream`, launchd's `SockPathName`); None otherwise. `ensure` then asks the OS to start
-    the service (and spawns one only when the OS will not)."""
+    (`ListenStream`, launchd's `SockPathName`) AND, with `must_match_host`, every `ConditionHost=`
+    names this machine (a renamed host's unit is skipped by systemd); None otherwise. `ensure` asks
+    the OS to start the service only through a matching one; one on disk at all keeps a process with
+    no_new_privs from spawning it (L4)."""
     unit = get_activation_path()
     if unit is None:
         return None
@@ -338,7 +509,14 @@ def get_activation_unit() -> Path | None:
         return unit if sock in named else None
     named = {line.partition("=")[2].strip().replace("%%", "%") for line in text.splitlines()
              if line.startswith("ListenStream=")}
-    return unit if sock in named else None
+    if sock not in named or not must_match_host:
+        return unit if sock in named else None
+    # A unit whose `ConditionHost=` no longer matches (a renamed host) is skipped by systemd while
+    # `systemctl start` still succeeds: not this machine's until its service rewrites it.
+    this_host = {machine_id().casefold(), (socket.gethostname() or "localhost").casefold()}
+    hosts = {line.partition("=")[2].strip().replace("%%", "%").casefold() for line in text.splitlines()
+             if line.startswith("ConditionHost=")}
+    return unit if hosts <= this_host else None
 
 
 def lock_path() -> Path:
@@ -561,6 +739,8 @@ def ensure_dirs() -> Path:
     """The shared folder, this machine's, its drop folder and the socket's, all private.
     Returns the socket path."""
     private_dir(root_dir())
+    machine_key()  # read now, so a claim it leaves is settled here, not by a later path call
+    _settle_unwritten_claim()  # before the service folder: never a stray one under the key it leaves
     private_dir(service_dir())
     private_dir(get_drop_dir())
     private_dir(get_drop_requests_dir())

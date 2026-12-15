@@ -275,7 +275,10 @@ describe("the watcher file reader", () => {
 describe("the service's machine key", () => {
   const fixture = JSON.parse(
     readFileSync(resolve(__dirname, "..", "..", "..", "tests", "fixtures", "service-machine-key.json"), "utf-8"),
-  ) as { cases: { machine_id: string; machine_key: string }[] };
+  ) as {
+    cases: { machine_id: string; machine_key: string }[];
+    shared_cases: { machine_id: string; host: string; machine_key: string }[];
+  };
 
   it.each(fixture.cases)("$machine_id -> $machine_key, as the service computes it", ({ machine_id, machine_key }) => {
     expect(machineKeyFor(machine_id)).toBe(machine_key);
@@ -360,6 +363,50 @@ describe("the service's machine key", () => {
     expect(keys.lockFiles(env, "darwin")).toEqual([lock(uuidKey), lock(machineKeyFor("office.local"))]);
     expect(keys.lockFiles(env, "darwin")).toEqual([lock(uuidKey), lock(machineKeyFor("office.local"))]);
     expect(ioregCalls).toBe(3);
+  });
+
+  it.each(fixture.shared_cases)("$machine_id on $host, where another host claimed it -> $machine_key", ({ machine_id, host, machine_key }) => {
+    expect(machineKeyFor(machine_id, host)).toBe(machine_key);
+  });
+
+  /**
+   * Pods of one image (one baked machine-id) on one home: the first keeps today's folder and writes
+   * `host.json` there; the service on any other host uses the id's and its hostname's key
+   * (`paths.machine_key`, audit 12-13 D13). pi reads the claim the same way, never writes it.
+   */
+  it("moves to the host's own key only where another host claimed the machine-id", () => {
+    const id = "0123456789abcdef0123456789abcdef";
+    const env = { HOME: "/home/someone" };
+    const root = "/home/someone/.local/state/probe/service";
+    const claimPath = join(root, machineKeyFor(id), "host.json");
+    let ownNamespace = "pid:[2]";
+    const lockFor = (host: string, claim: object | null, extra: Record<string, string> = {}) => {
+      const files: Record<string, string> = {
+        "/etc/machine-id": `${id}\n`, "/proc/sys/kernel/random/boot_id": "boot-b\n", ...extra,
+      };
+      if (claim) files[claimPath] = JSON.stringify(claim);
+      const keys = createMachineKeys({
+        platform: "linux",
+        hostname: () => host,
+        readLink: () => ownNamespace,
+        readFile: (path) => {
+          if (!(path in files)) throw new Error("ENOENT");
+          return files[path];
+        },
+      });
+      return keys.lockFiles(env, "linux")[0];
+    };
+    const lock = (key: string) => join(root, key, "service.lock");
+    expect(lockFor("trainer-1", null)).toBe(lock(machineKeyFor(id)));
+    expect(lockFor("trainer-1", { host: "trainer-1", boot: "boot-a", pidns: "pid:[1]" })).toBe(lock(machineKeyFor(id)));
+    const other = { host: "trainer-0", boot: "boot-a", pidns: "pid:[1]" };
+    expect(lockFor("trainer-1", other)).toBe(lock(machineKeyFor(id, "trainer-1")));
+    expect(lockFor("trainer-1", { ...other, boot: "boot-b", pidns: "pid:[2]" })).toBe(lock(machineKeyFor(id)));
+    expect(lockFor("trainer-1", { ...other, boot: "boot-b" })).toBe(lock(machineKeyFor(id, "trainer-1")));
+    // The host itself (root pid namespace, same boot) keeps its key from its own container's claim.
+    ownNamespace = "pid:[4026531836]";
+    expect(lockFor("gpu-7", { host: "c0ffee", boot: "boot-b", pidns: "pid:[4026532001]" })).toBe(lock(machineKeyFor(id)));
+    expect(lockFor("gpu-7", { host: "c0ffee", boot: "boot-a", pidns: "pid:[4026532001]" })).toBe(lock(machineKeyFor(id, "gpu-7")));
   });
 
   it("puts the lock under $HOME's service folder, never XDG_STATE_HOME (Windows: %LOCALAPPDATA%)", () => {

@@ -44,7 +44,16 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readlinkSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import { hostname } from "node:os";
 import { join, win32 } from "node:path";
 
@@ -61,6 +70,16 @@ export const MACHINE_ID_FILES = ["/etc/machine-id", "/var/lib/dbus/machine-id"] 
 export const MACHINE_KEY_PREFIX = "probe-service";
 export const MACHINE_KEY_SEPARATOR = 0x00;
 export const MACHINE_KEY_LEN = 16;
+/**
+ * `paths.HOST_CLAIM_NAME`: in `<service root>/<key>/`, which host first used that key on this home.
+ * Another host there means a cloned machine-id, and this host's key is then the id's and its
+ * hostname's (`paths.machine_key`, audit 12-13 D13). pi only reads it; the service writes it.
+ */
+export const HOST_CLAIM_NAME = "host.json";
+/** `paths.BOOT_ID_FILE`, and the pid namespace `paths` reads. */
+export const BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id";
+const MAX_CLAIM_CHARS = 4096;
+const PID_NAMESPACE_LINK = "/proc/self/ns/pid";
 /** `paths._IOREG_TIMEOUT_S`: how long the Mac's `ioreg` (or Windows's `reg`) may take. */
 const IOREG_TIMEOUT_MS = 5_000;
 /** Where macOS keeps `ioreg`: run from there, never found on PATH. */
@@ -91,6 +110,8 @@ export interface MachineIdDeps {
   /** What `reg query <key> /v MachineGuid /reg:64` prints, or null. */
   regQuery?: () => string | null;
   hostname?: () => string;
+  /** A symlink's target, or throws. Defaults to `fs.readlinkSync`. */
+  readLink?: (path: string) => string;
 }
 
 function runIoreg(): string | null {
@@ -181,14 +202,53 @@ export function machineId(deps: MachineIdDeps = {}): string {
   return osMachineId(deps) ?? hostnameId(deps);
 }
 
-/** `paths.machine_key` for a given machine id. */
-export function machineKeyFor(id: string): string {
-  return createHash("sha256")
+/** The kernel's first pid namespace (`paths._ROOT_PID_NAMESPACE`): not in a container. */
+const ROOT_PID_NAMESPACE = "pid:[4026531836]";
+
+/** `paths.machine_key` for a given machine id; with `host`, the key of a host whose id is shared. */
+export function machineKeyFor(id: string, host?: string): string {
+  const hash = createHash("sha256")
     .update(Buffer.from(MACHINE_KEY_PREFIX, "utf-8"))
     .update(Buffer.from([MACHINE_KEY_SEPARATOR]))
-    .update(Buffer.from(id, "utf-8"))
-    .digest("hex")
-    .slice(0, MACHINE_KEY_LEN);
+    .update(Buffer.from(id, "utf-8"));
+  if (host !== undefined) hash.update(Buffer.from([MACHINE_KEY_SEPARATOR])).update(Buffer.from(host, "utf-8"));
+  return hash.digest("hex").slice(0, MACHINE_KEY_LEN);
+}
+
+/**
+ * Did another host claim `key` on this home (`paths._claim_key`)? Only a claim that names
+ * another hostname, and not this boot and pid namespace. No claim, or an unreadable one, is this
+ * host's, as the service reads it.
+ */
+export function isKeyClaimedElsewhere(claimPath: string, deps: MachineIdDeps = {}): boolean {
+  const read = deps.readFile ?? ((path: string) => readFileSync(path, "utf-8"));
+  const readText = (path: string): string => {
+    try {
+      return read(path).trim();
+    } catch {
+      return "";
+    }
+  };
+  let claim: Record<string, unknown>;
+  try {
+    const text = read(claimPath);
+    if (text.length > MAX_CLAIM_CHARS) return false; // `paths._MAX_CLAIM_BYTES`: the service reads no more
+    const parsed: unknown = JSON.parse(text);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    claim = parsed as Record<string, unknown>;
+  } catch {
+    return false;
+  }
+  if (claim.host === (deps.hostname ?? hostname)()) return false;
+  let pidns = "";
+  try {
+    pidns = (deps.readLink ?? readlinkSync)(PID_NAMESPACE_LINK);
+  } catch {
+    // no /proc: no pid namespace to compare
+  }
+  const boot = readText(BOOT_ID_FILE);
+  // Same boot: this machine, renamed (same pid namespace) or the host itself (the root one).
+  return !(boot && claim.boot === boot && (claim.pidns === pidns || pidns === ROOT_PID_NAMESPACE));
 }
 
 export interface MachineKeysDeps extends MachineIdDeps {
@@ -211,6 +271,7 @@ export interface MachineKeys {
  */
 export function createMachineKeys(deps: MachineKeysDeps = {}): MachineKeys {
   let osKey: string | undefined;
+  let osKeyId: string | undefined;
   let lastTry = Number.NEGATIVE_INFINITY;
   let told = false;
   return {
@@ -220,6 +281,7 @@ export function createMachineKeys(deps: MachineKeysDeps = {}): MachineKeys {
         lastTry = now;
         const found = osMachineId({ ...deps, platform: deps.platform ?? platform });
         if (found) {
+          osKeyId = found;
           osKey = machineKeyFor(found);
         } else if (!told) {
           told = true;
@@ -230,7 +292,13 @@ export function createMachineKeys(deps: MachineKeysDeps = {}): MachineKeys {
         }
       }
       const hostKey = machineKeyFor(hostnameId({ ...deps, platform: deps.platform ?? platform }));
-      const keys = osKey === undefined || osKey === hostKey ? [hostKey] : [osKey, hostKey];
+      let key = osKey;
+      // Linux's machine-id only: another host's claim on it moves this host to its own key (D13).
+      if (osKey !== undefined && osKeyId !== undefined && (deps.platform ?? platform) === OsPlatform.Linux
+          && isKeyClaimedElsewhere(join(serviceRootDir(env, platform), osKey, HOST_CLAIM_NAME), deps)) {
+        key = machineKeyFor(osKeyId, hostnameId({ ...deps, platform: deps.platform ?? platform }));
+      }
+      const keys = key === undefined || key === hostKey ? [hostKey] : [key, hostKey];
       return keys.map((key) => join(serviceRootDir(env, platform), key, SERVICE_LOCK_NAME));
     },
   };

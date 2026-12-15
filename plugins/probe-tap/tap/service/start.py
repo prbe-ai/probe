@@ -314,7 +314,7 @@ def get_cli_python() -> str | None:
         data = None
     if isinstance(data, dict) and isinstance(data.get("python"), str):
         machine = data.get("machine")
-        if machine is not None and machine != paths.machine_key():
+        if machine is not None and machine != paths.install_key():
             return None  # another machine's CLI, on a home both share
         if _is_runnable(data["python"]):
             return data["python"]
@@ -339,7 +339,7 @@ def write_runtime(python: str, cli_version: str) -> bool:
     # interpreter, and resolving it would lose the venv.
     # The machine it was written on: on a home several machines share, another one's CLI is not
     # this machine's install (`get_cli_python`).
-    wanted = {"python": os.path.abspath(python), "cli_version": cli_version, "machine": paths.machine_key()}
+    wanted = {"python": os.path.abspath(python), "cli_version": cli_version, "machine": paths.install_key()}
     target = paths.runtime_path()
     try:
         if json.loads(target.read_text(encoding="utf-8")) == wanted:
@@ -570,10 +570,10 @@ def ensure(*, wait: float = 0.0, min_version: str | None = None, is_finishing_un
            replacing: dict | None = None, is_command: bool = False, is_private: bool = False) -> str:
     """Make sure a service runs (an `Ensured` value). Never raises.
 
-    Where this machine's activation units are (`paths.get_activation_unit()`, D19) the OS starts
-    it: this asks the OS, and spawns only when the OS will not (no user manager answers: a home
-    shared between machines, a container). Elsewhere (a container, a training box) this spawns
-    `python -I -m probe.service` detached. A fenced caller (a sandbox refused the socket, or hides
+    Where this machine's activation units are and name this host (`paths.get_activation_unit()`,
+    D19) the OS starts it: this asks the OS, and spawns only when the OS will not (no user manager
+    answers: a home shared between machines, a container). Elsewhere (a container, a training box)
+    this spawns `python -I -m probe.service` detached. A fenced caller (a sandbox refused the socket, or hides
     its folder) never starts one: its hello in the drop folder does (`_ensure_fenced`). `wait` > 0 waits that long
     for it to answer (`probe service start`); hooks and taps pass nothing and go on at once.
     `min_version`: an older service is stopped and a current one started (D15), else OLDER.
@@ -647,19 +647,27 @@ def is_folder_hidden() -> bool:
         return False
 
 
+def _is_spawnable(*, is_private: bool = False) -> bool:
+    """May this process spawn the service (`_start`)? A private one always; else not with
+    no_new_privs where this machine's units are on disk, matching this host or not (L4), and only
+    when it is confined as its ancestors are."""
+    has_units = paths.get_activation_unit(must_match_host=False) is not None
+    return is_private or (not (has_units and _has_no_new_privs()) and _is_like_its_ancestors())
+
+
 def _start(wait: float, is_finishing: bool = False, spawn_args: dict | None = None, *, is_private: bool = False) -> str:
-    """No service answers: the OS starts it (`_activate`) where this machine's units are, else
-    (or when the OS will not) one spawn; then, with `wait`, its first answer. A process with
-    no_new_privs never spawns one where the units are (L4: it may be in a Landlock domain no check
-    sees, and its service would be too); where none are (a container, a training box: every process
-    has it) it does. Both gates guard the machine's shared service: a `is_private` one serves only
-    the process that starts it, inside its confinement (D31's `is_confined_unlike_this_service`)."""
+    """No service answers: the OS starts it (`_activate`) where this machine's units are and their
+    `ConditionHost=` names this host, else (or when the OS will not) one spawn; then, with `wait`,
+    its first answer. A process with no_new_privs never spawns one where the units are on disk at
+    all, matching or not (L4: it may be in a Landlock domain no check sees, and its service would be
+    too); where none are (a container, a training box: every process has it) it does. Both gates
+    guard the machine's shared service: a `is_private` one serves only the process that starts it,
+    inside its confinement (D31's `is_confined_unlike_this_service`)."""
     is_activated = paths.get_activation_unit() is not None
     # The finisher of a halfway uninstall is always spawned with its mark: an activated service
     # carries none and would exit at once under the live barrier.
     outcome = _activate() if is_activated and not is_finishing else Ensured.UNAVAILABLE
-    is_spawnable = is_private or (not (is_activated and _has_no_new_privs()) and _is_like_its_ancestors())
-    if outcome == Ensured.UNAVAILABLE and is_spawnable:
+    if outcome == Ensured.UNAVAILABLE and _is_spawnable(is_private=is_private):
         outcome = _spawn_once(is_finishing, **(spawn_args or {}))
     if wait > 0 and outcome in (Ensured.SPAWNED, Ensured.STARTING):
         asked = time.monotonic()
@@ -870,7 +878,8 @@ def _ensure_fenced(wait: float, min_version: str | None) -> str:
 def _replace_older(min_version: str | None, wait: float, *, refusing: dict | None = None) -> str:
     """D15: a service older than `min_version` is asked to stop, and a current one started once
     it exited. OLDER when it stays: it refused (an update or an action runs), it did not exit in
-    STOP_EXIT_WAIT_S, or what would start is older too (`_get_start_version`). `refusing` (`ensure`'s
+    STOP_EXIT_WAIT_S, what would start is older too (`_get_start_version`), or nothing here could
+    start one (no units that name this host, and this process may not spawn: L4). `refusing` (`ensure`'s
     `replacing`): no version is read; the service is stopped only when it is that one (the stop goes
     on the connection whose hello said so, to that process alone), else RUNNING."""
     try:
@@ -883,6 +892,8 @@ def _replace_older(min_version: str | None, wait: float, *, refusing: dict | Non
                 return Ensured.RUNNING
             elif _is_older(_get_start_version(), min_version):
                 return Ensured.OLDER
+            if paths.get_activation_unit() is None and not _is_spawnable():
+                return Ensured.OLDER  # nothing here could start its successor: never stop it
             old = hello.get("pid")
             connection.call(Method.STOP)
     except ServiceError:
