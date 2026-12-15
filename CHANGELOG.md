@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.885.0
+
+- **An agent adding Probe to a script installs the SDK first, so `import probe` no longer fails on the first
+  run.** The `instrument-code` and `record-runs` skills opened with `import probe` and only said, deep in a
+  section on child processes, that the script's own Python needs `probe-research`; the install keeps the `probe`
+  command in a separate environment, so the first run failed with `No module named 'probe'` before the agent
+  fixed it. Both skills now say to add `probe-research` to the Python that runs the script, check that it imports
+  with that same Python, and run the script with it, before writing the import.
+- **Bringing in past runs again picks up points logged since the last time.** Runs still going at the last import, and
+  runs started since, come in on the next one; checking a new version of a tracker's script no longer stops an import
+  already started with the old one.
+
 ## 0.884.0
 
 - **`probe exec -- <cmd>` inside a job joins the run the job's launcher handed it.** A Slurm job submitted with
