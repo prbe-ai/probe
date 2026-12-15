@@ -2686,6 +2686,9 @@ def grants_auto(args: "list[str]") -> "str | None":
 #: runs any of it: those commands are SETUP in its command rules (`command_rules.OWNERS`).
 COMPUTE_READS = frozenset({"compute nodes", "compute node", "compute clusters", "compute queue", "compute idle",
                            "compute usage", "compute history", "compute run", "compute enroll-token list"})
+#: ...and what changes only this computer (its tunnel to the team's queue and sky's config there), never the team's
+#: machines or credentials: no flag, as reads.
+COMPUTE_LOCAL = frozenset({"compute queue login", "compute queue logout"})
 COMPUTE_CHANGES = frozenset(
     {"compute connect", "compute disconnect", "compute enroll-token create", "compute enroll-token revoke"})
 #: ...and the change whose `--dry-run`, or no `--target`, only detects targets and prints each plan.
@@ -2704,15 +2707,15 @@ COMPUTE_DIRECTED_DENY = (
 
 
 def compute_command(args: "list[str]") -> "tuple[str | None, bool]":
-    """`(key, changes)` for `probe compute` setup these args (after `probe`) run: the `COMPUTE_READS` or
-    `COMPUTE_CHANGES` key, and whether it changes anything (a connect with a plain `--dry-run`, or naming no
-    `--target`, does not).
+    """`(key, changes)` for `probe compute` setup these args (after `probe`) run: the `COMPUTE_READS`,
+    `COMPUTE_LOCAL` or `COMPUTE_CHANGES` key, and whether it changes anything (a connect with a plain
+    `--dry-run`, or naming no `--target`, does not).
     `(None, False)` for anything else. A `--dry-run` counts only as a flag click reads as one: before any
     `--`, not the value of the option before it, and with no word the shell still expands before it."""
     own = [arg for arg in args if arg != DIRECTED_FLAG]
     words = command_words(own)
     for key in (" ".join(words[:3]), " ".join(words[:2])):
-        if key in COMPUTE_READS:
+        if key in COMPUTE_READS or key in COMPUTE_LOCAL:
             return (key, False)
         if key in COMPUTE_CHANGES:
             return (key, not (key in COMPUTE_DRY_RUNS and (_plain_dry_run(own) or _names_no_target(own))))

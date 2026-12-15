@@ -41,7 +41,9 @@ Probe can't see its queue.
 ## Use the queue
 
 Submit through the team's queue the way `instrument-code` says, so each job records its run.
-`sky api info` shows whether this computer reaches the team's queue; if not, ask the person for its address.
+`sky api info` shows whether this computer reaches the team's queue. When a `sky` command can't connect, run
+`probe compute queue login`: it reconnects or says why and what fixes it.
+`probe compute queue logout` removes this computer's tunnel to the queue.
 On SkyPilot, use its own commands: `sky jobs queue` lists jobs, `sky jobs logs <id>` shows one job's log and
 `sky jobs cancel <id>` cancels one. `probe compute queue --mine` lists the jobs of runs this session started.
 SkyPilot lets anyone cancel any job, so cancel only those. Never stop, restart or change anyone else's job.
