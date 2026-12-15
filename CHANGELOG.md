@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.893.0
+
+- **Past MLflow and TensorBoard runs keep each value's own time.** Values logged at the same step but at different
+  moments used to be copied with the earliest one's time. Now each keeps its own, and a run Probe already held no
+  longer reads as "differs" when its data is the same. When a run still differs, the import says what differs:
+  steps, times or values. Values that match only at TensorBoard's 32-bit precision, as in a run W&B synced from
+  TensorBoard, are listed as expected differences, with the reason.
+
+### Fixed
+
+- Asking to bring in past runs a second time no longer copies the same runs again when the source gets another name (for example `csv` the first time and `csv_logs` the next). A run from the same place is now recognized as already in Probe whatever the source is called and whichever script reads it.
+- Bringing in past runs from a later chat no longer opens with the "Probe is installed" welcome.
+
 ## 0.892.0
 
 - **W&B and your other trackers come in as one import.** When the install finds W&B runs and other trackers'
