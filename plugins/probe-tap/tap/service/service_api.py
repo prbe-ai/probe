@@ -11,6 +11,8 @@
                 updater of their own while the switch is on (plan Q4)
     finish_recorders()  recorders.finish: `probe capture off` for one agent
     hold_run() / release_run()  run.hold / run.release: a `probe exec`'s run
+    add_tunnel() / remove_tunnel() / get_tunnels()  tunnel.add / .remove / .state:
+                the loopback forwards to queue servers (IQ E5a)
     refresh_manifest()  manifest.refresh: a stale release-manifest cache
     drain_outbox() / watch_box() / send_telemetry()  outbox.drain, box.watch,
                 telemetry.send: a training process's background work (plan

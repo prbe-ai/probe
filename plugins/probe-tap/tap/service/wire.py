@@ -134,6 +134,11 @@ class Method:
     FILES_HASH = "files.hash"
     #: An in-code key, held in the service's memory for drains of its queue (plan D21).
     CREDENTIALS_HOLD = "credentials.hold"
+    #: A queue server reached through a loopback forward the service keeps (IQ E5a): added, removed, and each
+    #: forward's state (up, or down with its reason and fix) for `probe compute queue login`.
+    TUNNEL_ADD = "tunnel.add"
+    TUNNEL_REMOVE = "tunnel.remove"
+    TUNNEL_STATE = "tunnel.state"
 
 
 #: The outbox journal versions a service reads with its own drain (plan D8): the frozen
@@ -199,6 +204,9 @@ METHODS = frozenset(
         Method.API_CALL,
         Method.FILES_HASH,
         Method.CREDENTIALS_HOLD,
+        Method.TUNNEL_ADD,
+        Method.TUNNEL_REMOVE,
+        Method.TUNNEL_STATE,
     }
 )
 

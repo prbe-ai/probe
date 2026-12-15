@@ -161,6 +161,43 @@ def release_run(
     return _dict(call(Method.RUN_RELEASE, params, client=client, client_version=client_version, timeout=timeout))
 
 
+def add_tunnel(
+    server: dict,
+    *,
+    wait: float = 0.0,
+    client: str = Client.CLI,
+    client_version: str = "unknown",
+    timeout: float = TIMEOUT_S,
+) -> dict:
+    """`tunnel.add`: `{tunnel}`, the forward's state once up or down (after `wait` seconds at most)."""
+    return _dict(call(Method.TUNNEL_ADD, {"server": server, "wait": wait}, client=client,
+                      client_version=client_version, timeout=timeout + wait))
+
+
+def remove_tunnel(
+    name: str,
+    *,
+    client: str = Client.CLI,
+    client_version: str = "unknown",
+    timeout: float = TIMEOUT_S,
+) -> dict:
+    """`tunnel.remove`: `{removed: bool}`; its forward stopped and its port free."""
+    return _dict(call(Method.TUNNEL_REMOVE, {"name": name}, client=client, client_version=client_version,
+                      timeout=timeout))
+
+
+def get_tunnels(
+    name: str | None = None,
+    *,
+    client: str = Client.CLI,
+    client_version: str = "unknown",
+    timeout: float = TIMEOUT_S,
+) -> dict:
+    """`tunnel.state`: `{tunnels: [...]}`, only `name`'s when given."""
+    parameters = {"name": name} if name else {}
+    return _dict(call(Method.TUNNEL_STATE, parameters, client=client, client_version=client_version, timeout=timeout))
+
+
 def refresh_manifest(
     context: dict | None = None,
     *,
