@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.871.0
+
+- **Pods and cloned machines sharing one home folder each get their own Probe service.** When two
+  hosts share a machine-id (one container image's baked id, a cloned VM) and one home, the second
+  one now uses its own service folder instead of the first one's. Every other machine keeps the
+  folder it has today, so older plugin hooks still find their service. Container detection now also
+  knows Podman, CRI-O, containerd, LXC and Slurm jobs (so those hosts' device identity and "is this
+  storage throwaway" answers follow the container rule), and a process recorded in another container
+  or on another host is never judged alive or dead from here. Codex's frozen hook shims still reach the first host's service on a shared home. Probe's systemd units on a shared home now also name their host, so a clone's systemd no longer starts the first host's units; a renamed host's units come back at its service's next start. The `npx probe-research` launcher (0.63.0) now treats Podman, CRI-O and Kubernetes hosts as containers exactly as the CLI does, so both pick the same device id there.
+- **A kind e2e runs the real SkyPilot chain.** `make test-skypilot-chain` (`run_kind_e2e.py --scenario skypilot-chain`) installs the pinned SkyPilot chart with `probe compute connect --offer-queue`, launches managed jobs with `probe exec -- sky jobs launch` and with plain `sky jobs launch` against a local Probe API, and records how a run moves today: a finished job, a failed setup, a cancel, the queue reader's reads with auth on, and a launch while Probe is down. `--upgrade-mid-job` also upgrades the server under a running job. By hand only; never in PR CI.
+- **Connecting a SkyPilot queue again keeps it current, and a team's own SkyPilot server is adopted, not replaced.** `probe compute connect --offer-queue` now reads the SkyPilot API server it finds (its version, its live config, Probe's pieces) and plans an install, an update or nothing. A server Probe made is upgraded in place to the SkyPilot version Probe supports; a team's own server, on Kubernetes or a VM, keeps its release, values, config, users and jobs and gets Probe's policy, plugin and queue reader added, after an upgrade in place when it is older. A newer SkyPilot is never downgraded. Probe's settings go through SkyPilot's config API, so an edit made in the SkyPilot dashboard survives. The queue reader's image is pinned to the probe-node release paired with this CLI, its SkyPilot user is made an admin so it sees every workspace, and the dry run says what the server costs per month and when the team's `sky` clients need an upgrade. New flags: `--skypilot-namespace`, `--skypilot-release`, `--skypilot-jobs-namespace`.
+
 ## 0.870.0
 
 - **The daemon asks before it gives up on a file outside the session's folders.** When the Probe daemon
