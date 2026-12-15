@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.877.0
+
+- **The main agent answers the daemon's folder-access questions itself.** The line it gets now says the question is its own to answer and what each answer does: yes lets the daemon read files in that folder for the rest of the session and upload the ones that belong with your work to your team's Probe (it writes nothing there and never sends files named like credentials); no leaves them unsaved. It asks the researcher only if it can't tell. The daemon's question is unchanged.
+
 ## 0.876.0
 
 - **A dropped write's warning names its real cause.** When a write could not be saved to the local
