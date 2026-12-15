@@ -254,21 +254,40 @@ def machine_key() -> str:
     """The folder name of this machine's service (computed once per process): a hash of
     `machine_id`. Only where another host already claimed that key on this home (one image's
     baked machine-id, a cloned VM) is it a hash of the id and this hostname (audit D13)."""
-    global _machine_key, _is_key_shared, _unwritten_claim
-    if _unwritten_claim is not None and os.path.isdir(_unwritten_claim.parent):
-        _machine_key = None  # read before any folder; one is there now: whose key it is is settled below
+    claim = _unwritten_claim
+    if claim is not None:
+        # Read before any folder: each connect looks again, and once one is there settles whose key it is. A job's
+        # look runs off its thread within its bound (`durable.home_look`): "not yet" while the home is frozen. Found
+        # in sys.modules: a copy of this file (the hooks') has no SDK, and looks here.
+        seam = sys.modules.get("probe.foundation.durable.home_look")
+        if seam is not None:
+            seam.run_home_look(lambda: _settle_if_claimed(claim), False, claim.parent.parent)
+        else:
+            _settle_if_claimed(claim)
     if _machine_key is None:
-        machine = machine_id()
-        key = _hash_key(machine)
-        claim = state_dir() / SERVICE_DIRNAME / key / HOST_CLAIM_NAME
-        is_claimed = sys.platform != "darwin" and machine == _read_machine_id_file()
-        # No folder yet: no service ever ran under this key here; its `ensure_dirs` claims it (a
-        # read never makes the folder: hooks and the statusline read its absence).
-        is_shared = is_claimed and os.path.isdir(claim.parent) and not _claim_key(claim)
-        _unwritten_claim = claim if is_claimed and not os.path.isdir(claim.parent) else None
-        _is_key_shared = is_shared
-        _machine_key = _hash_key(machine, socket.gethostname() or "localhost") if is_shared else key
-    return _machine_key
+        _settle_machine_key()
+    return _machine_key  # type: ignore[return-value]
+
+
+def _settle_if_claimed(claim: Path) -> bool:
+    """Settle `machine_key` again once the claimed key's folder is there."""
+    return os.path.isdir(claim.parent) and _settle_machine_key()
+
+
+def _settle_machine_key() -> bool:
+    """Compute `machine_key`'s answer from what the home holds now; the key is set last, never None between."""
+    global _machine_key, _is_key_shared, _unwritten_claim
+    machine = machine_id()
+    key = _hash_key(machine)
+    claim = state_dir() / SERVICE_DIRNAME / key / HOST_CLAIM_NAME
+    is_claimed = sys.platform != "darwin" and machine == _read_machine_id_file()
+    # No folder yet: no service ever ran under this key here; its `ensure_dirs` claims it (a
+    # read never makes the folder: hooks and the statusline read its absence).
+    is_shared = is_claimed and os.path.isdir(claim.parent) and not _claim_key(claim)
+    _unwritten_claim = claim if is_claimed and not os.path.isdir(claim.parent) else None
+    _is_key_shared = is_shared
+    _machine_key = _hash_key(machine, socket.gethostname() or "localhost") if is_shared else key
+    return True
 
 
 def install_key() -> str:
