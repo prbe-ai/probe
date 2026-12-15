@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.882.0
+
+- **Disconnecting a SkyPilot queue no longer fails when the server it replaced is gone.** When a second
+  queue server on a cluster replaced the first one's names on the probe-node release, its disconnect put
+  the first one's names back, even after the first was disconnected and its namespace deleted, so the Helm
+  upgrade failed. Disconnect now checks that namespace first: when it is gone, the names just come off and
+  disconnect says so in one line.
+- **`probe compute connect` and `probe compute queue login` find uv off PATH.** With uv only in
+  `~/.local/bin`, `/usr/local/bin` or Probe's own folder, they said "uv is not here" and left `sky`
+  unpointed, so the queue was out of reach from that computer; they now install SkyPilot's client with
+  that uv.
+
 ## 0.881.0
 
 - **Agents on your computer reach your team's SkyPilot queue through your own cluster access.** After `probe
