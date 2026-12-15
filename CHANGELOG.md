@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.901.0
+
+- **`probe outbox status --run <id>` reads only that run in a distributed job's other queues too.** A `rank-*` queue (or the `$TMPDIR` fallback) holding another run's writes or uploads no longer makes it exit 2; that run's own unsent writes, uploads and dead letters there still do, read from the queue's files rather than its `status.json` totals, including a deferred run's writes still stamped with its `local:` ref. Each other queue's row counts that run alone, with the whole queue's counts under `all_runs`.
+
 ## 0.900.0
 
 - **Clearer nested `probe.init()` lifecycle diagnostics.** When a nested `probe.init()` reuses an already-open binding (an attached `PROBE_RUN_ID` run or `reinit="return_previous"`), the warning now explains shared lifecycle ownership instead of advising `probe.finish()` on an attached run, and a subsequent `probe.log()` after an inner `probe.finish()` names the closed run and explains that a nested `probe.init()` shared its binding.
