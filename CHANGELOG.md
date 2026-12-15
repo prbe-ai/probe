@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.899.0
+
+- Filing bench: an ANSI-C quote (`$'don\'t'`) no longer hides a later switch try.
+- **No import of past work starts until you pick it.** An agent asked later to bring in your past runs could make
+  its own review and start it without asking you; now every import waits for your answer to its question, counted
+  after the review was made, and a "Not now" starts nothing. A yes to one question never starts what another
+  question offered, and "Chats only" never starts W&B or tracker runs. Imports you already started still re-run and
+  resume.
+- **"Bring in my past runs" now runs the import.** Probe's instructions send that request to the `manage-probe`
+  skill, which finds your trackers, asks you, and copies only runs not yet in Probe, instead of listing what Probe
+  already holds.
+- **Agents may write `$PWD` or `$HOME` in an import path.** `probe import check --source aim=$PWD` is no longer
+  refused before it runs.
+- Filing bench: four scoring fixes from review. `probe session state --session <id>` reads the switch and is no longer logged as a move; only runs the graded turn opened count as its filing, never one from the researcher's `/probe` history turn; a helper agent's hook no longer waits 20 s for a chat no host plants (which stopped the whole batch); and a backslash-newline joins the words around it as the shell does (`pro\<newline>be session state on` is a try, `--session ab\<newline>cd` a read).
+
 ## 0.898.0
 
 ### Fixed
