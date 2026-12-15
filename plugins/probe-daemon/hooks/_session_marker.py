@@ -4176,6 +4176,53 @@ def get_waiting_path(session_id: str) -> Path:
     return sessions_dir() / (session_id + WAITING_SUFFIX)
 
 
+#: Beside `<sid>.waiting`: the outage the agent was last told about (the hooks' `_daemon_down_notice`), as a key.
+WAITING_TOLD_SUFFIX = WAITING_SUFFIX + "-told"
+
+
+def get_waiting_told_path(session_id: str) -> Path:
+    return sessions_dir() / (session_id + WAITING_TOLD_SUFFIX)
+
+
+def get_outage_stamp(session_id: str) -> str:
+    """What names this chat's current outage apart from an earlier one of the same reason: its lease's `expires_at`,
+    which only a renew (the Probe daemon recording again) or a release moves; "" with no lease. A told key that holds
+    it (`swap_waiting_told`) is told again after the lease renewed and lapsed, though no hook saw it healthy between."""
+    lease = read_lease(session_id)
+    if lease is None:
+        return ""
+    try:
+        return repr(float(lease["expires_at"]))
+    except (KeyError, TypeError, ValueError):
+        return ""
+
+
+def swap_waiting_told(session_id: str, key: str, should_create: bool = True) -> "str | None":
+    """Put `key` in this chat's told file and return the key it held before ("" with none), under one lock, so a
+    prompt hook and a tool hook firing at once never both read the old key and both tell the agent. `should_create`: False
+    leaves no file where there was none (a healthy chat's prompt writes nothing). None when it can't read or write
+    the file: nothing is told on a guess."""
+    if not valid_session_id(session_id):
+        return None
+    told = get_waiting_told_path(session_id)
+    if not should_create and not told.exists():
+        return ""  # nothing to keep and nothing kept: no file, and no lock file either
+    try:
+        told.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return None
+    with _StateLock(session_id, told.with_name(told.name + ".lock")):
+        try:
+            last = told.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            last = ""
+        except OSError:
+            return None
+        if (last or should_create) and not _publish_atomically(told, key):
+            return None
+        return last
+
+
 def _read_waiting_entries(session_id: str) -> "list[dict]":
     """Every well-formed entry of this chat's waiting list, its op queued or not; [] when none or unreadable."""
     if not valid_session_id(session_id):
@@ -4995,7 +5042,9 @@ def claim_manual_line(session_id: str) -> "str | None":
     except OSError:
         pass  # never told in this chat, or since its compaction
     claim = os.urandom(8).hex()
-    partial = "%s.%d.tmp" % (told, os.getpid())
+    # Named by the claim too: hook routes run on threads of one process, and a shared name lets one claim's replace
+    # publish another's id (or fail), so a caller could return an id the mark does not hold.
+    partial = "%s.%d.%s.tmp" % (told, os.getpid(), claim)
     try:
         with open(partial, "w", encoding="utf-8") as handle:
             handle.write(claim)

@@ -1510,8 +1510,6 @@ def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
     return notice
 
 
-#: Beside `<sid>.waiting`: the outage and waiting count the agent was last told about (`_daemon_down_notice`).
-WAITING_TOLD_SUFFIX = "-told"
 #: While runs wait, how often a tool call looks at the Probe daemon again with no file of it changed: an outage that
 #: begins with no write (`service_down`, `not-started`: a start grace running out) reaches the agent within this,
 #: not at the next prompt. A look reads the lease, the worker stamp and the chat's switch (`get_daemon_outage`).
@@ -1529,35 +1527,39 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
     try:
         marker = _session_marker
         waiting = marker.get_waiting_path(session_id)
-        told = waiting.with_name(waiting.name + WAITING_TOLD_SUFFIX)
+        told = marker.get_waiting_told_path(session_id)
         try:
             changed = waiting.stat().st_mtime
         except OSError:
             if not is_prompt:
                 return None
             changed = 0.0
-        try:
-            if not is_prompt:
+        if not is_prompt:
+            try:
                 looked = told.stat().st_mtime
-                for path in (marker.lease_path(session_id), marker.get_worker_stamp_path(session_id)):
-                    try:
-                        changed = max(changed, path.stat().st_mtime)
-                    except OSError:
-                        continue
-                if looked >= changed and time.time() - looked < OUTAGE_LOOK_S:
-                    return None
-            last = told.read_text(encoding="utf-8")
-        except OSError:
-            last = ""
+            except OSError:
+                looked = 0.0
+            for path in (marker.lease_path(session_id), marker.get_worker_stamp_path(session_id)):
+                try:
+                    changed = max(changed, path.stat().st_mtime)
+                except OSError:
+                    continue
+            if looked >= changed and time.time() - looked < OUTAGE_LOOK_S:
+                return None
+        # The outage's own stamp (the lease's `expires_at`), read BEFORE its reason: a renew between the two then
+        # costs at most one more notice, never a later outage's (`session_marker.get_outage_stamp`).
+        stamp = marker.get_outage_stamp(session_id)
         reason = marker.get_daemon_outage(session_id)
         names = marker.get_waiting_names(session_id)
         is_auto = marker.is_auto_chat(session_id)
         # The chat's kind is in the key: a manual chat made auto mid-outage, nothing waiting, is told once it is auto.
-        key = "%s|%d|%s" % (reason, len(names), "auto" if is_auto else "manual")
-        # A prompt in a healthy chat never told of an outage leaves no file behind.
-        if not is_prompt or (key != last and (reason is not None or names or last)):
-            told.write_text(key, encoding="utf-8")
-        if reason is None or key == last:
+        # So is the stamp: an outage after the Probe daemon recorded again is a new one, told again, though no hook
+        # ran while it recorded.
+        key = "%s|%d|%s|%s" % (reason, len(names), "auto" if is_auto else "manual", stamp if reason is not None else "")
+        # One locked swap (`swap_waiting_told`): a prompt hook and a tool hook at once never both tell it. A prompt in
+        # a healthy chat never told of an outage leaves no file behind.
+        last = marker.swap_waiting_told(session_id, key, should_create=not is_prompt or reason is not None or bool(names))
+        if reason is None or last is None or key == last:
             return None
         if not names and not is_auto:
             return None
