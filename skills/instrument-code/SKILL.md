@@ -214,6 +214,13 @@ child (a hand-off always gets one), but that export dies at the machine boundary
 | Docker / k8s | `-e PROBE_TOKEN -e PROBE_RUN_ID=...` / `env:` on the pod | the image |
 | SSH host | connected by `probe compute connect --accept-env`: `probe exec --project <slug> --job-token -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
 
+SKYPILOT: `PROBE_PROJECT` names a project or experiment that already exists in this team, by slug or id; a name
+it can't find still launches the job, unrecorded. A `PROBE_RUN_ID` from `probe exec` wins over it. Each task of a
+pipeline gets its own run. `sky exec` skips `setup`: run it on a cluster whose `sky launch` already installed the
+package. A multi-node task's nodes share one run, each writing as its node rank. Check the link: the job log's
+first line says `probe: this job records to Probe run <id>`, or why not (`sky jobs logs <id>`; `sky logs
+<cluster>` after `sky launch`).
+
 With them set (the token alone is enough), `probe.init(config=args)` joins the launcher's run. A `project` /
 `experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises; a different
 `slug` and `question` are ignored with a warning; `name` applies unless the run's name is kept (`probe exec --project <slug> --name`,
