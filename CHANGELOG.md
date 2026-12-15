@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.892.0
+
+- **W&B and your other trackers come in as one import.** When the install finds W&B runs and other trackers'
+  runs, Import all starts one import that brings them all in, with one progress row and one finished alert, and a
+  W&B folder named twice is read once.
+- **Nothing is imported before you pick.** An import the backfill question offered waits until your answer is
+  counted, so a question that was only shown never starts one.
+
 ## 0.891.0
 
 - **A run that waited for its chat's project keeps where that project came from.** Its launch details, written
