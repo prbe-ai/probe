@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.904.0
+
+- **Tokens that enroll jobs now outlive the machines they enrolled.** `probe compute connect` mints a SkyPilot server's VM jobs token (a Kubernetes server's job token, a VM server's `enroll-token`) as a jobs token, and `probe compute enroll-token create --reusable --for-jobs` does the same for Modal, Daytona and pod-mode jobs (the container templates and the token-renewal hint now say so). Removing Probe from the last job machine in Fleet then keeps the token, so later jobs still get probe-node; removing the queue's own cluster, a disconnect or the token's expiry still ends it. A queue connected before this release keeps its old token until you disconnect and connect it again.
+
 ## 0.903.0
 
 - **Bringing in past runs asks the right thing before you agree.** W&B found twice (the whole `wandb/` folder and one
