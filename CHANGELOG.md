@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.903.0
+
+- **Bringing in past runs asks the right thing before you agree.** W&B found twice (the whole `wandb/` folder and one
+  run folder in it) now starts one import, listed once. A tracker server that needs a sign-in asks for its key at
+  review time, naming where its keys are on this computer, instead of an import that would only wait. On a computer
+  with no sandbox for Probe's background helper, your agent writes the reader now instead of promising one later.
+- **Importing the same runs again says so.** The review counts runs an earlier import already brought in ("3 runs ·
+  all already in Probe", "3 runs, 2 new"), and the import says "no new runs; 3 already in Probe" when it read them
+  again and found nothing new, never "finished copying". A run whose tracker gives no end time ends at its last
+  logged point, not at the time of the import.
+- **`probe import check` names a run whose state it cannot tell.** A run with no end time and status `unknown` gets
+  its own hint by name: print `running` if the tracker shows it as active, so it waits for the next import.
+
 ## 0.902.0
 
 - **VM jobs from a SkyPilot server on Kubernetes now get probe-node.** `probe compute connect` gave a SkyPilot server it installed or adopted on Kubernetes no enrollment token, so jobs it launched on cloud VMs ran without probe-node: no machine, price or GPU stints on their runs. The server now reads its own reusable token from Secret `probe-skypilot-enroll`. Run `probe compute connect` again on a server you already connected to add it; disconnect removes the Secret and the env var, and revokes the token.
