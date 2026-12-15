@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.880.0
+
+- **Two distributed jobs writing to one outbox no longer share a queue, and `finish()` no longer waits 5 minutes to say "an older probe-research is sending" about a current sender on another node.** Each rank's queue is named for its job (Slurm job and node, or pod) wherever other jobs may queue in the same folder (`PROBE_OUTBOX_DIR`, the home, this machine's fallback), and for its host on a folder other machines mount; a job on a Probe service of its own keeps `rank-N`. Writes queued under the old `rank-N` names before the upgrade still go out. The Probe service removes a finished job's empty queues (after an hour, or a week while one of its writers never closed); a queue still holding anything, such as sample bundles kept for upload or an offline run, stays. When an older sender really does hold the outbox, the message names its pid, host and release. The session-start hook now counts dead letters in every outbox on the machine, not only the home's.
+
 ## 0.879.0
 
 - **A slow run close is no longer reported as refused.** When `probe.finish()`'s close took longer than its inline
