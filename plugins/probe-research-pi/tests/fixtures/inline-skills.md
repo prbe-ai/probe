@@ -78,6 +78,7 @@ Create them first (an experiment only when runs share one question), each with a
 - No headline metric yet? Choose one from the code and runs, set it and its goal (higher or lower is better) with `probe project set`, and tell the researcher in one line.
 - A project's description comes from its summary's first line.
 - Name the project in each command; `probe project use` is machine-wide.
+- Inline, you file the runs: scripts name no project. Before the first run, `probe session home set <project>`: the researcher's project, or one that fits (`probe project list`); create one only when none fits. A run joins an experiment only when it answers its question.
 
 ## Plans
 

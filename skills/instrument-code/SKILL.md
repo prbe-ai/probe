@@ -20,22 +20,26 @@ environment, so it never makes `import probe` work; `probe` and `probe-agent` on
 
 ```python
 import probe
-probe.init(project="folding", name="Lower sampling temperature", slug="lower-sampling-temp",
+probe.init(name="Lower sampling temperature", slug="lower-sampling-temp",
            description="DockQ sweep over sampling temperature", tags=["dockq"], config=args,
            intent="does a lower sampling temperature improve DockQ?", run_type="sft")
 # slug: a few words saying what this run changes, written where the run is created (`probe exec --slug`
 # when exec launches the script). A taken one becomes lower-sampling-temp-2, with a warning; `probe exec`
 # refuses it before launching: run it again yourself with a slug that says what differs (or the -N it
 # names), even if the person asked for the taken one, and tell them the slug it got.
-# Every run needs a project, named by its slug or id (a name never finds one); a new slug,
-# lowercase words joined by "-", creates it. A run naming none raises. In the `daemon` state,
-# on this machine pass project=probe.FROM_ENV (`probe exec` has the same switch): the run goes
-# to this session's project, which the daemon sets (`probe session home show` prints it); before it
-# is set, probe.init() waits for it (up to 90 s). FROM_ENV also reads PROBE_PROJECT and this
-# computer's default project (an AttributeError means that environment's probe-research is
-# older: upgrade it). On another machine pass a slug; the daemon may move the run.
-# Runs answering one shared question: name its experiment. Else none.
-# probe.init(project="folding", experiment="dockq-sweep", question="does a lower sampling temperature improve DockQ?")
+# Probe files the run: with a Probe daemon beside you, in this chat's project; on a cluster, in
+# PROBE_PROJECT. Name a project only when the researcher named one (project="<slug or id>"; a new
+# slug, lowercase words joined by "-", creates it). When a Probe daemon runs beside you it sets this
+# chat's project (`probe session home show` prints it); before it is set, probe.init() waits for it
+# (up to 90 s). Another machine: launch with `probe exec` here (the run opens here), or start the
+# script with PROBE_PROJECT from `probe session home show`. An older probe-research there refuses a
+# run naming no project (its error names probe.FROM_ENV): upgrade it.
+# Inline (this chat's Probe is `on (inline)`, no Probe daemon), you file the runs: the script still
+# names no project and you set no PROBE_PROJECT; before its first run, `probe session home set
+# <project>`: the researcher's project, or one that fits (`probe project list`); create one only
+# when none fits.
+# Name an experiment only when the researcher named one; a Probe daemon groups runs into experiments:
+# probe.init(experiment="dockq-sweep", question="does a lower sampling temperature improve DockQ?")
 # Work for a plan step: add stage="<key>" (probe plan show lists them).
 probe.log({"loss": 0.42}, step=42)   # ambient: no handle to thread through call frames
 probe.finish()
@@ -89,7 +93,7 @@ An RL run's train reward is the trainer's mean raw score per step, never a norma
 KL-adjusted reward.
 
 ```python
-run = probe.init(project="folding", run_type="sft",
+run = probe.init(run_type="sft",
                  key_metrics=["train/loss", "train/grad_norm", "train/learning_rate", "eval/loss"])
 ```
 
@@ -218,9 +222,9 @@ child (a hand-off always gets one), but that export dies at the machine boundary
 | Modal | `secrets=[modal.Secret.from_local_environ(["PROBE_RUN_ID", "PROBE_RUN_EPOCH", "PROBE_TOKEN"])]` (never a literal: the snapshot uploads this script) | `modal.Image.debian_slim().pip_install("probe-research")` |
 | Ray | `runtime_env={"env_vars": {...}}`, the same three (Ray's dashboard shows them: only ever a run's own token) | `runtime_env={"pip": ["probe-research"]}` |
 | Slurm | `sbatch --export=ALL,PROBE_TOKEN,PROBE_RUN_ID=...,PROBE_RUN_EPOCH=...` | the venv the job activates |
-| SkyPilot | `probe exec`, naming the project, around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install probe-research` |
+| SkyPilot | `probe exec` around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install probe-research` |
 | Docker / k8s | `-e PROBE_TOKEN -e PROBE_RUN_ID=...` / `env:` on the pod | the image |
-| SSH host | connected by `probe compute connect --accept-env`: `probe exec --project <slug> --job-token -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
+| SSH host | connected by `probe compute connect --accept-env`: `probe exec --job-token -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
 
 SKYPILOT: `PROBE_PROJECT` names a project or experiment that already exists in this team, by slug or id; a name
 it can't find still launches the job, unrecorded. A `PROBE_RUN_ID` from `probe exec` wins over it. Each task of a
@@ -231,7 +235,7 @@ first line says `probe: this job records to Probe run <id>`, or why not (`sky jo
 
 With them set (the token alone is enough), `probe.init(config=args)` joins the launcher's run. A `project` /
 `experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises; a different
-`slug` and `question` are ignored with a warning; `name` applies unless the run's name is kept (`probe exec --project <slug> --name`,
+`slug` and `question` are ignored with a warning; `name` applies unless the run's name is kept (`probe exec --name`,
 when it opens the run, keeps it: the only door for an RL adapter's run). If the launcher only submitted the job, `probe exec` opened the run
 AWAITING ATTACH and this call takes ownership.
 
@@ -252,8 +256,8 @@ last beat, at most 365 days); a job back after that gets a fresh one from `probe
 the researcher. Only a job that opens runs of its own (a sweep controller, an array, a queue nobody is signed in
 to) needs an SDK key: `probe token create --name <job> --project <slug> --ttl <job length + margin>`, which the
 researcher runs in their own terminal and keeps in the platform's secret store with the `PROBE_PROJECT` and
-`PROBE_BASE_URL` lines it prints; the job's run starts with `probe.init(project=probe.FROM_ENV)` (CLI:
-`--project-from-env`), or it ignores `PROBE_PROJECT`. It writes to that project only, reads what its maker reads, and lives 90d
+`PROBE_BASE_URL` lines it prints; the job's run starts with `probe.init()` naming no project, so it reads
+`PROBE_PROJECT`. It writes to that project only, reads what its maker reads, and lives 90d
 unless told (at most 365d). The experiment must already exist: an SDK key cannot create one. Under an SDK key `probe exec` hands the
 job that key. Expired mid-job? `probe token extend <id> --ttl 30d` revives the same key, and the metrics queued
 under it send (if the job already ended, run `probe outbox retry --all --run <its run>` on its machine). Recording from the launcher after the job ends loses its curves, logs and data reads: say so

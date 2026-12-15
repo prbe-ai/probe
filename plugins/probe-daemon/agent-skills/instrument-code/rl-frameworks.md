@@ -19,8 +19,9 @@ step that trained on it, and its result. Read your framework's section, then run
   run BEFORE Ray starts and put Probe's setup hook, `PROBE_*` settings and run id in the job's runtime env. A
   `register()` in the driver alone records nothing from the actors. Let the framework start Ray: verl, where
   Ray is already up, runs without Probe and says so.
-- **Project.** Set `PROBE_PROJECT=<slug>` (ART and TRL also take `project=`); Miles also reads
-  `PROBE_EXPERIMENT`, and defaults to project `miles`, no experiment. Under `probe exec` (or any
+- **Project.** With a Probe daemon beside you, set none: the run goes to this chat's project. On a cluster,
+  set `PROBE_PROJECT=<slug>` (ART and TRL also take `project=`), naming a project only when the researcher
+  named one. Miles also reads `PROBE_EXPERIMENT`, no experiment by default. Under `probe exec` (or any
   `PROBE_RUN_ID`) they record onto that run instead.
 - **Credentials in Ray.** Ray's dashboard shows a job's runtime env, so workers get a token for this run only,
   minted from yours (or `probe exec`'s run token). A project-bound token cannot mint one: set `PROBE_MILES_WORKER_TOKEN`,
@@ -69,7 +70,7 @@ step that trained on it, and its result. Read your framework's section, then run
 
 ```bash
 pip install "probe-research[cli]"         # in the image every Miles node runs
-export PROBE_PROJECT=gsm-posttrain
+# on a cluster: export PROBE_PROJECT=<slug>; with a Probe daemon beside you, set none
 python -m probe.connectors.miles.launch train_async.py <your Miles args> --save /ckpt/grpo-1 \
   --custom-rollout-log-function-path probe.connectors.miles.log_samples \
   --custom-eval-rollout-log-function-path probe.connectors.miles.log_eval_samples
@@ -140,7 +141,7 @@ from probe.integrations.art import track
 # WANDB_API_KEY must be unset: ART opens a W&B run whenever it is, so track() refuses to start
 model = art.TrainableModel(name="gsm-rl", project="gsm", base_model="Qwen/Qwen2.5-0.5B-Instruct",
                            report_metrics=[])
-tracker = track(model, project="gsm-posttrain", name="GRPO training", scenario=["set", "as_of"])   # + trainer=pipeline_trainer
+tracker = track(model, name="GRPO training", scenario=["set", "as_of"])   # + trainer=pipeline_trainer
 await model.register(backend)              # LocalBackend
 # ... your loop: model.log(groups, split="train" | "val"), backend.train(model, groups)
 tracker.finish()                           # or let the process exit
@@ -161,7 +162,7 @@ tracker.finish()                           # or let the process exit
 ## SKYRL:
 
 ```bash
-export PROBE_PROJECT=gsm-posttrain PROBE_SKYRL_SCENARIO=set,as_of
+export PROBE_SKYRL_SCENARIO=set,as_of     # + PROBE_PROJECT=<slug> on a cluster, never in a daemon chat
 uv run --isolated --extra fsdp --with probe-research -m skyrl.train.entrypoints.main_base \
   trainer.override_entrypoint=probe.integrations.skyrl.entrypoint trainer.logger=console \
   trainer.project_name=gsm 'trainer.run_name="GRPO training"' <your overrides...>   # the run's name: its own per job
@@ -188,7 +189,7 @@ uv run --isolated --extra fsdp --with probe-research -m skyrl.train.entrypoints.
 
 ```bash
 pip install probe-research                # in the verl image
-export PROBE_PROJECT=gsm-posttrain
+# on a cluster: export PROBE_PROJECT=<slug>; with a Probe daemon beside you, set none
 python -m probe.integrations.verl.launch -- python3 -m verl.trainer.main_ppo \
   trainer.project_name=gsm 'trainer.experiment_name="GRPO training"' <your overrides...>   # the run's name: its own per job
 # also -m verl.experimental.fully_async_policy.fully_async_main, -m verl.experimental.one_step_off_policy.main_ppo
@@ -212,7 +213,7 @@ from probe.integrations.trl import track
 
 args = GRPOConfig(output_dir="out/grpo", report_to="probe", ...)
 trainer = GRPOTrainer(model=model, reward_funcs=rewards, args=args, train_dataset=ds)  # + task_id, scenario columns
-track(trainer, project="gsm-posttrain", name="GRPO training")    # the samples, on the same run
+track(trainer, name="GRPO training")       # the samples, on the same run
 trainer.train()
 ```
 
@@ -235,7 +236,7 @@ trainer.train()
 ```bash
 pip install "probe-research[cli,harbor]"  # beside harbor 0.20-0.25
 harbor run <your usual flags> --plugin probe --pk run=$RUN --pk step=$N --pk model_ref=checkpoint:$RUN@step$N
-#   --pk project=<slug> --pk name="Base model eval"   instead of run/step/model_ref: a base model's own run (a resumed job continues it)
+#   --pk name="Base model eval"                       instead of run/step/model_ref: a base model's own run (a resumed job continues it)
 #   --pk files=false                                  samples only, no trial files
 probe trial add $RUN jobs/<job> --step $N            # a job already run: no model_ref; --whole-run only on a run of this job alone
 ```
@@ -268,7 +269,7 @@ grader can say why an attempt failed, add `"failure_reason"`: one short category
 settings across rollouts.
 
 ```python
-run = probe.init(project="gsm-posttrain", config=cfg)
+run = probe.init(config=cfg)
 run.samples.plan(expected_steps=steps)
 for step in range(steps):
     rollouts = generate(policy, step)                           # made by the weights of version `step`
@@ -348,7 +349,7 @@ Every adapter also writes each rollout as a LIVE sample, from start to end:
 ART awaits your own rollout coroutines, so decorate the rollout:
 
 ```python
-tracker = track(model, project="gsm-posttrain")
+tracker = track(model)
 
 @tracker.record_rollout(task_key=lambda model, scenario: scenario.id)   # the key its trajectory's task_id holds
 async def rollout(model, scenario) -> art.Trajectory:

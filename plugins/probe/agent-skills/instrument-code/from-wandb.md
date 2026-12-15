@@ -21,7 +21,7 @@ Show the person the diff before each run. Never touch a W&B key, the `.netrc` or
 
 | W&B | Probe |
 |---|---|
-| `wandb.init(project=, name=, config=, tags=, notes=, group=)` | `probe.init(project=<slug>, name=, config=, tags=, notes=)`; a group is a tag (`group:<g>`) |
+| `wandb.init(project=, name=, config=, tags=, notes=, group=)` | `probe.init(name=, config=, tags=, notes=)`: drop W&B's `project=`, never carry it over as a Probe project (Probe files the run; name one only when the researcher named it); a group is a tag (`group:<g>`) |
 | `wandb.config.update(d)`, `wandb.config.x = v` | `probe.update_config(d)` |
 | `wandb.log(d, step=i)` | `probe.log(d, step=i)`: the same keys, the same step. A key Probe gets without a step makes no curve |
 | `wandb.log(d, commit=False)` then a later commit | one `probe.log` per call, each with that step: no commit to wait for |
@@ -34,7 +34,7 @@ Show the person the diff before each run. Never touch a W&B key, the `.netrc` or
 | `wandb.Table(...)` | write it as CSV or parquet, then `probe.log_artifact(f"tables/<key>/{step}.csv", path=p, step_index=step)` |
 | `wandb.alert(title=, text=)` | no twin for a message on demand; `probe.expect({"val/acc": (0.5, 1.0)})` emails when a metric leaves its range |
 | `wandb.watch(model)` | **no twin**: Probe keeps no gradient or parameter histograms. Log what you read from them as metrics (`probe.log({"grad/norm": n}, step=i)`) |
-| `wandb.sweep` / `wandb.agent` | **no sweep controller**: keep your own driver (a loop, Optuna, Ray Tune) and file every trial in one experiment, `probe.init(project=, experiment="<sweep>", config=trial)` |
+| `wandb.sweep` / `wandb.agent` | **no sweep controller**: keep your own driver (a loop, Optuna, Ray Tune) and open every trial with `probe.init(config=trial)`; name an experiment only when the researcher named one (a Probe daemon groups the trials) |
 | `wandb.init(resume=...)` | `SKILL.md`, RELAUNCHING A RUN |
 | `wandb.finish()` | `probe.finish()` |
 | `mode="offline"` | nothing: Probe queues and sends when it can |
