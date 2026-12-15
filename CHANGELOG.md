@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.891.0
+
+- **A run that waited for its chat's project keeps where that project came from.** Its launch details, written
+  while it waited, no longer erase `home_source` and `home_wait_s` once it lands (0.886.0 prod smoke).
+- **An auto chat's agent hears that the Probe daemon is down even before a run waits.** At the next prompt it is
+  told once per outage to switch the chat to inline and record it itself; a manual chat is unchanged (its
+  researcher already sees the fix).
+- **A chat's later turns are no longer left unread when its Probe daemon is finishing.** When a chat came back for more turns while its Probe daemon was still finishing the previous ones, and those turns ended before it let go, nobody read them: a `probe.init()` run they started waited in the outbox for the chat's project (the 0.886.0 smoke, with the Probe daemon stopped and then brought back). Now the finishing Probe daemon reads on to the chat's end when no newer one is waiting to take over, and one told to stop mid-look still reads everything that was there when it was told. A Probe daemon whose agent window went away still leaves the newer turns to the next one. Known limit: if a chat has ended and its finishing Probe daemon dies, a run waiting for that chat's project waits until the chat is reopened or `probe sync --project <p>` is run; `probe outbox status` lists it.
+- **Bringing in past runs finds TensorBoard folders and local MLflow databases even when your MLflow user name
+  appears in their path.** A user name is no longer treated as a secret, so it never hides a folder and stays in
+  the copied runs' tags and settings; passwords and tokens are still never shown.
+- **Nothing found is left out silently.** `probe import find` lists any place it skipped and why, and tells your
+  agent to look further for trackers it doesn't know.
+- **Runs already in Probe are checked point for point too.** When past runs fill in beside runs Probe already
+  holds, the report says whether their points match, and counts runs with no points instead of leaving them out.
+
 ## 0.890.0
 
 - **SkyPilot disconnect leaves no reader lock behind.** Disconnecting Probe from a team's own SkyPilot server now also removes the lock file SkyPilot kept for Probe's queue-reader user (`~/.sky/.probe-queue-reader.lock`), so nothing named after Probe stays on their volume.
