@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.883.0
+
+- **`probe compute queue login` finds a queue connected on GKE, EKS or any cluster whose kube context is not
+  its Probe name.** After `probe compute connect` set up a SkyPilot server without an address for people, login
+  said "no SkyPilot server with an address for people is recorded" although connect had opened its tunnel: it
+  read the cluster from this computer's connect record wrongly, so the record never matched the team's queue in
+  Probe. `--cluster` now takes the cluster's id, its key or the kube context that reaches it.
+- **A job run as a user with a large uid records again.** On machines whose login gives uids past 2^31 (GCP OS Login,
+  as on a SkyPilot job's VM), the local Probe service read the caller's uid as a negative number and refused its own
+  user, so `probe.init()` said "the Probe API is not reachable" and the job recorded nothing. The uid is now read
+  unsigned.
+- **A team's own SkyPilot admin policy and Probe's both run.** `probe compute connect` no longer refuses a SkyPilot
+  server that has its own `admin_policy`: it keeps it as set, and Probe's plugin runs it first on every request, then
+  links the launch to a Probe run. Their policy's rejections still block a launch; Probe's part never does. Teams can
+  edit or swap their policy at any time. The queue reader's policy health says which team policy runs first, or that
+  chaining is unavailable.
+- **`probe compute connect --queue-host-gpus` now disconnects cleanly and records GPU use on the host.** Disconnect no longer stops at SkyPilot's `sky ssh down`, which fails every time once k3s is gone (it calls `kubectl` after removing k3s, the host's only `kubectl`): Probe checks that k3s is really gone, then removes the rest itself (the server's kube context, the pool's files, its ssh tunnel), and the remaining undo steps run. A pool connected with an older CLI gets this on its next disconnect. The undo also removes the login user's `~/.ssh` and `authorized_keys` when Probe created them (an OS Login user has neither). Every package install now refreshes stale package lists once and tries again (stock images can carry another region's lists: "socat has no installation candidate"), and every install and undo remove waits up to 5 minutes for an apt run already going (a boot-time one, or unattended-upgrades starting mid-disconnect); an older CLI's recorded removes get the wait on read. `sky ssh up` gets 3 tries, 30 s apart, while k3s starts. The host also gets its own probe-node (as `probe compute connect --target <host>` installs it, with its own single-use enrollment token, recorded apart from the server's so a re-run never replaces the server's), so jobs on its GPUs get GPU stints, prices and charts; the dry run says so and disconnect removes it.
+- **Internal: the run copy W&B imports use is now shared, ready for other trackers.** The history writer and its
+  check tally, the parity digest read and run placement moved to `probe.connectors.backfill`, MLflow's run key rule to
+  `probe.connectors.mlflow`, and the import's agent launcher to `probe.cli.imports.agents`. Nothing changes for anyone
+  running an import; the old import paths keep working for one release.
+- **Past runs from any experiment tracker, not only W&B.** `probe import check` tries a script that reads your
+  tracker (MLflow, TensorBoard, or anything else) on a few runs and says exactly what it would bring in, and what it
+  got wrong, before anything uploads. The import then copies every tracker's runs in one background job, each run
+  once, resumes where it stopped, and checks each copied run point for point. Keys stay on your computer: a script
+  gets them only in its own environment, runs where it can read none of your other
+  credentials and write only its own folder, and its output never shows them.
+
 ## 0.882.0
 
 - **Disconnecting a SkyPilot queue no longer fails when the server it replaced is gone.** When a second
