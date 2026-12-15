@@ -446,7 +446,12 @@ def test_global_drain_records_backoff_on_a_retryable_failure(storage):
         return Response(status=503, body=b"", classification=Classification.RETRY,
                         error="http 503")
 
-    with mock.patch("tap.httpclient.post_json", side_effect=boom):
+    # The clock is pinned: the first retry waits int(1 s + jitter), so a drain that crossed a second boundary
+    # found the row due again and sent it twice (agent-ci run 49417605191, `assert 2 == 1`).
+    with (
+        mock.patch("tap.httpclient.post_json", side_effect=boom),
+        mock.patch("tap.outbox.time.time", return_value=float(now)),
+    ):
         reconcile.drain_all_due(storage, token="t", base_url="https://api.invalid")
 
     attempt, next_at = storage._conn.execute(
