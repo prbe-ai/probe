@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.876.0
+
+- **A dropped write's warning names its real cause.** When a write could not be saved to the local
+  queue, the warning always said to free disk space. It now says why each write was dropped (a full
+  disk, a full queue, a folder Probe cannot write, a busy lock, an uninstall) and what to do about
+  that cause, with a count per cause when several happen close together.
+- **Outbox layout recovery recreates `producers/`.** A live SDK client whose idle credential queue was pruned (or whose `producers/` folder was removed) previously hit `FileNotFoundError` when stamping its producer record and dropped the write; `_ensure_layout()`, upload staging, waiting-room enqueue, and capture-gap recording now restore the full layout.
+- **On a network home (NFS, Lustre and the like), the outbox now sits on the machine's own disk, and nothing queued there is lost at a job's end.** `log()` no longer takes a lock over the network: each machine queues beside its own Probe service, which still lives where every client looks for it in the home. A process keeps the outbox it started with for its whole life. At a run's close on a disposable machine (Slurm, Kubernetes, CI), what is still queued goes to Probe's storage and the server delivers it; with no way to send it, the warning names the folder it waits in. Writes queued in the home's outbox before the upgrade still go out, `probe outbox pause` reaches queues made after it (and `probe outbox resume` on any node lifts it), and a `$TMPDIR` on a share every node mounts is not used. The outbox warnings no longer ask for `PROBE_OUTBOX_DIR` or other settings. A run opened during an outage (`local:<key>`) on storage that goes with the machine now waits at `finish()` for Probe to come back, as a created run does, and says plainly when its writes are lost with it. probe-node no longer counts a node as idle, or safe to stop, while a local outbox (or any rank, delivery or per-credential queue in it) still holds writes.
+
 ## 0.875.0
 
 - **`probe exec` and other `probe` commands work inside Slurm jobs and agent sandboxes again.** A command the
