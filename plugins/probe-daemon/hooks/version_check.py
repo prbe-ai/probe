@@ -741,58 +741,118 @@ TEAM_NOTE_STALE_CLI = (
 )
 
 
-_OUTBOX_SAFE_COMPONENT = re.compile(r"[^A-Za-z0-9._-]+")
-
-_OUTBOX_GLOBAL_RANK_VARS = ("SLURM_PROCID", "RANK", "OMPI_COMM_WORLD_RANK")
-
-
-def _outbox_safe_component(value: str) -> str:
-    return _OUTBOX_SAFE_COMPONENT.sub("_", value)[:120] or "producer"
+#: The last fallback base (`probe.foundation.outbox_root.SHM_DIR`).
+_OUTBOX_SHM_DIR = "/dev/shm"
 
 
-def _outbox_rank_suffix() -> str | None:
-    """probe.sdk.delivery.journal.paths._rank_suffix, copied -- see _outbox_dir for why."""
-    for var in _OUTBOX_GLOBAL_RANK_VARS:
-        raw = (os.environ.get(var) or "").strip()
-        if raw:
-            return f"rank-{_outbox_safe_component(raw)}"
-    local = (os.environ.get("LOCAL_RANK") or "").strip()
-    if local:
-        import socket
-
-        return f"rank-{_outbox_safe_component(socket.gethostname())}-{_outbox_safe_component(local)}"
-    return None
+def _get_home_outbox_root() -> Path:
+    """The home's outbox root, as `probe.foundation.outbox_root.get_home_outbox_root` names it."""
+    base = os.environ.get("XDG_STATE_HOME")
+    return (Path(base) if base else Path.home() / ".local" / "state") / "probe" / "outbox"
 
 
-def _outbox_dir() -> Path:
-    """The CLI's durable write outbox, resolved EXACTLY as the CLI resolves it.
+def _is_outbox_private(path: Path) -> bool:
+    """`probe.foundation.outbox_root.is_trusted_dir`, copied: a real folder of this user nobody else may
+    write. A name in a shared temp dir anyone could have made first is read only then."""
+    import stat
 
-    A copy of probe.sdk.delivery.journal.paths.default_dir (rank suffix included), not an
-    import: the system python3 this hook runs on has no probe package. Copy
-    fidelity is load-bearing -- review of the first draft found that omitting
-    the rank suffix made any session inside a SLURM/torchrun allocation (RANK
-    is exported there) count an empty parent directory and stay silent while
-    dead letters sat in rank-0/, and a training box is exactly where an outbox
-    backs up. Reads the directory rather than shelling out to `probe outbox
-    status` because a session start cannot afford an interpreter launch to
-    learn "nothing is stuck", which is the answer almost every time.
-    (PROBE_OUTBOX_DIR may point at shared storage; a hung mount there hangs
-    every probe command on the machine, not just this count.)
-    """
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return (stat.S_ISDIR(info.st_mode) and (not hasattr(os, "getuid") or info.st_uid == os.getuid())
+            and not info.st_mode & 0o077)
+
+
+def _find_outbox_roots() -> "list[tuple[Path, bool]]":
+    """Every outbox root of this user here, each with whether it must be private first: a copy of
+    `probe.sdk.delivery.journal.paths.QueueDiscoveryMixin.discover`'s roots (the system python3 this hook
+    runs on has no probe package). Since the audit 12-13 fixes (T8, T9) a process queues where its Probe
+    service is, not always in the home: `PROBE_OUTBOX_DIR`, the home's, the private fallbacks on this
+    machine's own disk (the outbox under a network home), each job's own service folder, and the roots
+    processes noted for the machine's service (`<service dir>/outbox-roots/`)."""
+    import tempfile
+
+    roots: "list[tuple[Path, bool]]" = []
     configured = os.environ.get("PROBE_OUTBOX_DIR")
     if configured:
-        outbox = Path(configured).expanduser()
-    else:
-        base = os.environ.get("XDG_STATE_HOME")
-        root = Path(base) if base else Path.home() / ".local" / "state"
-        outbox = root / "probe" / "outbox"
-    # The rank split applies under an explicit PROBE_OUTBOX_DIR as well.
-    suffix = _outbox_rank_suffix()
-    return outbox / suffix if suffix else outbox
+        roots.append((Path(configured).expanduser(), False))
+    roots.append((_get_home_outbox_root(), False))
+    uid = os.getuid() if hasattr(os, "getuid") else "user"
+    try:
+        bases = [Path(tempfile.gettempdir())]
+    except OSError:  # no usable temp dir: the other roots still count
+        bases = []
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime and os.path.isabs(runtime):
+        bases.append(Path(runtime))
+    fallbacks = []
+    for base in dict.fromkeys([*bases, Path(_OUTBOX_SHM_DIR)]):
+        prefix = f"probe-outbox-{uid}"
+        try:
+            with os.scandir(base) as entries:
+                names = sorted(e.name for e in entries if e.name == prefix or e.name.startswith(prefix + "-"))
+        except OSError:
+            continue
+        fallbacks += [base / name for name in names if _is_outbox_private(base / name)]
+    roots += [(root, True) for root in fallbacks]
+    # `handoff.get_job_outbox_roots`: <state>/sdk-service[/<job>]/outbox, and the same under each fallback.
+    for parent in (Path.home() / ".local" / "state" / "probe" / "sdk-service",
+                   *(root / ".probe-sdk-service" for root in fallbacks)):
+        try:
+            jobs = sorted(c for c in parent.iterdir() if c.name != "outbox" and c.is_dir() and not c.is_symlink())
+        except OSError:
+            continue
+        roots += [(own / "outbox", True) for own in (parent, *jobs) if (own / "outbox").is_dir()]
+    try:  # `handoff.get_recorded_outbox_roots`
+        notes = sorted((_hook_harness().load_sibling("_service_paths").service_dir() / "outbox-roots").iterdir())
+    except Exception:  # noqa: BLE001 - no service folder: nothing noted
+        notes = []
+    for note in notes:
+        try:
+            root = Path(note.read_text(errors="replace").strip())
+        except OSError:
+            continue
+        if root.is_absolute():
+            roots.append((root, True))
+    return roots
+
+
+def _find_outbox_dirs() -> "list[Path]":
+    """Every queue of every outbox of this user here (`_find_outbox_roots`), each root and its `rank-*` queues: a
+    distributed job's rank queues, named for their job where other jobs share the root (audit 12-13 F11), and the
+    plain `rank-N` ones an older release queued in. Reads the folders rather than shelling out to `probe outbox
+    status` (which lists the same outboxes) because a session start cannot afford an interpreter launch to learn
+    "nothing is stuck", which is the answer almost every time. (PROBE_OUTBOX_DIR may point at shared storage; a
+    hung mount there hangs every probe command on the machine, not just this count.)"""
+    found: "dict[Path, None]" = {}
+    for root, must_be_private in _find_outbox_roots():
+        candidates = [root]
+        try:
+            candidates += sorted(c for c in root.iterdir() if c.name.startswith("rank-"))
+        except OSError:
+            pass
+        for candidate in candidates:
+            if candidate in found or os.path.islink(candidate):
+                continue
+            if must_be_private and not _is_outbox_private(candidate):
+                continue
+            found[candidate] = None
+    return list(found)
+
+
+def _list_dead_letter_names(queues: "list[Path]") -> "list[str]":
+    """Each dead-lettered op file of ``queues`` (`_find_outbox_dirs`): its name in the first outbox (the record's
+    names before there were others), its full path elsewhere."""
+    names: "list[str]" = []
+    for index, queue in enumerate(queues):
+        for path in (queue / "failed").glob("*.json"):
+            names.append(path.name if index == 0 else str(path))
+    return sorted(names)
 
 
 def _outbox_dead_letters() -> int:
-    """Dead-lettered op files, 0 on any doubt.
+    """Dead-lettered op files across every outbox here, 0 on any doubt.
 
     failed/ ONLY, deliberately. Queued ops need no help from this hook: every
     CLI invocation already kicks the GUARDED background drainer for them
@@ -804,7 +864,7 @@ def _outbox_dead_letters() -> int:
     ops that may not exist.
     """
     try:
-        return sum(1 for _ in (_outbox_dir() / "failed").glob("*.json"))
+        return len(_list_dead_letter_names(_find_outbox_dirs()))
     except Exception:
         return 0
 
@@ -836,8 +896,10 @@ def _untold_dead_letters(audience: str, now: "float | None" = None) -> int:
         return 0
     now = time.time() if now is None else now
     try:
-        outbox = str(_outbox_dir())
-        names = sorted(p.name for p in (Path(outbox) / "failed").glob("*.json"))
+        # Keyed by the first outbox, as when it was the only one read: a record made then still holds.
+        queues = _find_outbox_dirs()
+        outbox = str(queues[0])
+        names = _list_dead_letter_names(queues)
         path = version_policy.state_dir() / DEAD_LETTERS_TOLD_FILE
         try:
             told = json.loads(path.read_text(encoding="utf-8"))
@@ -884,10 +946,12 @@ OUTBOX_REPAIR_CONTEXT = (
     "deliver on their own. Fix them before other work: 1. `probe outbox status --verbose` "
     "lists the stuck ops. If it says paused or auth-blocked, an operator set that on purpose: "
     "leave it and report instead. 2. Transient failure (a network blip, a cap since freed): "
-    "`probe outbox retry <op_id>` requeues one op. 3. Deterministic rejection (e.g. a note "
+    "`probe outbox retry <op_id>` requeues one op; for one `status` lists under another outbox, name that outbox: "
+    "`probe --spool-dir <that outbox> outbox retry <op_id>` (if probe refuses the path, report the op instead). 3. Deterministic rejection (e.g. a note "
     "append larger than the target's remaining characters): retrying can never work and "
     "trimming loses content. Move the payload VERBATIM to an artifact on the same target, "
-    "append a short pointer note, then `probe outbox discard <op_id>`. The payload is in the "
+    "append a short pointer note, then `probe outbox discard <op_id>` (with the "
+    "same `--spool-dir <that outbox>` for one in another outbox). The payload is in the "
     "op JSON under the outbox's failed/ directory (note text at body.notes_append). 4. If an "
     "op targets another researcher's project or run, report it rather than writing into their "
     "records. Then tell the user what was stuck and what you did."
