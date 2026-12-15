@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.884.0
+
+- **`probe exec -- <cmd>` inside a job joins the run the job's launcher handed it.** A Slurm job submitted with
+  `probe exec --detached-launcher -- sbatch job.sh` gets `PROBE_RUN_ID` and the run's own token; a `probe exec --
+  srun python train.py` inside that job stopped with "this run needs a project" before the command ran, even with
+  `PROBE_PROJECT` set. It now wraps that run while it is open (its log, outputs and exit code). A handed run that
+  already ended (a requeued job's, a left-over id) is not touched: the command runs as is and the job's own
+  `probe.init()` decides; so does one reopened for a newer attempt than the job was handed. A shell job with no
+  `probe.init()` starts its queued run itself, so it closes completed instead of staying queued. Naming a new run's fields (`--project`, `--experiment`, `--name`, ...) still opens a new run.
+- **A frozen network home no longer stops training.** When a cluster's NFS home stopped answering, every `log()`
+  waited for it (114 s in a 120 s outage) even with the outbox on local disk: each write checked the home for an
+  uninstall and a run lease on the training thread. Those checks now run beside it and wait at most 1 s; `log()`
+  goes on while the home is gone.
+- **Past runs from MLflow, TensorBoard and CSV logs have a ready starting script.** Bringing in past runs starts
+  from a tested reader for an MLflow server, a local `mlflow.db` or `mlruns/` folder, TensorBoard log folders
+  (restarts, Keras train/validation folders and hparams read the way TensorBoard shows them), W&B projects with
+  their own layout, and CSV loggers. Keys stay in the environment and artifacts come in as links, never copies.
+- `probe import find` lists every experiment tracker on the computer in one answer: W&B run folders, MLflow servers and stores, and TensorBoard log folders. A TensorBoard folder that W&B synced counts as its W&B run, so it is never brought in twice, and a folder import no longer makes its own run out of a tracker's run folder.
+- **One question brings in runs from every tracker on your computer.** `probe import review --source` names each
+  tracker (MLflow servers, TensorBoard folders, any other tracker) beside your chats, folders and W&B; you see one
+  section per tracker with its run count and answer one question, and one background job brings them all in.
+  `probe import status` shows how far each tracker got. When a tracker needs a key that isn't on your computer,
+  `probe import key request` opens a page with that tracker's name where you paste it: it's encrypted in your
+  browser, kept only on this computer for that one tracker, and never goes in a chat.
+- **The `npx probe-research` launcher 0.65.0** lets the key commands run in a daemon chat (`import key request` and
+  `import key receive` are upkeep commands), so a tracker's key page opens from the backfill question there too.
+- When you bring in past runs at install, a tracker with no ready reader (MLflow, TensorBoard or any other) now gets one written by your own coding agent in the background, in a sandbox that can't see your keys or write outside its folder. A reader that works is kept, so the next import needs no agent. On a computer with no sandbox, the tracker waits until you ask your agent to bring its runs in.
+
 ## 0.883.0
 
 - **`probe compute queue login` finds a queue connected on GKE, EKS or any cluster whose kube context is not
