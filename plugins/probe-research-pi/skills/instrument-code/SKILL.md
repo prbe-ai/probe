@@ -10,6 +10,14 @@ options are in `probe <command> --help`.
 
 No Probe SDK for this language (Python has one): read `other-languages.md`, build a small client, run `probe client check`.
 
+Before the first `import probe`, add `probe-research` to the Python that will run the script, the way the project adds packages
+(`uv add probe-research`, `pip install probe-research`, its requirements file or image; no project environment:
+`uv venv` with Python 3.10 or newer, then `uv pip install probe-research`). Check it with that same Python, from
+the script's folder (`uv run python` where uv runs the script, `.venv/bin/python` after `uv venv`):
+`python -c "from probe import init; import importlib.metadata as m; print(m.version('probe-research'))"` prints
+its version. Run the script with that Python too. Probe's installer gives the `probe` command its own
+environment, so it never makes `import probe` work; `probe` and `probe-agent` on PyPI are other packages.
+
 ```python
 import probe
 probe.init(project="folding", name="Lower sampling temperature", slug="lower-sampling-temp",
@@ -166,7 +174,7 @@ not: every check passes, nothing initialises.
 1. Configure inside the emitting process: the actor's `__init__`, or Ray's `worker_process_setup_hook`
 2. Pass config through what crosses the boundary: `runtime_env["env_vars"]`; Ray workers do NOT inherit the submitter's environment
 3. Assert it landed where it is READ, not where you set it
-4. `import probe` needs `probe-research` in THAT process's environment (`uv add probe-research`). The wizard's CLI install is isolated and NOT importable; `probe` and `probe-agent` on PyPI are unrelated packages
+4. `import probe` needs `probe-research` in THAT process's environment too (WHAT MUST REACH THE JOB, below)
 
 The RL launchers (below) do 1 and 2 for you. 3 stays yours: check the capture on a short run.
 
