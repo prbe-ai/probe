@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.881.0
+
+- **Agents on your computer reach your team's SkyPilot queue through your own cluster access.** After `probe
+  compute connect` sets up a queue on a Kubernetes cluster, and in `probe compute queue login` on any computer
+  whose kube access may port-forward to it, Probe's service keeps a tunnel open on `127.0.0.1` and points `sky`
+  at it: no address, no token. It installs SkyPilot's client (`skypilot[kubernetes]==0.14.3`, with `uv tool
+  install`) when none is there, and never repoints a `sky` that already uses another server (it gives the command
+  instead). When the tunnel is down, `queue login` says why and what fixes it (for example `gcloud auth login`).
+  Without port-forward rights it says an admin must give the queue an address. `compute disconnect` removes the
+  tunnel and `sky`'s endpoint at it; `probe compute queue logout` does the same on any computer that ran `queue
+  login`.
+- A queue added to a cluster that already runs Probe's reporter now updates that reporter with the queue's
+  remote-uninstall and token-renewal settings (they were skipped before).
+- The dry run's queue rows carry `can_tunnel`, and a connect without `--json` prints the browser approval link
+  plainly and ends with one `result:` line per target.
+
 ## 0.880.0
 
 - **Two distributed jobs writing to one outbox no longer share a queue, and `finish()` no longer waits 5 minutes to say "an older probe-research is sending" about a current sender on another node.** Each rank's queue is named for its job (Slurm job and node, or pod) wherever other jobs may queue in the same folder (`PROBE_OUTBOX_DIR`, the home, this machine's fallback), and for its host on a folder other machines mount; a job on a Probe service of its own keeps `rank-N`. Writes queued under the old `rank-N` names before the upgrade still go out. The Probe service removes a finished job's empty queues (after an hour, or a week while one of its writers never closed); a queue still holding anything, such as sample bundles kept for upload or an offline run, stays. When an older sender really does hold the outbox, the message names its pid, host and release. The session-start hook now counts dead letters in every outbox on the machine, not only the home's.
