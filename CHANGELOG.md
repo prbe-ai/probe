@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.872.0
+
+- **A `log()` with more than 50,000 values is no longer dropped.** One `run.log()` / `probe.log()` call (or
+  `log_derived` / `log_derived_series`) past the server's 50,000-points-per-request limit used to record
+  nothing, warn once and exit 0. It is now sent as several requests of at most 50,000 points each, in order,
+  so every point is stored; each request is queued and retried on its own like any other metrics write.
+- **Connected clusters keep enrolling new machines past their token's first year.** 30 days before the install's reusable enrollment token expires, probe-node renews it with Probe and writes the new one back where the install keeps it: the probe-node Helm release's Secret or the SkyPilot server's queue-reader Secret, then re-enrolls with it so the old token stops working. The chart grants `get` and `update` on that one Secret by name (`tokenRenewal.enabled`, on by default), and a `helm upgrade` that passes the original token again keeps the renewed one; a render without the cluster (`helm template`, Argo CD, Flux) cannot, so keep the token in `existingSecret` there.
+- **`probe compute clusters` shows when each cluster's token expires**, and lists those within 30 days or past it with how to replace them; a cluster backed by two tokens shows the one that runs out first. A container launcher's secret store (Modal, Daytona) is the one place Probe cannot renew a token, and the connect dry run there says so.
+- **`probe compute queue --mine` lists only the jobs of runs your coding-agent session started.** The queue table
+  also shows a SkyPilot job's task, who submitted it, where it runs and how often it recovered, and says under the
+  readers what each one can see, how many jobs named no Probe run, and its SkyPilot policy's latest link. A queue
+  without those details prints exactly as before. `--skypilot-sso` on `probe compute connect` now warns that it is
+  deprecated: it only records a claim and sets up no sign-in. The `compute-setup` and `instrument-code` skills say
+  how agents use a SkyPilot queue (`sky jobs queue`, `sky jobs logs <id>`, `sky jobs cancel <id>`, `--mine`) and
+  how a SkyPilot job records its run.
+
 ## 0.871.0
 
 - **Pods and cloned machines sharing one home folder each get their own Probe service.** When two
