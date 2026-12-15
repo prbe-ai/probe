@@ -1285,8 +1285,9 @@ MISSED_OFFER = (
     "Probe: chats went unrecorded on this computer from {since} to {until} ({why}; the agent turned it "
     f"down, and it is back now). In your next reply, offer to bring them in: run `{_session_marker.AGENT_COMMAND} "
     "import review --sessions missed --json`, say its `say` line, and ask with your question tool "
-    f"(preselect nothing). Only on a yes: show its consent lines, then run `{_session_marker.AGENT_COMMAND} import "
-    "start <id> --directed --json`. Chats the person kept out are never in it."
+    f"(preselect nothing). Only on a yes: show its consent lines, count it (`{_session_marker.AGENT_COMMAND} status "
+    f"--json --past-work-choice chats`), then run `{_session_marker.AGENT_COMMAND} import start <id> --directed "
+    "--json`. Chats the person kept out are never in it."
 )
 MISSED_WHY = {
     "default": "new chats did not record",

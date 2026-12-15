@@ -2611,6 +2611,19 @@ def upkeep_offender(args: "list[str]") -> "str | None":
     return _check_upkeep(args)[1]
 
 
+#: The shell variables an upkeep value may hold (`--source aim=$PWD`, `"$HOME/runs"`): the call's own folder and the
+#: home folder, always a path, so the value stays a value (R4-I: agents retried with the path typed out). Anything
+#: else the shell fills in still keeps the command from running as upkeep, and the CLI's own gate checks the
+#: expanded argv (`write_gate`), so a path that splits into more words is judged there.
+_PATH_VARIABLE = re.compile(r"\$(?:\{(?:PWD|HOME)\}|(?:PWD|HOME)(?![A-Za-z0-9_]))")
+
+
+def _is_still_expanded(arg: str) -> bool:
+    """Does the shell still fill in part of this word, past a `$PWD` or `$HOME` in its value?"""
+    name, eq, value = arg.partition("=") if arg.startswith("-") else ("", "", arg)
+    return not _SHELL_EXPANSION_CHARS.isdisjoint(name + eq + _PATH_VARIABLE.sub("", value))
+
+
 def _check_upkeep(args: "list[str]") -> "tuple[str | None, str | None]":
     """`(key, offender)`: the upkeep command these args name (None: none) and
     the first word that keeps it from running as upkeep (None: it runs)."""
@@ -2619,7 +2632,7 @@ def _check_upkeep(args: "list[str]") -> "tuple[str | None, str | None]":
     if key is None:
         return (None, None)
     for arg in own:
-        if arg == "--" or not _SHELL_EXPANSION_CHARS.isdisjoint(arg):
+        if arg == "--" or _is_still_expanded(arg):
             return (key, arg)
     if own[: len(key.split())] != key.split():
         return (key, own[0])  # a root option before it (`--base-url`), or one between its words
