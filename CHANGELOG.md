@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.879.0
+
+- **A slow run close is no longer reported as refused.** When `probe.finish()`'s close took longer than its inline
+  wait and the server could not take a second send safely, the close was kept aside and the job was told "the
+  server refused 1 of them for good", though nothing was refused. `finish()` now reads the run: if the close landed,
+  it returns the run as usual. Writes kept unsent because they may already be in Probe are now said as that, with
+  the `probe outbox retry <op id>` step, and "refused" is kept for what the server refused. A close still queued
+  when a limit runs out names the outbox folder it waits in.
+- **`probe compute connect --sources` asks every detector.** Each one says, by existence alone, what it would read: a config file or folder, its command on PATH (SLURM's `sinfo`) or a variable being set (Modal's and Daytona's, by name only). A SLURM login node, a SkyPilot, Modal or Daytona computer now counts as having sources. Each `sources` item gains a `type` (`file`, `folder`, `command`, `variable`); a variable's item has `name` instead of `path`.
+- **`probe compute connect --offer-queue --queue-scope kubernetes`** offers a job queue only on a Kubernetes cluster and reads no SkyPilot server on an ssh host. Bare `--offer-queue` still offers every kind.
+- **`probe compute connect --offer-queue --queue-host-gpus` works on a stock Ubuntu 22.04 GPU host.** The install adds python3's venv package when `python3 -m venv` cannot make one (undone with the rest), the server reads its own kubeconfig rather than k3s' root-only one, it owns every script SkyPilot chmods at run time (`rsync_helper.sh` too, so launches on the host pool stop retrying forever), the dry run says how to reach the server over an ssh tunnel without `sky api login` and what `cpus:` and `memory:` a job on the host can ask for, and a rolled-back first install names the user and home it keeps.
+
 ## 0.878.0
 
 - **A run no longer loses writes when its local queue folder is deleted while it runs.** If a temp-folder cleaner, or Probe's own cleanup of idle queues, removes the outbox under a training job, the next write of every kind (metrics, run changes, notes, tags, uploads, dataset files, debug logs) puts the folder back and is queued, instead of being dropped. A waiting upload is still sent, a file already copied into the queue is not copied twice, and the job's write numbering carries on above what is still queued. After `probe uninstall`, nothing is put back. `sdk.delivery.summary` now counts each such rebuild by where the queue lived (`queue_folder_remade_by_kind`).
