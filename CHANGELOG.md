@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.898.0
+
+### Fixed
+
+- **A Probe daemon stopped at the end of a chat no longer exits with the chat's last turns unread.** A stop that landed in the last moment of a check now makes the daemon read what was on disk first, and a stopping daemon whose service then exits no longer reads past the point where it was stopped (the next service's daemon reads that part).
+- **In pi, a second compaction in one turn no longer makes the next prompt repeat the researcher's state line.** Giving back the first compaction's unacknowledged line no longer clears the mark the second compaction made.
+
 ## 0.897.0
 
 ### Fixed
