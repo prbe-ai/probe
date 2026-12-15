@@ -2411,7 +2411,7 @@ UPKEEP_FLAG_RULES = {
     "repair": ("--json", ""),
     "update": ("--check --yes -y --plugin --json", "--no-plugin --channel"),
     "status": ("--json --refresh --timeout --check --repaste-choice --past-work-choice --demo-choice --gpus-choice "
-               "--gpus-targets", ""),
+               "--gpus-targets --queue-choice --queue-targets", ""),
     "uninstall": ("--yes -y --json --backup-unsent --discard-unsent --force --offline", ""),
     "import review": ("--sessions --folder --workspace --agent --wandb-project --wandb-folder --wandb-key "
                       "--skip-files-over --json --chats-agent --chats-since --chats-folder --chats-limit --chats-all "
@@ -2480,7 +2480,7 @@ PROBE_UPKEEP = {
     "session control": {"--json": 0, "<arguments>": 1},
     "session default": {"--json": 0, "<arguments>": 1},
     "setup": {"--action": 1, "--agent": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
-    "status": {"--check": 0, "--demo-choice": 1, "--gpus-choice": 1, "--gpus-targets": 1, "--json": 0, "--past-work-choice": 1, "--refresh": 0, "--repaste-choice": 1, "--timeout": 1},
+    "status": {"--check": 0, "--demo-choice": 1, "--gpus-choice": 1, "--gpus-targets": 1, "--json": 0, "--past-work-choice": 1, "--queue-choice": 1, "--queue-targets": 1, "--refresh": 0, "--repaste-choice": 1, "--timeout": 1},
     "uninstall": {"--backup-unsent": 0, "--discard-unsent": 0, "--force": 0, "--json": 0, "--offline": 0, "--yes": 0, "-y": 0},
     "update": {"--check": 0, "--json": 0, "--plugin": 0, "--yes": 0, "-y": 0},
     "wandb discover": {"--json": 0, "<arguments>": 1},
