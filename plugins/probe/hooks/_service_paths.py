@@ -414,6 +414,35 @@ def is_copy_root() -> bool:
     return bool(named) and os.path.isabs(named) and Path(named).parent.name == COPIES_DIRNAME
 
 
+#: Set by a `probe` on the private service it starts for one refused command (S15, `cli_shim/private_service.py`):
+#: the pid it serves, its parent. A service started with it that is not that pid's child refuses to run.
+SERVICE_PARENT_ENV = "PROBE_SERVICE_PARENT"
+
+
+def get_served_parent() -> int | None:
+    """The one pid this service serves (SERVICE_PARENT_ENV): a private service for one command; else None."""
+    named = os.environ.get(SERVICE_PARENT_ENV, "")
+    return int(named) if named.isdigit() and int(named) > 0 else None  # 1 too: a container's `probe` is pid 1
+
+
+#: A private service's root: `<temp folder or /tmp>/probe-command-<random>` (`cli_shim/private_service.py`).
+PRIVATE_ROOT_PREFIX = "probe-command-"
+
+
+def get_private_root_folders() -> list[str]:
+    """Where a private root may go: the temp folder (TMPDIR: a sandbox lets its commands write there), then /tmp."""
+    import tempfile
+
+    return list(dict.fromkeys([tempfile.gettempdir(), "/tmp"]))
+
+
+def is_private_root(root: Path) -> bool:
+    """Is `root` a private service's (named PRIVATE_ROOT_PREFIX..., in one of `get_private_root_folders`)? Only
+    such a folder is removed when its service ends."""
+    return (root.name.startswith(PRIVATE_ROOT_PREFIX)
+            and os.path.realpath(root.parent) in map(os.path.realpath, get_private_root_folders()))
+
+
 #: This process's own state root, when it picked one (`set_root`): an SDK on a read-only home, or
 #: beside an older machine service (C1). A value, never `os.environ`: threads pick it (L-4).
 _root_override: list = []
