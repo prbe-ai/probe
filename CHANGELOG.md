@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.902.0
+
+- **VM jobs from a SkyPilot server on Kubernetes now get probe-node.** `probe compute connect` gave a SkyPilot server it installed or adopted on Kubernetes no enrollment token, so jobs it launched on cloud VMs ran without probe-node: no machine, price or GPU stints on their runs. The server now reads its own reusable token from Secret `probe-skypilot-enroll`. Run `probe compute connect` again on a server you already connected to add it; disconnect removes the Secret and the env var, and revokes the token.
+
 ## 0.901.0
 
 - **`probe outbox status --run <id>` reads only that run in a distributed job's other queues too.** A `rank-*` queue (or the `$TMPDIR` fallback) holding another run's writes or uploads no longer makes it exit 2; that run's own unsent writes, uploads and dead letters there still do, read from the queue's files rather than its `status.json` totals, including a deferred run's writes still stamped with its `local:` ref. Each other queue's row counts that run alone, with the whole queue's counts under `all_runs`.
