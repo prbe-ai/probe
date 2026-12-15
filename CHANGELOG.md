@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.873.0
+
+- **The daemon now tries to upload a file it can't read.** When the Probe daemon can't read a file the
+  main agent wrote outside the session's folders, it is now told it can still save it to a run or project
+  with `probe artifact add`, which asks the main agent once for access to that folder. Before, it gave up
+  and only mentioned the file in a note. Credential files, and folders Probe never asks for (your home folder
+  itself, `/tmp`), get no such hint.
+- **Disconnecting a SkyPilot queue takes only Probe's pieces off, and never a team's own server.** `probe compute disconnect` on a SkyPilot server Probe adopted now removes Probe's policy, plugin, hook, env vars, queue reader, Secrets and files, and keeps the team's release, values, auth, users, jobs and volume; their SkyPilot is never rolled back or reinstalled. A connect that fails part way takes the same pieces off again. On a VM, disconnect keeps the server's home (its records of the clusters it launched and the cloud credentials there) and will not stop a server that still runs clusters or managed jobs: it names them. A cluster uninstall started from Probe follows the same rules, and with "also remove SkyPilot" also deletes SkyPilot's jobs and system namespaces when Probe made them and no pod, Job or volume is left in them.
+- **Reconnecting a SkyPilot server this computer did not record writes Probe's credentials fresh.** A key that was revoked can no longer stick because it is already there; the server restarts once to read the new one, and this computer records it, so disconnect from here revokes them. A reconnect that fails leaves another computer's connect in place, and credentials it already wrote there stay recorded rather than revoked under the running server. The admin password is never rewritten.
+- **Two SkyPilot releases on one cluster keep their own record.** Each is recorded by its namespace and release, so disconnecting one leaves the other; records from older CLIs move on their own. Two SkyPilot releases in one namespace are refused, since Probe's Secrets there would be shared.
+- **A SkyPilot queue reader beside an older probe-node install can renew its own token.** Connect now grants the server's service account `get` and `update` on the reader's token Secret, by name, when the probe-node release there was installed before that grant existed; disconnect removes it.
+- **Removing a host from Probe also takes its GPUs out of its SkyPilot queue.** A remote uninstall on a host whose own GPUs were queued (`--queue-host-gpus`) removes the pool, its ssh key and settings, Probe's sshd forwarding lines and the k3s Probe installed (AMD's plugin too), keeping the host's Tailscale routes; a k3s Probe did not install stays, and nothing is torn down while the server still runs clusters or jobs.
+- **`probe compute connect --offer-queue --queue-host-gpus` queues an ssh host's own GPUs.** A SkyPilot server on an ssh host can take that host's GPUs too, never by default: a read-only preflight first checks ssh, passwordless sudo, systemd, existing k3s or Kubernetes, the ports k3s needs, sshd and the GPUs, and refuses a host it cannot do safely (a GPU-less one included), saying why. NVIDIA hosts become a SkyPilot SSH node pool through `sky ssh up`; AMD hosts get pinned k3s with AMD's device plugin and node labeller and join as SkyPilot Kubernetes infra. It works on a fresh server and on Probe's own server already there; a team's own SkyPilot server is left alone. The dry run says what lands on the machine, and `probe compute disconnect` removes exactly what was added. No credential is in a command line, the plan or the state file.
+- **probe-node names more clouds, so their GPUs get a list price.** It now reads Nebius (instance type and
+  preemptible) and IBM Cloud (instance type) from their metadata services, the flavor of an OpenStack machine
+  (Hyperstack, OVHcloud), DigitalOcean and UpCloud machines from their metadata, and RunPod and Vast.ai from their
+  containers' environment. Detection runs once, every cloud at once within 1 second in all, and a machine on no cloud starts as before.
+  The SkyPilot policy's probe-node line also passes the cloud SkyPilot picked as the `provider` label, and
+  `pricing=spot` when the task asked only for spot, so a VM that cannot tell its cloud or its spot status (Fluidstack,
+  Verda, an OCI preemptible VM) still gets the right price.
+
 ## 0.872.0
 
 - **A `log()` with more than 50,000 values is no longer dropped.** One `run.log()` / `probe.log()` call (or
