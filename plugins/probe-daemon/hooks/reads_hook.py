@@ -186,7 +186,9 @@ STATUS_OK = "ok"
 STATUS_TURN_STOPPED = "reader_turn_stopped"
 DAEMON_STOPPED = "daemon_stopped"
 FAILURE_MESSAGES = {
-    DAEMON_STOPPED: "Probe daemon stopped: {reason}. Recording and reads resume when it restarts.",
+    # The one owner's text (`_session_marker.DAEMON_STOPPED_TEXT`, daemon-files-runs D24); filled by
+    # `_session_marker.make_daemon_down_line` with the fix and the chat's waiting runs.
+    DAEMON_STOPPED: "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Fix: {fix}. Or switch this chat to inline now: type `/probe inline` and your agent records and files them; `/probe on` hands back once the Probe daemon is fixed.",
     "reader_failing": "Probe daemon's reader failing: {reason}.",
     STATUS_TURN_STOPPED: "Probe daemon's reader stopped a turn: {why}.",
     "reads_unavailable": "Probe reads unavailable: {reason}.",
@@ -194,9 +196,6 @@ FAILURE_MESSAGES = {
 }
 #: After these, "running again" is worth saying (a stopped turn is an event).
 OUTAGES = (DAEMON_STOPPED, "reader_failing", "reads_unavailable")
-#: Lease release reasons that are not an outage: the switch moved on purpose,
-#: or a resumed session's worker is taking over.
-QUIET_RELEASES = ("stopped", "handover")
 
 #: One unasked message per researcher turn, and one more per this long of a long
 #: turn (mirrors `mailbox.UNASKED_WINDOW_S`).
@@ -659,33 +658,22 @@ def open_asks(sid: str, now: "float | None" = None) -> "list[str]":
 # ---------------------------------------------------------------------------
 
 
-def _sessions_dir() -> Path:
-    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-    return Path(base) / "probe" / "sessions"
-
-
 def daemon_down(sid: str, now: "float | None" = None) -> "str | None":
-    """Why this session's daemon is not running, or None: the session is in the
-    `daemon` state and its write lease was released for a reason that is an
-    outage, or lapsed (the worker died). No lease yet is not an outage: a new
-    session's worker starts after its first prompt."""
+    """Why this session's Probe daemon is down (a `DAEMON_REASON_WORDS` key), or None: the one owner's
+    answer (`_session_marker.get_daemon_outage`, daemon-files-runs D24), so a missing lease in its start's
+    grace, a hand-over and a live lease read as healthy here as everywhere."""
     try:
-        state = (_sessions_dir() / f"{sid}.state").read_text(encoding="utf-8").strip().lower()
-    except OSError:
+        return _hook_harness().load_sibling("_session_marker").get_daemon_outage(sid, now=now)
+    except Exception:  # noqa: BLE001 -- unreadable: no outage said, as before a lease
         return None
-    if state != "daemon":
-        return None
-    lease = _read_json(_sessions_dir() / f"{sid}.writer")
-    if lease is None:
-        return None
-    reason = lease.get("reason")
-    if isinstance(reason, str) and reason:
-        return None if reason in QUIET_RELEASES else reason
-    try:
-        expired = float(lease.get("expires_at") or 0) <= (time.time() if now is None else now)
-    except (TypeError, ValueError):
-        return None
-    return "not running (its lease lapsed)" if expired else None
+
+
+def _daemon_down_line(sid: str, reason: str) -> "tuple[str, str]":
+    """The researcher's line for a down Probe daemon, naming this chat's waiting runs, and its state key
+    (a new waiting run is news; the same outage and count are not)."""
+    marker = _hook_harness().load_sibling("_session_marker")
+    names = marker.get_waiting_names(sid)
+    return marker.make_daemon_down_line(reason, names), f"{DAEMON_STOPPED}|{reason}|{len(names)}"
 
 
 def _status_paths(sid: str) -> "tuple[Path, Path]":
@@ -708,8 +696,10 @@ def notice_change(sid: str, now: "float | None" = None) -> "tuple[str | None, st
     shown (a change with nothing to say has no line), else None. Records nothing but the first baseline."""
     status_file, shown_file = _status_paths(sid)
     down = daemon_down(sid, now)
+    down_line = None
     if down is not None:
-        state, reason, key = DAEMON_STOPPED, down, f"{DAEMON_STOPPED}|{down}"
+        down_line, key = _daemon_down_line(sid, down)
+        state, reason = DAEMON_STOPPED, down
     else:
         status = _read_json(status_file) or {}
         state = status.get("state") if isinstance(status.get("state"), str) else STATUS_OK
@@ -722,13 +712,27 @@ def notice_change(sid: str, now: "float | None" = None) -> "tuple[str | None, st
     except OSError:
         last, seen = f"{STATUS_OK}|", False
     if key == last:
-        if not seen:  # the baseline: written once, so the fast path's `-nt` goes quiet
+        # The baseline, written once, and a waiting-list change with nothing new to say (a run waiting while the
+        # Probe daemon runs): recorded again, so the fast path's `-nt` goes quiet instead of waking every tool call.
+        if not seen or _is_waiting_newer(sid, shown_file):
             _record_notice(sid, key)
         return None
     if state == STATUS_OK:
         return (FAILURE_MESSAGES[STATUS_OK] if last.split("|", 1)[0] in OUTAGES else None), key
+    if down_line is not None:
+        return down_line, key
     text = FAILURE_MESSAGES.get(state)
     return (text.format(reason=reason or "unknown", why=reason or "unknown") if text else None), key
+
+
+def _is_waiting_newer(sid: str, shown_file: Path) -> bool:
+    """Is this chat's waiting list (`<sessions>/<sid>.waiting`, the path routes.json's fast path and
+    `dispatch.reads_waiting` stat) newer than the last state shown? Unreadable: no."""
+    try:
+        waiting = _root().parent / "sessions" / f"{_safe(sid)}.waiting"
+        return waiting.stat().st_mtime > shown_file.stat().st_mtime
+    except OSError:
+        return False
 
 
 def _record_notice(sid: str, key: str) -> bool:
@@ -1687,6 +1691,19 @@ def _save_receipt(path: str, sid: str, event: str, ids: "list[str]", banners: li
     return True
 
 
+def _owns_marker(banner: dict) -> bool:
+    """Is a receipt's banner still its marker's owner? One that names the mtime its marker was claimed for (`mtime_ns`:
+    pi's told line, `hook_routes._save_told_receipt`) owns it only while the marker carries that mtime: a later
+    claim re-stamped it, and giving this one back must not delete it."""
+    claimed = banner.get("mtime_ns")
+    if claimed is None:
+        return True
+    try:
+        return os.stat(banner["marker"]).st_mtime_ns == claimed
+    except OSError:
+        return False
+
+
 def settle_receipt(path: str, shown: bool) -> int:
     """`reads_hook.py --receipt <file> shown|unshown`: settle a receipt
     `_save_receipt` wrote, once (taken by a rename: of two settles one acts), in
@@ -1706,7 +1723,7 @@ def settle_receipt(path: str, shown: bool) -> int:
         if isinstance(state, str) and os.path.isabs(state):
             os.environ["XDG_STATE_HOME"] = state
         sid, event, ids = record["sid"], record["event"], [str(i) for i in record["ids"]]
-        banners = [(Path(b["marker"]), b.get("claim")) for b in record["banners"]]
+        banners = [(Path(b["marker"]), b.get("claim")) for b in record["banners"] if shown or _owns_marker(b)]
         keep = bool(_settle(sid, event, ids, banners, shown))
     except (OSError, ValueError, KeyError, TypeError):
         keep = False  # unreadable: nothing in it could ever be settled

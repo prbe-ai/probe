@@ -29,12 +29,14 @@ import type { AgentActivityOutcome, SessionShutdownEvent } from "@earendil-works
 import { detectAdapterHandoff, MCP_SERVED_VIA_ADAPTER_MESSAGE } from "./adapterHandoff.js";
 import { newAskerState, QuestionAsker, type ApprovalsDeps, type AskerState } from "./core/approvals.js";
 import { PiTool, resolveLikePi, sessionInlineReadOnly, sessionIsInline } from "./guard.js";
-import { forgetInlineShown } from "./inlineNotice.js";
+import { forgetInlineShown, forgetManualLine } from "./inlineNotice.js";
 import {
   CLAIM_RECHECK_MS,
   ClaimRecheck,
   finishHostedSession,
+  getChatStartingEndMs,
   getStartingEndMs,
+  getStartingRedrawMs,
   HOSTED_FINISH_WAIT_S,
   loadWorkerStamp,
   pruneStaleShutdownSentinels,
@@ -50,7 +52,7 @@ import {
   mcpToolDeclarations,
   type McpTransport,
 } from "./mcpBridge.js";
-import { approvalsDir, extensionLogFile, MCP_TOKEN_ENV, probeConfigPath, probeStateDir, pythonMissingFile } from "./core/paths.js";
+import { approvalsDir, extensionLogFile, MCP_TOKEN_ENV, probeConfigPath, probeStateDir, pythonMissingFile, type PathEnv } from "./core/paths.js";
 import { hostedServicePid } from "./core/hosted.js";
 import { Mailbox } from "./core/reads.js";
 import { ledgerFor, notifyLevel } from "./core/serverNotices.js";
@@ -78,10 +80,13 @@ import {
   DaemonReason,
   daemonStatus,
   DaemonStatus,
+  isDaemonStarting,
+  readWaitingNames,
+  realOutageDeps,
   type DaemonNoticeDeps,
   type DaemonStatusValue,
 } from "./core/daemonNotice.js";
-import { daemonSkillPaths, isProbeMcpTool, leanSkills, readDaemonSkills, researcherDaemonNotice, withoutPackageSkills } from "./profile.js";
+import { daemonSkillPaths, isProbeMcpTool, leanSkills, readDaemonSkills, withoutPackageSkills } from "./profile.js";
 import { trackingOff } from "./trackingSetting.js";
 import {
   Configured,
@@ -204,12 +209,6 @@ export interface SessionState {
      */
     auto: { sessionId: string; auto: boolean } | undefined;
     /**
-     * The daemon's health as the researcher last heard it, in the daemon profile:
-     * `status` null until the first notice-worthy reading, `prompts` for the
-     * not-started grace. See `profile.ts::researcherDaemonNotice`.
-     */
-    daemonHealth: { sessionId: string; status: DaemonStatusValue | null; prompts: number } | undefined;
-    /**
      * Was the last turn in the `daemon` state? The daemon notice reads two small
      * files, so a session that has never been in the state skips it entirely; a
      * session that just LEFT it runs it once more to clear the notified record.
@@ -277,7 +276,6 @@ function freshSession(): SessionState {
       profile: undefined,
       trackingOff: undefined,
       auto: undefined,
-      daemonHealth: undefined,
       lastTurnInDaemon: false,
     },
     service: { socket: null, asked: false, askedAt: 0, consent: null, lookup: null },
@@ -397,12 +395,14 @@ function getFooter(s: SessionState, sessionId: string, lease?: { status: DaemonS
     } else if (reason !== DaemonReason.NotStarted) {
       daemonLive = false;
     } else {
-      // No lease yet: STARTING while the key is held and the stamp says so (`is_worker_starting`). No stamp (an
-      // older service, or none written yet) is starting with no end: no redraw time.
+      // No lease yet: STARTING exactly when the notices read no outage (`isDaemonStarting`, `is_daemon_starting`:
+      // the key held and the service asked within the grace, or with no stamp the chat started within it, or an
+      // update or the chat's worker lock holds it). Redrawn when the grace window it is in runs out, or, held past
+      // it, every HELD_RECHECK_MS until the hold ends (`getStartingRedrawMs`).
       const stamp = loadWorkerStamp(sessionId, deps);
-      const endMs = stamp ? getStartingEndMs(stamp, now) : null;
-      daemonLive = (stamp === null || endMs !== null) && companionKeyHeld(deps);
-      startingEndMs = daemonLive ? endMs : null;
+      const endMs = stamp ? getStartingEndMs(stamp, now) : getChatStartingEndMs(sessionId, chatStartDeps(), now);
+      daemonLive = isDaemonStarting(sessionId, { ...realOutageDeps(process.env), now: () => now });
+      startingEndMs = getStartingRedrawMs(daemonLive, endMs, now);
     }
   }
   const text = renderFooter({
@@ -731,6 +731,11 @@ function realDaemonNoticeDeps(): DaemonNoticeDeps {
   };
 }
 
+/** What `getChatStartingEndMs` reads: the chat's `.state` mtime. */
+function chatStartDeps(): { env: PathEnv; statMtimeMs: (path: string) => number } {
+  return { env: process.env, statMtimeMs: (path) => fs.statSync(path).mtimeMs };
+}
+
 function isExecutable(path: string): boolean {
   try {
     fs.accessSync(path, fsConstants.X_OK);
@@ -901,15 +906,10 @@ function tellResearcherAboutDaemon(
   ctx: { hasUI: boolean; ui: { notify: (msg: string, level?: "info" | "warning" | "error") => void; setStatus: (key: string, value: string | undefined) => void } },
   sessionId: string,
 ): void {
-  const deps = realDaemonNoticeDeps();
-  const lease = daemonStatus(sessionId, deps);
-  const { status, reason } = lease;
-  const previous = s.probe.daemonHealth;
-  const health = previous?.sessionId === sessionId ? previous : { sessionId, status: null, prompts: 0 };
-  const { notice, next } = researcherDaemonNotice(health.status, status, reason, health.prompts === 0, () =>
-    companionKeyHeld(deps),
-  );
-  s.probe.daemonHealth = { sessionId, status: next, prompts: health.prompts + 1 };
+  const lease = daemonStatus(sessionId, realDaemonNoticeDeps());
+  // Down or not is `session_marker.get_daemon_outage`'s answer (`getDaemonOutage`), and the line is said once per
+  // change on the reads mailbox's record, which its poller shares: one outage, one line.
+  const notice = mailboxFor(sessionId).daemonDownNotice();
   if (notice) logLine(notice);
   if (!ctx.hasUI) return;
   try {
@@ -1601,12 +1601,32 @@ export function prepareExtension(env: ImplEnv): Candidate {
     return text ? { entries: [{ type: "custom_message", customType: "probe-owed", content: text, display: true }], continue: true } : undefined;
   };
 
-  // A compaction took the inline notice out of the agent's context: the next
-  // prompt tells it again (`before_agent_start`).
+  // A compaction took the inline notice, and a researcher-set chat's state line, out of the agent's context:
+  // the next prompt tells them again (`before_agent_start`).
+  //
+  // The state line is said at once too, as Claude Code's SessionStart(compact) says it
+  // (`version_check._manual_reminder`): pi can retry a compaction mid-turn (`willRetry`, overflow) and carry on
+  // with no new prompt (D27). The service decides and marks it told (`pi/hook_routes.py` `_take_manual_line`):
+  // `claim_manual_line` sets `.manual-told`'s mtime to `.state`'s to the nanosecond, which node's `utimesSync`
+  // cannot (a double: ~µs), and `get_switch_holder` reads the agent-move and source files `is_auto_chat` weighs.
+  // pi only delivers its answer: steered into a retried turn; otherwise added at the turn's end (or at once when
+  // idle), starting no turn of its own. The mark rides the answer's receipt, acked once the line is handed to pi:
+  // an answer that comes after pi stopped waiting is never acked, and the service gives the mark back at the next
+  // prompt, which then says the line. So pi waits only briefly (`ForwardBudget.session_compact`).
   const onSessionCompact: EventHandler = async (event, ctx) => {
     const sessionId = ctx?.sessionManager?.getSessionId();
-    if (sessionId) forgetInlineShown(sessionId);
-    await forwarder.send(ForwardedEvent.SessionCompact, ctx, { reason: event?.reason });
+    if (sessionId) {
+      forgetInlineShown(sessionId);
+      forgetManualLine(sessionId);
+    }
+    const forwarded = await forwarder.send(ForwardedEvent.SessionCompact, ctx, { reason: event?.reason });
+    const effects = answeredEffects(forwarded);
+    const line = effects?.messages.join("\n\n");
+    if (line && sessionId) {
+      // pi's bound `sendMessage` returns nothing and handles its own failures: handing it over is all it says.
+      api.sendMessage({ customType: "probe-daemon", content: line, display: false }, { deliverAs: "steer", triggerTurn: event?.willRetry === true });
+    }
+    if (effects?.receipts.length) setImmediate(() => void forwarder.settle(effects, true));
   };
 
   // THE TRACKING SWITCH. `input` fires on the RAW line, before pi expands

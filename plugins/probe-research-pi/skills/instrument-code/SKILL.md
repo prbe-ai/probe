@@ -30,10 +30,13 @@ probe.init(name="Lower sampling temperature", slug="lower-sampling-temp",
 # Probe files the run: with a Probe daemon beside you, in this chat's project; on a cluster, in
 # PROBE_PROJECT. Name a project only when the researcher named one (project="<slug or id>"; a new
 # slug, lowercase words joined by "-", creates it). When a Probe daemon runs beside you it sets this
-# chat's project (`probe session home show` prints it); before it is set, probe.init() waits for it
-# (up to 90 s). Another machine: launch with `probe exec` here (the run opens here), or start the
-# script with PROBE_PROJECT from `probe session home show`. An older probe-research there refuses a
-# run naming no project (its error names probe.FROM_ENV): upgrade it.
+# chat's project (`probe session home show` prints it); before it is set, the run opens at once and
+# waits in this machine's outbox, training going on, until it is set. A `probe exec` that hands the job
+# off (sbatch, `ray job submit`) can't wait there: it waits up to 90 s for the project, then refuses
+# before launching (nothing started); launch it again once it is set. Another machine: launch with
+# `probe exec` here (the run opens here), or start the script with PROBE_PROJECT from
+# `probe session home show`. An older probe-research there refuses a run naming no project (its
+# error names probe.FROM_ENV): upgrade it.
 # Inline (this chat's Probe is `on (inline)`, no Probe daemon), you file the runs: the script still
 # names no project and you set no PROBE_PROJECT; before its first run, `probe session home set
 # <project>`: the researcher's project, or one that fits (`probe project list`); create one only

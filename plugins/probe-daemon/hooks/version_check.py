@@ -428,7 +428,7 @@ def _seed_tracking_signal() -> None:
     """
     session_id = os.environ.get(SESSION_ID_ENV) or ""
     if not session_id:
-        return  # PreCompact carries no id; the session was seeded at its start.
+        return  # no id (an unparseable payload): nothing to seed.
     if _daemon_profile():
         _session_marker.mark_session_profile(session_id, _session_marker.RECORDER_DAEMON)
     try:
@@ -474,6 +474,19 @@ def _find_headless(session_id: str) -> "dict | None":
 #: The harness whose hooks do not get the variables it was started with: Codex
 #: applies its `shell_environment_policy` to them (issue 3620).
 HOOK_ENV_FILTERED = "codex"  # harness-literal-ok: only Codex filters its hooks' environment (issue 3620)
+
+
+#: The harnesses whose compaction fires SessionStart with source `compact` (Codex from 0.167, which Probe's AGENTS.md
+#: block already counts on: `codex.can_add_rules_by_hook`).
+STARTS_AFTER_COMPACTION = ("claude_code", "codex")  # harness-literal-ok: SessionStart(compact) is these two's alone
+
+
+def _starts_after_compaction() -> bool:
+    """Does this hook's harness fire SessionStart(compact) after its compaction? False when it can't tell."""
+    try:
+        return _hook_harness().current().id in STARTS_AFTER_COMPACTION
+    except Exception:
+        return False
 
 
 def _launch_environ() -> "dict | None":
@@ -1120,6 +1133,21 @@ def _inline_reminder() -> str | None:
     return f"{notice}\n\n{part}" if part else notice
 
 
+def _manual_reminder() -> str | None:
+    """After a compaction in a chat the researcher set on an auto machine: the researcher's state line
+    (`MANUAL_STATE_LINE`), now, and marked told (`claim_manual_line`), as the inline notice goes now: Claude Code
+    can compact mid-turn and carry on with no new prompt, and an agent without the line reads the rules block's auto
+    mode as its own switch (D27). Never at PreCompact (nobody reads it there) or a fresh start (the prompt's line)."""
+    if os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT or os.environ.get(SESSION_SOURCE_ENV) != COMPACT_SOURCE:
+        return None
+    sid = os.environ.get(SESSION_ID_ENV) or ""
+    if _session_marker.get_switch_holder(sid) != _session_marker.HOLDER_RESEARCHER:
+        return None
+    if not _session_marker.claim_manual_line(sid):
+        return None
+    return _session_marker.MANUAL_STATE_LINE.format(state=_session_marker.get_auto_state_word(sid, _probe_state()))
+
+
 def _retired_config_notice() -> str | None:
     """The researcher's one line when this session starts under the retired per-folder config
     file (removed 2026-11-04): once per session, only while something records, and never
@@ -1152,14 +1180,15 @@ def _daemon_profile_notice() -> str | None:
         if not _session_marker.companion_key_held():
             reason = "unauthorized"
         elif os.environ.get(SESSION_SOURCE_ENV) == COMPACT_SOURCE:
-            status = _session_marker.daemon_status(os.environ.get(SESSION_ID_ENV) or "", state)
-            if status is not None and status[0] != _session_marker.DAEMON_LIVE:
-                reason = status[1]
+            # The one owner's answer (daemon-files-runs D24): a worker starting, or one a successor is replacing,
+            # is no outage here either.
+            reason = _session_marker.get_daemon_outage(os.environ.get(SESSION_ID_ENV) or "", state)
         if reason is not None and reason != getattr(_session_marker, "DAEMON_HANDOVER", None):
             # (A worker handing over to a new daemon process is not stopped;
             # one whose hand-over nobody took up reads `expired`.)
-            words = _session_marker.DAEMON_REASON_WORDS.get(reason or "", "not running")
-            stopped = DAEMON_STOPPED_LINE.format(reason=words)
+            # The one owner's line (daemon-files-runs D24): the fix, and this chat's waiting runs.
+            sid = os.environ.get(SESSION_ID_ENV) or ""
+            stopped = _session_marker.make_daemon_down_line(reason, _session_marker.get_waiting_names(sid))
             return f"{stopped}\nProbe: {tail}. Run `probe doctor`." if tail else stopped
     return f"Probe: {tail}. Run `probe doctor`." if tail else None
 
@@ -1182,11 +1211,6 @@ def _owed_rules(said: list) -> "str | None":
                                                inline_bridge=inline_bridge_ready)
     except Exception:  # noqa: BLE001 -- fail open: the next prompt tries again
         return None
-
-
-#: What the researcher sees when the daemon cannot record (daemon reads; the
-#: approved text is `mailbox.FAILURE_MESSAGES[DAEMON_STOPPED]`, pinned by a test).
-DAEMON_STOPPED_LINE = "Probe daemon stopped: {reason}. Recording and reads resume when it restarts."
 
 
 def _profile_items(stale_cli: bool = False) -> str:
@@ -1236,14 +1260,16 @@ def _final(obj: dict) -> NoReturn:
         if notice:
             prior = obj.get("systemMessage")
             obj["systemMessage"] = f"{prior}\n{notice}" if prior else notice
-        context = [c for c in (_inline_reminder(), *notices.agent_lines, *lowered_agent, _directive_line()) if c]
+        context = [c for c in (_inline_reminder(), _manual_reminder(), *notices.agent_lines, *lowered_agent,
+                               _directive_line()) if c]
         rules = _owed_rules(context)
         if rules:
             context.append(rules)
         if context:
             obj["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": "\n\n".join(context)}
         _emit(obj)
-    said = [c for c in (_start_context(), *notices.agent_lines, *lowered_agent, _directive_line()) if c]
+    said = [c for c in (_start_context(), _manual_reminder(), *notices.agent_lines, *lowered_agent, _directive_line())
+            if c]
     # A file keeps the Full profile's rules; the hook owes only the previews line (F7, `take_owed_rules`).
     for ctx in (*said, _owed_rules(said)):
         if not ctx:
@@ -1822,6 +1848,13 @@ def main() -> None:
     # Before anything else: a session must know its own tracking value from its
     # first moment, or the readers that fire earliest race the seed.
     _seed_tracking_signal()
+    if os.environ.get(SESSION_SOURCE_ENV) == COMPACT_SOURCE or (
+            os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT and not _starts_after_compaction()):
+        # The researcher's state line leaves the agent's context with the rest: the compacted session's start says
+        # it again (`_manual_reminder`), else the next prompt does. PreCompact only for a harness whose compaction
+        # starts no session (pi's lane, Kimi, Cursor): one that does forgets it there, and a compaction that fails
+        # fires no start, so a line forgotten at PreCompact came again into a context that still held it.
+        _session_marker.forget_manual_line(os.environ.get(SESSION_ID_ENV) or "")
     manifest, fetched_at, ok = version_policy.read_cache()
     # Reuse a good manifest for TTL; after a failure, wait BACKOFF before retrying.
     #
@@ -1834,7 +1867,10 @@ def main() -> None:
     # version_policy.fetch) rather than version_policy.refresh, so this file keeps
     # one substitutable seam for its own tests. What matters for correctness is
     # shared either way: the cache format, the TTL, and what `ok` means.
-    if not version_policy.cache_is_fresh(fetched_at, ok):
+    #
+    # Never on PreCompact: it shows no notice (below), so its fetch only refreshed the cache, and pi's
+    # `session_compact` lane waits 1 s for this hook (`forwarding.ts`): a slow fetch slipped its line to the next prompt.
+    if os.environ.get(HOOK_EVENT_ENV) != PRECOMPACT and not version_policy.cache_is_fresh(fetched_at, ok):
         # Single-flight. If a CLI invocation is already refreshing, reuse what we
         # have instead of making the identical request a second time.
         if version_policy.claim_refresh():

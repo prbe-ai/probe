@@ -1260,10 +1260,12 @@ def _apply_direction(
     slug: str,
     cwd: "str | None" = None,
 ) -> "str | None":
-    """See `_move`; then the Probe service looks at the switch (`_capture_switched`)."""
+    """See `_move`; then the Probe service looks at the switch (`_capture_switched`). The move's own notice tells the
+    agent where the switch stands, so the researcher's state line (`claim_manual_line`) is not owed for it."""
     landed = _move(direction, session_id, shape, slug, cwd)
     if landed is not None and landed != REFUSED_DAEMON:
         _capture_switched(session_id)
+        _session_marker.claim_manual_line(session_id)
     return landed
 
 
@@ -1508,6 +1510,54 @@ def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
     return notice
 
 
+#: Beside `<sid>.waiting`: the outage and waiting count the agent was last told about (`_daemon_down_notice`).
+WAITING_TOLD_SUFFIX = "-told"
+#: While runs wait, how often a tool call looks at the Probe daemon again with no file of it changed: an outage that
+#: begins with no write (`service_down`, `not-started`: a start grace running out) reaches the agent within this,
+#: not at the next prompt. A look reads the lease, the worker stamp and the chat's switch (`get_daemon_outage`).
+OUTAGE_LOOK_S = 30.0
+
+
+def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None":
+    """The daemon profile's text for the agent while this chat's Probe daemon is down and runs wait for its project
+    (daemon-files-runs D15, D16; Q3: an auto chat switches itself, a manual one tells the researcher), once per
+    outage and waiting count. After a tool call it looks only when `<sid>.waiting`, the lease or the worker stamp is
+    newer than its last look (D25: a run just started waiting, the Probe daemon let go or was asked for), or that
+    look is OUTAGE_LOOK_S old: a chat with no run waiting costs one stat, one with runs waiting four; at a prompt,
+    always. Never raises."""
+    try:
+        marker = _session_marker
+        waiting = marker.get_waiting_path(session_id)
+        told = waiting.with_name(waiting.name + WAITING_TOLD_SUFFIX)
+        try:
+            changed = waiting.stat().st_mtime
+        except OSError:
+            return None
+        try:
+            if not is_prompt:
+                looked = told.stat().st_mtime
+                for path in (marker.lease_path(session_id), marker.get_worker_stamp_path(session_id)):
+                    try:
+                        changed = max(changed, path.stat().st_mtime)
+                    except OSError:
+                        continue
+                if looked >= changed and time.time() - looked < OUTAGE_LOOK_S:
+                    return None
+            last = told.read_text(encoding="utf-8")
+        except OSError:
+            last = ""
+        reason = marker.get_daemon_outage(session_id)
+        names = marker.get_waiting_names(session_id)
+        key = "%s|%d" % (reason, len(names))
+        if key != last or not is_prompt:
+            told.write_text(key, encoding="utf-8")
+        if reason is None or not names or key == last:
+            return None
+        return marker.make_daemon_down_agent_text(reason, names, marker.is_auto_chat(session_id))
+    except Exception:  # noqa: BLE001 -- an older marker, or an unwritable folder: the refusal still says it
+        return None
+
+
 def _daemon_bypass(payload: dict, session_id: str) -> "str | None":
     """A write that reached Probe past the gate while the daemon held the lease."""
     tool_input = payload.get("tool_input")
@@ -1667,12 +1717,22 @@ TYPED_SWITCH_KEY = "probe_typed_switch"
 
 def _make_auto_line(payload: dict, session_id: str) -> "str | None":
     """Auto mode: the one line a researcher's prompt in an auto chat gets on where this chat's
-    Probe stands (`session_marker.make_auto_prompt_line`), or None. Callers skip a helper agent's
-    prompt and a typed `/probe` (pi's: TYPED_SWITCH_KEY). Nothing where the output reaches no model
-    (QUIET_ENV), so the first prompt's line is not spent there."""
-    if (os.environ.get(QUIET_ENV) == "1" or payload.get(TYPED_SWITCH_KEY) is True
-            or not _session_marker.is_auto_chat(session_id)):
+    Probe stands (`session_marker.make_auto_prompt_line`), or None. In a chat the researcher took on an
+    auto machine, whose rules block still says auto mode, `MANUAL_STATE_LINE` instead, once per switch change
+    and after a compaction (`claim_manual_line`). Callers skip a helper agent's prompt and a typed `/probe`
+    (pi's: TYPED_SWITCH_KEY). Nothing where the output reaches no model (QUIET_ENV), so neither is spent there."""
+    if os.environ.get(QUIET_ENV) == "1" or payload.get(TYPED_SWITCH_KEY) is True:
         return None
+    holder = _session_marker.get_switch_holder(session_id)
+    if holder is None:
+        return None
+    if holder == _session_marker.HOLDER_RESEARCHER:  # two stats when nothing changed: no state read
+        if _typed_direction(payload.get("prompt"))[1] == SHAPE_SKILL_BLOCK:
+            return None  # a skill block the model made (Codex's activation), not the researcher's prompt
+        if not _session_marker.claim_manual_line(session_id):
+            return None
+        word = _session_marker.get_auto_state_word(session_id, _state(session_id, _payload_cwd(payload)))
+        return _session_marker.MANUAL_STATE_LINE.format(state=word)
     word = _session_marker.get_auto_state_word(session_id, _state(session_id, _payload_cwd(payload)))
     prompt = payload.get("prompt")
     # Not beside a budget stretch's own notice still to come: that notice opens with the allowance.
@@ -2817,6 +2877,8 @@ def main() -> None:
             else:
                 lead = None if _is_hand_back_block(payload.get("prompt"), shape, slug) else _make_auto_line(
                     payload, session_id)
+                down = _daemon_down_notice(session_id, is_prompt=True)
+                lead = "\n\n".join(text for text in (lead, down) if text) or None
                 _announce_inline_once("UserPromptSubmit", session_id, lead=lead, cwd=_payload_cwd(payload), rules=True)
         elif hook_event == "PostToolUse":
             landed = None
@@ -2835,7 +2897,8 @@ def main() -> None:
             elif not _from_helper_agent(payload):
                 # A subagent's context is not the agent's: what lands there
                 # (the notice, a part of the skills, the rules) would be marked sent unheard.
-                _announce_inline_once("PostToolUse", session_id, cwd=_payload_cwd(payload), rules=True)
+                _announce_inline_once("PostToolUse", session_id, lead=_daemon_down_notice(session_id),
+                                      cwd=_payload_cwd(payload), rules=True)
         return
     if hook_event == "UserPromptSubmit":
         if _from_helper_agent(payload):

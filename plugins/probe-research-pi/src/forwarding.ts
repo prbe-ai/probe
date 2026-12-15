@@ -38,6 +38,8 @@ export const ForwardBudget: Readonly<Record<ForwardedEventName, { timeoutMs: num
   agent_before_settle: { timeoutMs: 3000, waitMs: 3500 },
   // Record-keeping: nobody waits on its answer (the service goes on past the wait).
   agent_settled: { timeoutMs: 15000, waitMs: 1000 },
+  // Its answer may carry the researcher's state line, told only once pi acks its receipt: an answer that comes
+  // later is given back at the next prompt, which says it. The service goes on past the wait.
   session_compact: { timeoutMs: 10000, waitMs: 1000 },
   input: { timeoutMs: 5000, waitMs: 5500 },
 };

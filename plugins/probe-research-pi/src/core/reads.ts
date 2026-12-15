@@ -44,8 +44,9 @@
 
 import * as fs from "node:fs";
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
+import { DAEMON_STOPPED_TEXT, getDaemonOutage, getWaitingNames, makeDaemonDownLine, realOutageDeps, WAITING_SUFFIX } from "./daemonNotice.js";
 import type { PathEnv } from "./paths.js";
 import { Destination, type Claim, type MessageLedger } from "./serverLedger.js";
 
@@ -186,7 +187,13 @@ export const TEXT_WRITER_RELAY = "[Probe] {message}";
 
 export const STATUS_OK = "ok";
 export const STATUS_TURN_STOPPED = "reader_turn_stopped";
-export const MSG_DAEMON_STOPPED = "Probe daemon stopped: {reason}. Recording and reads resume when it restarts.";
+/** `presence.DAEMON_STOPPED`: the researcher's line while this chat's Probe daemon is down. */
+export const STATUS_DAEMON_STOPPED = "daemon_stopped";
+/** The researcher's line while the Probe daemon is down, and its reason and fix tables: `daemonNotice.ts`'s pinned
+ * copy of `session_marker`'s (the one owner, daemon-files-runs D24). */
+export const MSG_DAEMON_STOPPED = DAEMON_STOPPED_TEXT;
+/** Mirrors `session_marker.DAEMON_START_GRACE_S` (a test pins it). */
+export const DAEMON_START_GRACE_S = 120;
 export const MSG_READER_FAILING = "Probe daemon's reader failing: {reason}.";
 export const MSG_TURN_STOPPED = "Probe daemon's reader stopped a turn: {why}.";
 export const MSG_READS_UNAVAILABLE = "Probe reads unavailable: {reason}.";
@@ -196,8 +203,7 @@ const FAILURE_MESSAGES: Record<string, string> = {
   [STATUS_TURN_STOPPED]: MSG_TURN_STOPPED,
   reads_unavailable: MSG_READS_UNAVAILABLE,
 };
-const OUTAGES = new Set(["daemon_stopped", "reader_failing", "reads_unavailable"]);
-const QUIET_RELEASES = new Set(["stopped", "handover"]);
+const OUTAGES = new Set([STATUS_DAEMON_STOPPED, "reader_failing", "reads_unavailable"]);
 /** One unasked message per researcher turn, and one more per this long of a long
  * turn (mirrors `mailbox.UNASKED_WINDOW_S`). */
 export const UNASKED_WINDOW_S = 600;
@@ -665,8 +671,8 @@ export class Mailbox {
     return out;
   }
 
-  /** Why the daemon is not running (its lease released for an outage, or
-   * lapsed), or null. */
+  /** Why the Probe daemon is down (a `DAEMON_REASON_WORDS` key), or null: `getDaemonOutage`, the one rule
+   * (`session_marker.get_daemon_outage`), for a chat in the `daemon` state. */
   daemonDown(now = Date.now() / 1000): string | null {
     let state = "";
     try {
@@ -675,27 +681,27 @@ export class Mailbox {
       return null;
     }
     if (state !== "daemon") return null;
-    const lease = readJson(join(this.sessionsDir, `${this.sessionId}.writer`));
-    if (!lease) return null;
-    if (typeof lease.reason === "string" && lease.reason) return QUIET_RELEASES.has(lease.reason) ? null : lease.reason;
-    return Number(lease.expires_at) <= now ? "not running (its lease lapsed)" : null;
+    return getDaemonOutage(this.sessionId, { ...realOutageDeps(process.env, this.sessionsDir), now: () => now * 1000 });
   }
 
-  /** The one line to show the researcher now, or null (once per change). */
-  researcherNotice(now = Date.now() / 1000): string | null {
-    const [statusFile, shownFile] = this.statusPaths();
+  /** The names of this chat's runs waiting for its project (`<sid>.waiting`, `session_marker.get_waiting_names`). */
+  waitingNames(): string[] {
+    return getWaitingNames(readJson(join(this.sessionsDir, `${this.sessionId}${WAITING_SUFFIX}`)));
+  }
+
+  /** The daemon-down line alone, once per change, on `researcherNotice`'s own record: pi's prompt-time look
+   * (`extension.ts`) and the reads poller share it, so one outage is said once; null while the Probe daemon runs
+   * (its return is the poller's to say). */
+  daemonDownNotice(now = Date.now() / 1000): string | null {
     const down = this.daemonDown(now);
-    let state: string, reason: string, key: string;
-    if (down !== null) {
-      state = "daemon_stopped";
-      reason = down;
-      key = `${state}|${down}`;
-    } else {
-      const status = readJson(statusFile) ?? {};
-      state = typeof status.state === "string" ? status.state : STATUS_OK;
-      reason = typeof status.reason === "string" ? status.reason : "";
-      key = `${state}|${reason}` + (state === STATUS_TURN_STOPPED ? `|${String(status.since)}` : "");
-    }
+    if (down === null) return null;
+    const names = this.waitingNames();
+    return this.claimShown(`${STATUS_DAEMON_STOPPED}|${down}|${names.length}`) === null ? null : makeDaemonDownLine(down, names);
+  }
+
+  /** Mark `key` shown: the key shown before it, or null when it was the one shown already (or can't be marked). */
+  private claimShown(key: string): string | null {
+    const shownFile = this.statusPaths()[1];
     let last = `${STATUS_OK}|`;
     let seen = true;
     try {
@@ -714,13 +720,36 @@ export class Mailbox {
       return null;
     }
     try {
+      fs.mkdirSync(dirname(shownFile), { recursive: true }); // a chat no reader served yet has no status folder
       fs.writeFileSync(shownFile, key);
     } catch {
       return null;
     }
+    return last;
+  }
+
+  /** The one line to show the researcher now, or null (once per change). */
+  researcherNotice(now = Date.now() / 1000): string | null {
+    const statusFile = this.statusPaths()[0];
+    const down = this.daemonDown(now);
+    let state: string, reason: string, key: string;
+    let names: string[] = [];
+    if (down !== null) {
+      state = STATUS_DAEMON_STOPPED;
+      reason = down;
+      names = this.waitingNames();
+      key = `${state}|${down}|${names.length}`;
+    } else {
+      const status = readJson(statusFile) ?? {};
+      state = typeof status.state === "string" ? status.state : STATUS_OK;
+      reason = typeof status.reason === "string" ? status.reason : "";
+      key = `${state}|${reason}` + (state === STATUS_TURN_STOPPED ? `|${String(status.since)}` : "");
+    }
+    const last = this.claimShown(key);
+    if (last === null) return null;
     if (state === STATUS_OK) return OUTAGES.has(last.split("|", 1)[0]) ? MSG_BACK_TO_NORMAL : null;
     const why = reason || "unknown";
-    if (state === "daemon_stopped") return MSG_DAEMON_STOPPED.replace("{reason}", () => why);
+    if (state === STATUS_DAEMON_STOPPED) return makeDaemonDownLine(reason, names);
     const text = FAILURE_MESSAGES[state];
     return text ? text.replace("{reason}", () => why).replace("{why}", () => why) : null;
   }

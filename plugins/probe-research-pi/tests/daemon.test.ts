@@ -11,7 +11,10 @@ import {
   ClaimRecheck,
   DAEMON_START_GRACE_MS,
   finishHostedSession,
+  getChatStartingEndMs,
   getStartingEndMs,
+  getStartingRedrawMs,
+  HELD_RECHECK_MS,
   HOSTED_FINISH_GRACE_MS,
   HostedFinish,
   isDaemonAlive,
@@ -408,5 +411,31 @@ describe("the worker stamp", () => {
     expect(getStartingEndMs({ state: WorkerState.CrashLoop, atMs: at }, at)).toBeNull();
     // A launch that already died never reads as starting, however fresh its stamp.
     expect(getStartingEndMs({ state: WorkerState.Exited, atMs: at }, at)).toBeNull();
+  });
+
+  it("redraws a starting footer at its window's end, and while only a hold keeps it starting, every HELD_RECHECK_MS", () => {
+    // An update hold or the chat's worker lock keeps a chat starting past its window; that hold ends with no event of
+    // pi's, so the footer must look again by the clock or it reads starting forever.
+    const at = 3_000_000;
+    expect(getStartingRedrawMs(true, at + 10, at), "inside the window: its end").toBe(at + 10);
+    expect(getStartingRedrawMs(true, null, at), "past the window, held").toBe(at + HELD_RECHECK_MS);
+    expect(getStartingRedrawMs(true, at - 1, at), "a window already over, held").toBe(at + HELD_RECHECK_MS);
+    expect(HELD_RECHECK_MS).toBeGreaterThan(0);
+    expect(getStartingRedrawMs(true, Number.POSITIVE_INFINITY, at), "no clock ends it").toBeNull();
+    expect(getStartingRedrawMs(false, at + 10, at), "not starting").toBeNull();
+    expect(getStartingRedrawMs(false, null, at)).toBeNull();
+  });
+
+  it("with no stamp, counts as starting for DAEMON_START_GRACE_MS after the chat's switch moved, then not", () => {
+    // `session_marker._is_chat_starting`: past it with no stamp, the Probe service isn't running.
+    const at = 2_000_000;
+    const deps = { env: { HOME: "/h" } as NodeJS.ProcessEnv, statMtimeMs: (path: string) => {
+      expect(path.endsWith("/sessions/sid-1.state")).toBe(true);
+      return at;
+    } };
+    expect(getChatStartingEndMs("sid-1", deps, at + 5)).toBe(at + DAEMON_START_GRACE_MS);
+    expect(getChatStartingEndMs("sid-1", deps, at + DAEMON_START_GRACE_MS + 1)).toBeNull();
+    const unreadable = { env: deps.env, statMtimeMs: (): number => { throw new Error("ENOENT"); } };
+    expect(getChatStartingEndMs("sid-1", unreadable, at)).toBe(Number.POSITIVE_INFINITY);
   });
 });

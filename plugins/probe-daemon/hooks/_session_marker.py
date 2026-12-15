@@ -49,6 +49,7 @@ import math
 import os
 import re
 import stat
+import sys
 import textwrap
 import time
 import unicodedata
@@ -814,6 +815,8 @@ def prune(max_age_seconds: float = MAX_AGE_SECONDS) -> None:
     session that still lives (`_is_session_live`) keeps every file, whatever
     its age: a live session's `.state` is its switch, and its daemon stops
     60 s after the switch goes (Anthrogen 11-04: a 30-day-old session lost it).
+    A waiting list (`<sid>.waiting`) lives exactly as long as a run on it is
+    queued, whatever its age (`prune_waiting_runs`), its lock with it.
     """
     try:
         now = time.time()
@@ -837,6 +840,11 @@ def prune(max_age_seconds: float = MAX_AGE_SECONDS) -> None:
                 continue
         for entry in entries:
             try:
+                if entry.name.endswith(WAITING_SUFFIX):
+                    prune_waiting_runs(entry.name[: -len(WAITING_SUFFIX)])  # drops it once no run on it is queued
+                    continue
+                if entry.name.endswith(WAITING_SUFFIX + ".lock") and os.path.exists(entry.path[: -len(".lock")]):
+                    continue
                 suffix = next((s for s in KEPT_SUFFIXES if entry.name.endswith(s)), None)
                 if suffix is not None and entry.name[: -len(suffix)] in kept:
                     continue
@@ -2115,6 +2123,8 @@ _DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD = (
 DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY = _DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD + _INLINE_TAIL
 DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY_AUTO = _DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD + _INLINE_TAIL_AUTO
 
+#: The head of the refusal while the Probe daemon is down (`get_daemon_down_deny`).
+DAEMON_DOWN_DENY_HEAD = "`{matched}` was refused before it ran. "
 #: `DAEMON_PROFILE_DENY` for a WRITE: `--directed` admits one the researcher
 #: asked for, and the daemon's writer takes any other (`probe ask --writer`). A
 #: read keeps the plain text: no flag admits it, `probe ask` reads.
@@ -2133,6 +2143,9 @@ def get_daemon_profile_deny(session_id: "str | None", is_write: bool = False) ->
     """The daemon profile's refusal (unformatted): the auto mode one in an auto chat,
     and the no-daemon wording when no daemon serves the chat (`_is_daemon_absent`)."""
     auto = bool(session_id and is_auto_chat(session_id))
+    outage = get_daemon_outage(session_id) if session_id and not _is_daemon_absent(session_id) else None
+    if outage is not None:
+        return get_daemon_down_deny(session_id, outage, auto, is_write)
     if _is_daemon_absent(session_id):
         if auto:
             return DAEMON_PROFILE_NO_DAEMON_DENY_WRITE_AUTO if is_write else DAEMON_PROFILE_NO_DAEMON_DENY_AUTO
@@ -2140,6 +2153,14 @@ def get_daemon_profile_deny(session_id: "str | None", is_write: bool = False) ->
     if auto:
         return DAEMON_PROFILE_DENY_WRITE_AUTO if is_write else DAEMON_PROFILE_DENY_AUTO
     return DAEMON_PROFILE_DENY_WRITE if is_write else DAEMON_PROFILE_DENY
+
+
+def get_daemon_down_deny(session_id: str, reason: str, is_auto: bool, is_write: bool = False) -> str:
+    """The daemon profile's refusal (unformatted) while this chat's Probe daemon is down (`get_daemon_outage`,
+    daemon-files-runs D16): the outage's agent text, never "the Probe daemon records this session"."""
+    text = make_daemon_down_agent_text(reason, get_waiting_names(session_id), is_auto)
+    said = DAEMON_DOWN_DENY_HEAD + text.replace("{", "{{").replace("}", "}}")
+    return said + "\n\n" + DIRECTED_RETRY if is_write and not is_auto else said
 
 
 def get_every_page_deny(session_id: "str | None") -> str:
@@ -3043,6 +3064,9 @@ AUTO_READ_LINE = (
 )
 #: On (the daemon's or the agent's) or inline (`{state}`).
 AUTO_ON_LINE = "Probe is {state} here (auto mode). If the work has clearly left ML, run `probe session state off`."
+#: A chat the researcher took on an auto machine (`is_auto_chat` False): the rules block still says auto mode, so
+#: once per switch change and after a compaction (`claim_manual_line`) the agent hears whose the switch is.
+MANUAL_STATE_LINE = "Probe is {state} here (set by the researcher with /probe)."
 #: Added while off or read when the prompt names an ML word (`{word}`, as the prompt spells it).
 AUTO_PROMPT_MENTION = ' It mentions "{word}".'
 
@@ -3510,6 +3534,10 @@ DAEMON_DEGRADED_NOTICE = (
     "you. Record the work as it happens, per `track-work`."
 )
 DAEMON_NOT_STARTED = "not-started"
+#: No lease, and no word from the Probe service about this chat's worker (no `<sid>.worker` stamp), past
+#: DAEMON_START_GRACE_S from the chat's own start: nothing asked for a worker, so the Probe service is not running
+#: (`get_daemon_outage`).
+DAEMON_SERVICE_DOWN = "service_down"
 DAEMON_REASON_WORDS = {
     DAEMON_NOT_STARTED: "not running",
     "expired": "not responding",
@@ -3519,7 +3547,138 @@ DAEMON_REASON_WORDS = {
     "unauthorized": "not authorized",
     "error": "hitting an error",
     "disk_full": "out of disk space",
+    DAEMON_SERVICE_DOWN: "not running because the Probe service isn't running",
 }
+
+#: How the npx launcher is typed in a fix: it runs wherever Probe is installed, an old CLI included.
+PROBE_LAUNCHER = "npx -y probe-research@latest"
+_RESTART_FIX = (
+    f"`{PROBE_LAUNCHER} service start` brings the Probe daemon back when the Probe service was down (when the "
+    "service is up it already retries the Probe daemon by itself, up to 30 min between tries); "
+    f"`{PROBE_LAUNCHER} doctor` says why, and `{PROBE_LAUNCHER} doctor --send` sends the Probe team a report"
+)
+#: THE fix for each reason the Probe daemon is down (`DAEMON_REASON_WORDS`), checked 2026-12-14
+#: (daemon-files-runs D15). The banner, the researcher's line and the agent's text all read it; each adds
+#: the switch to inline, which needs no Probe daemon. Every command here is a real one (test: U17).
+DAEMON_FIXES = {
+    DAEMON_NOT_STARTED: _RESTART_FIX,
+    "expired": _RESTART_FIX,
+    "stopped": _RESTART_FIX,
+    "error": _RESTART_FIX,
+    "unauthorized": (
+        f"approve a new key with `{PROBE_LAUNCHER} install --yes --json --who-records daemon --directed`; a "
+        "Probe daemon that gave up comes back only when the chat's switch moves, so then type `/probe on`"),
+    "gateway": ("none needed: the Probe daemon retries and takes over again by itself once its model answers; "
+                "if it lasts, check this machine's network"),
+    "disk_full": ("free disk space on this machine; the Probe service then retries the Probe daemon by itself "
+                  "(up to 30 min between tries)"),
+    "budget": "none needed: this chat switches to inline by itself while the team's Probe daemon allowance is spent",
+    DAEMON_SERVICE_DOWN: (
+        f"`{PROBE_LAUNCHER} service start` starts the Probe service, which starts the Probe daemon; "
+        f"`{PROBE_LAUNCHER} doctor` says why it stopped, and `{PROBE_LAUNCHER} doctor --send` sends the Probe team a "
+        "report"),
+}
+#: How a text says no run waits yet (`describe_waiting_runs`).
+NONE_WAITING = "none waiting yet"
+#: What the researcher sees while this chat's Probe daemon is down (`FAILURE_MESSAGES[DAEMON_STOPPED]`;
+#: approved text: `~/daemon-prompts/reads/researcher-facing/failure-messages.NEW.md`). `{waiting}`:
+#: `describe_waiting_runs`.
+DAEMON_STOPPED_TEXT = (
+    "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Fix: {fix}. Or switch this chat "
+    "to inline now: type `/probe inline` and your agent records and files them; `/probe on` hands back once the "
+    "Probe daemon is fixed."
+)
+#: The agent's text (Q3): in an auto chat it switches to inline itself, files the runs (D14) and says so; in a manual
+#: one it tells the researcher the fix and `/probe inline` and never asks or switches. Both hand over the line to end
+#: the reply with, as written: told to say the fix in their own words, agents left it out (filing gate, Codex: auto
+#: dropped the fix and `/probe on`; manual ran the fix itself, then named only `/probe inline`, 3 of 12).
+DAEMON_DOWN_AGENT_AUTO = (
+    "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Switch this chat to inline now "
+    "(`probe session state inline`) and file them yourself: set its project with `probe session home set "
+    "<project>` (the researcher's project, or one that fits from `probe project list`; create one only when none "
+    "fits). Then end your reply to the researcher with this line, as written: \"The Probe daemon is {reason}, so I "
+    "switched this chat to inline and filed its runs myself. Fix: {fix}. Then type `/probe on` to hand back to the "
+    "Probe daemon.\""
+)
+#: `DAEMON_DOWN_AGENT_AUTO` while no run waits yet (the refusal of a Probe write): nothing is filed yet, so the line
+#: says the switch and the fix, not "filed its runs".
+DAEMON_DOWN_AGENT_AUTO_NONE_WAITING = (
+    "The Probe daemon is {reason}, so it can't record or file this chat ({waiting}). Switch this chat to inline now "
+    "(`probe session state inline`) and record it yourself; before a run starts, set its project with `probe "
+    "session home set <project>` (the researcher's project, or one that fits from `probe project list`; create one "
+    "only when none fits). Then end your reply to the researcher with this line, as written: \"The Probe daemon is "
+    "{reason}, so I switched this chat to inline and record it myself. Fix: {fix}. Then type `/probe on` to hand "
+    "back to the Probe daemon.\""
+)
+DAEMON_DOWN_AGENT_MANUAL = (
+    "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Don't ask and don't switch: the "
+    "switch is the researcher's. Then end your reply to the researcher with this line, as written: \"The Probe "
+    "daemon is {reason}, so this chat's runs wait on this machine ({waiting}). Fix: {fix}. Or type `/probe inline` "
+    "to have me record and file them.\""
+)
+#: The job's stderr banner (`make_daemon_down_banner`), at `probe.init` and again at `finish` while it waits.
+DAEMON_DOWN_BANNER_TITLE = "PROBE DAEMON NOT RUNNING"
+DAEMON_DOWN_BANNER_BODY = (
+    "The Probe daemon is {reason}, so it can't file run \"{name}\" yet.\n"
+    "Training continues. The run waits on this machine and is filed as soon as the Probe daemon is back, or this "
+    "chat switches to inline.\n"
+    "Fix: {fix}\n"
+    "Or switch this chat to inline now: type /probe inline (your agent then files the runs itself); /probe on "
+    "hands back once the Probe daemon is fixed."
+)
+_BANNER_WIDTH = 72
+
+
+def get_daemon_words(reason: "str | None") -> str:
+    """The plain words for why the Probe daemon is down (`DAEMON_REASON_WORDS`)."""
+    return DAEMON_REASON_WORDS.get(reason or "", DAEMON_REASON_WORDS[DAEMON_NOT_STARTED])
+
+
+def get_daemon_down_fix(reason: "str | None") -> str:
+    """The fix for `reason` (`DAEMON_FIXES`); an unknown reason gets the restart's. (`get_daemon_fix` is the
+    status line's short hint.)"""
+    return DAEMON_FIXES.get(reason or "", _RESTART_FIX)
+
+
+def describe_waiting_runs(names: "list[str]") -> str:
+    """`2 waiting: "a", "b"`, or `NONE_WAITING`."""
+    if not names:
+        return NONE_WAITING
+    return "%d waiting: %s" % (len(names), ", ".join('"%s"' % name for name in names))
+
+
+def make_daemon_down_line(reason: "str | None", names: "list[str]") -> str:
+    """The researcher's line while the Probe daemon is down (`DAEMON_STOPPED_TEXT`)."""
+    return DAEMON_STOPPED_TEXT.format(reason=get_daemon_words(reason), waiting=describe_waiting_runs(names),
+                                      fix=get_daemon_down_fix(reason))
+
+
+def make_daemon_down_agent_text(reason: "str | None", names: "list[str]", is_auto: bool) -> str:
+    """The agent's text while the Probe daemon is down: switch itself in an auto chat, tell in a manual one."""
+    if is_auto:
+        text = DAEMON_DOWN_AGENT_AUTO if names else DAEMON_DOWN_AGENT_AUTO_NONE_WAITING
+    else:
+        text = DAEMON_DOWN_AGENT_MANUAL
+    return text.format(reason=get_daemon_words(reason), waiting=describe_waiting_runs(names),
+                       fix=get_daemon_down_fix(reason))
+
+
+def make_daemon_down_banner(reason: "str | None", name: str) -> str:
+    """The boxed stderr banner for run `name`, waiting while the Probe daemon is down."""
+    body = DAEMON_DOWN_BANNER_BODY.format(reason=get_daemon_words(reason), name=name, fix=get_daemon_down_fix(reason))
+    return make_banner(DAEMON_DOWN_BANNER_TITLE, body)
+
+
+def make_banner(title: str, body: str) -> str:
+    """A boxed stderr banner: `title` on its top edge, `body`'s paragraphs (one per line) wrapped inside."""
+    inner = _BANNER_WIDTH - 4
+    lines = []
+    for paragraph in body.split("\n"):
+        lines += textwrap.wrap(paragraph, inner, break_long_words=False, break_on_hyphens=False) or [""]
+    top = "┌─ %s " % title
+    return "\n".join([top + "─" * max(0, _BANNER_WIDTH - len(top) - 1) + "┐",
+                      *("  " + line for line in lines),
+                      "└" + "─" * (_BANNER_WIDTH - 2) + "┘"])
 
 
 #: The worker let go of its lease to hand over (`probe.daemon.lease.REASON_HANDOVER`)
@@ -3536,6 +3695,9 @@ DAEMON_REASON_WORDS = {
 #: runs from the later of the release and the hold's end (`_update_hold`).
 DAEMON_HANDOVER = "handover"
 DAEMON_HANDOVER_STALE_S = 120.0
+#: A worker waiting for the chat's worker lock renews its hand-over ask (`<state>/daemon/<sid>.handover`) at least
+#: this often (`daemon.worker.loop.HANDOVER_FRESH_S`): one this fresh says a worker is on its way.
+HANDOVER_ASK_FRESH_S = 10.0
 DAEMON_HANDOVER_NOTICE = (
     "Probe's daemon is handing over to a new daemon process and keeps recording this session. "
     "Nothing for you to do."
@@ -3573,8 +3735,9 @@ def _mtime(path: Path) -> "float | None":
 
 def _update_hold(now: float) -> "tuple[bool, float]":
     """`(up, ended_at)`: is an update holding new daemon workers back (its hold
-    or its barrier, fresh, in any machine folder of this user's service), and
-    when did the last hold end (0 when never)? Never raises."""
+    or its barrier, fresh, its owner not known gone, in any machine folder of
+    this user's service), and when did the last hold end (0 when never)? Never
+    raises."""
     try:
         root = service_root()
         folders = [root, *(p for p in root.iterdir() if p.is_dir())]
@@ -3584,10 +3747,35 @@ def _update_hold(now: float) -> "tuple[bool, float]":
     for folder in folders:
         for name, max_age in ((UPDATE_HOLD_NAME, UPDATE_HOLD_MAX_AGE_S), (UPDATE_BARRIER_NAME, UPDATE_BARRIER_MAX_AGE_S)):
             at = _mtime(folder / name)
-            if at is not None and now - at < max_age:
+            if at is not None and now - at < max_age and _is_hold_owner_alive(folder / name) is not False:
                 up = True
         ended = max(ended, _mtime(folder / UPDATE_HOLD_RELEASED_NAME) or 0.0)
     return up, ended
+
+
+def _is_hold_owner_alive(path: Path) -> "bool | None":
+    """Does the process that wrote this hold or barrier (`{"pid", "start_time", ...}`, `barrier._write`) still run?
+    The service's own rule (`barrier.workers_held`, `barrier._blocks`): a record gone or unparseable, or naming no pid
+    or start, holds nothing (False); one that won't read for another reason (EACCES, EIO) can't tell (None); unknown
+    (None) counts as alive. An update that crashed mid-way leaves its hold behind:
+    without this a stale `workers.hold` hid `service_down` for its whole UPDATE_HOLD_MAX_AGE_S. None on Windows, where
+    `os.kill(pid, 0)` would end the process."""
+    if os.name == "nt":
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        pid, start = int(data["pid"]), str(data.get("start_time") or "")
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return False
+    if pid <= 1 or not start:
+        return False
+    alive = _is_process_alive(pid, start)
+    # The service writes the hold itself: its pid namespace, beside its lock, says whether this one's view is the truth.
+    return _is_gone_here(path.with_name(SERVICE_LOCK_NAME), [str(pid), start]) if alive is False else alive
 
 
 def daemon_degraded_notice(reason: "str | None") -> str:
@@ -3682,9 +3870,13 @@ def is_worker_starting(session_id: str, now: "float | None" = None) -> "bool | N
 def is_daemon_starting(session_id: str, daemon: "tuple | None", config: "dict | None" = None) -> bool:
     """Is a daemon chat with no lease yet still STARTING (no note)? Its worker has taken no lease (`not-started`), the
     daemon's key is held (without it no worker ever can) and the service asked for it at most DAEMON_START_GRACE_S
-    ago (no stamp: an older service, today's rule). One rule for the line and `probe statusline show`."""
-    return (daemon is not None and daemon[1] == DAEMON_NOT_STARTED and companion_key_held(config)
-            and is_worker_starting(session_id) is not False)
+    ago, or with no stamp the chat itself started at most that long ago, or an update or the chat's worker lock holds
+    it (`_is_worker_on_its_way`): when `get_daemon_outage` reads no outage, with the key held. One rule for the line,
+    `probe statusline show` and pi's footer; a keyless chat's line says so at once, while the notices wait out the
+    start."""
+    if daemon is None or daemon[1] != DAEMON_NOT_STARTED or not companion_key_held(config):
+        return False
+    return _is_worker_on_its_way(session_id)
 
 
 def lease_path(session_id: str) -> Path:
@@ -3750,6 +3942,326 @@ def daemon_status(
     if float(lease["expires_at"]) <= (time.time() if now is None else now):
         return (DAEMON_DEGRADED, "expired")
     return (DAEMON_LIVE, None)
+
+
+def get_daemon_outage(session_id: str, state: "str | None" = None, now: "float | None" = None) -> "str | None":
+    """THE one answer to "is this chat's Probe daemon down, and why" (daemon-files-runs D24): a
+    `DAEMON_REASON_WORDS` key, or None while it runs, hands over, or has taken no lease yet and is still starting:
+    the Probe service's stamp says so (`is_worker_starting`), or with no stamp, within DAEMON_START_GRACE_S of the
+    chat's own start (`_is_chat_starting`; after that, `DAEMON_SERVICE_DOWN`); and for a chat not in the `daemon`
+    state. An update holding workers or a worker waiting for the chat's lock reads as starting, stamped or not
+    (`_is_worker_on_its_way`). With no stamp past the grace, `DAEMON_SERVICE_DOWN` only when nothing that supervises
+    the worker is known to run (`_is_service_running` is False, never None); otherwise `not-started`, or
+    `unauthorized` without the daemon's key. The hooks, the SDK's banner, the researcher's line and pi's copy
+    (`daemonNotice.getDaemonOutage`) all read it; the status line's `is_daemon_starting` is its no-outage answer for
+    a chat with no lease, and also needs the key."""
+    status = daemon_status(session_id, state, now)
+    if status is None or status[0] == DAEMON_LIVE or status[1] == DAEMON_HANDOVER:
+        return None
+    if status[1] == DAEMON_NOT_STARTED:
+        if _is_worker_on_its_way(session_id, now):
+            return None
+        if is_worker_starting(session_id, now) is None and _is_service_running(session_id) is False:
+            return DAEMON_SERVICE_DOWN  # nothing asked for the worker, and nothing runs that would
+        return DAEMON_NOT_STARTED if companion_key_held() else "unauthorized"
+    if _is_successor_starting(session_id, now):
+        return None
+    return status[1] or "expired"
+
+
+def _is_worker_on_its_way(session_id: str, now: "float | None" = None) -> bool:
+    """A daemon chat with no lease whose worker is still coming (no outage): the Probe service asked for it within
+    DAEMON_START_GRACE_S (`is_worker_starting`), or, with no stamp, the chat started within it (`_is_chat_starting`);
+    or, with no stamp or one `starting` or `exited`, an update or the chat's worker lock holds it (`_is_worker_held`:
+    a worker waiting behind an older one's queue can wait past the grace; the update's own stop of a worker ends in
+    `exited`, a code 0 or a signal the Supervisor retries). A service that gave up on the worker (`gave_up`,
+    `crash_loop`) is never overridden by a hold: a stale `workers.hold` would hide `unauthorized` for its whole
+    life."""
+    stamp = read_worker_stamp(session_id)
+    starting = is_worker_starting(session_id, now)
+    if starting or (starting is None and _is_chat_starting(session_id, now)):
+        return True
+    if stamp is not None and stamp["state"] in (WORKER_GAVE_UP, WORKER_CRASH_LOOP):
+        return False
+    return _is_worker_held(session_id, now)
+
+
+def _is_chat_starting(session_id: str, now: "float | None" = None) -> bool:
+    """A daemon chat with no lease and no worker stamp is still starting within DAEMON_START_GRACE_S of its own start:
+    when its switch moved to `daemon` (`<sid>.state`'s mtime), which is when a running Probe service asks for its
+    worker and stamps it. Past that with no stamp, nothing asked: the Probe service is not running."""
+    try:
+        started = state_path(session_id).stat().st_mtime
+    except OSError:
+        return True  # unreadable: no outage claimed on a guess
+    at = time.time() if now is None else now
+    return at - started <= DAEMON_START_GRACE_S
+
+
+def _is_worker_held(session_id: str, now: "float | None" = None) -> bool:
+    """Is this chat's worker kept back by something that runs, so no stamp says `starting` yet: an update holding new
+    workers (`_update_hold`, up to UPDATE_HOLD_MAX_AGE_S), or a worker waiting for the chat's worker lock (the
+    Supervisor's `waiting_for_lock` and the waiting worker renew its hand-over ask every few seconds while an older
+    worker finishes its queue: fresh within HANDOVER_ASK_FRESH_S). Files only, so pi reads it alike."""
+    at = time.time() if now is None else now
+    if _update_hold(at)[0]:
+        return True
+    stem = "".join(c for c in session_id if c.isalnum() or c in "-_") or "session"  # `workers.safe_sid`
+    asked = _mtime(sessions_dir().parent / "daemon" / (stem + ".handover"))
+    return asked is not None and 0 <= at - asked <= HANDOVER_ASK_FRESH_S
+
+
+#: Where a tap keeps a chat's watcher pid (`tap.config.pid_file`: `<dir>/<prefix>-watcher-<sid>.pid`): the folder
+#: this names when absolute, else /tmp.
+WATCHER_DIR_ENV = "PROBE_TAP_WATCHER_DIR"
+SERVICE_LOCK_NAME = "service.lock"
+#: Beside `service.lock`: `<pid> <start> <pid namespace>`, the service's own pid namespace (`/proc/self/ns/pid`), its
+#: first two words the lock's (`service.server.main._name_holder`). A sidecar, not a third word in the lock: every
+#: release's guard reads the lock as `<pid> <start>` (`partition`), the guard of the version being replaced included.
+SERVICE_PIDNS_NAME = "service.pidns"
+
+
+def _is_service_running(session_id: str) -> "bool | None":
+    """Is something running that supervises this chat's Probe daemon: the Probe service (the process its `service.lock`
+    names, `<pid> <start>`, in any machine folder of `service_root()`), or an older tap's own watcher of this chat
+    (`tap watch`, its pid file)? True when one is; False only when each is known gone; None when it can't tell (no pid
+    check on Windows, an unreadable service folder or lock, a start time it can't read, a pid namespace that hides
+    the process): no "the Probe service isn't running" on a guess."""
+    if os.name == "nt":
+        return None
+    try:
+        root = service_root()  # `_home()` raises RuntimeError with no HOME and no passwd entry
+        folders = [root, *(p for p in root.iterdir() if p.is_dir())]
+    except FileNotFoundError:
+        folders = []  # no service ever ran here as this user
+    except (OSError, RuntimeError):
+        return None
+    pid_files = [folder / SERVICE_LOCK_NAME for folder in folders]
+    given = os.environ.get(WATCHER_DIR_ENV, "")
+    watchers = Path(given) if given and os.path.isabs(given) else Path("/tmp")
+    try:
+        pid_files += [watchers / name for name in os.listdir(watchers) if name.endswith("-watcher-%s.pid" % session_id)]
+    except OSError:
+        pass
+    answers = [_is_pid_file_alive(path) for path in pid_files]
+    return True if True in answers else (None if None in answers else False)
+
+
+def _is_pid_file_alive(path: Path) -> "bool | None":
+    """Does the process a pid file names (`<pid>` or `<pid> <start>`, `procid.alive`'s pair) still run? False when the
+    file is gone or names no live process (a reused pid included: its start differs); None when that can't be told
+    (the file won't read, the start time won't read, a process this one's pid namespace may hide: `_is_gone_here`)."""
+    try:
+        parts = path.read_text(encoding="utf-8").split()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    try:
+        pid = int(parts[0])
+    except (ValueError, IndexError):
+        return False  # not a pid file: it names nothing
+    if pid <= 1:
+        return False
+    alive = _is_process_alive(pid, parts[1] if len(parts) >= 2 else None)
+    # Not this process (no such pid, a zombie, a reused pid) is gone only where this one's pids are the truth: a pid in
+    # a sandbox's own namespace may name an unrelated local process while the service runs in another one.
+    return _is_gone_here(path, parts) if alive is False else alive
+
+
+def _is_process_alive(pid: int, start: "str | None") -> "bool | None":
+    """`procid.alive` read from a hook: True for that exact process (or, with no `start`, any process with that pid);
+    False when no process this one can see has the pid, it is a zombie, or its start time differs (a reused pid); None
+    when that can't be told (no /proc: macOS, where the start time is `ps`'s)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # alive, another user's: its start time says whether it is the same process
+    except OSError:
+        return None
+    if start is None:
+        return True  # a bare pid (an older tap's watcher file): alive is all it says
+    try:
+        stat = Path("/proc/%d/stat" % pid).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fields = stat[stat.rfind(")") + 2:].split()
+    if len(fields) < 20:
+        return None
+    return fields[0] != "Z" and fields[19] == start  # field 22, starttime: `procid.proc_linux`
+
+
+def _is_gone_here(path: Path, parts: "list[str]") -> "bool | None":
+    """A pid file whose pid names no process this one can see, or names another one (a zombie, a reused pid): gone
+    (False) when this process sees the machine's pids
+    (the root pid namespace; macOS, which has none), or when the Probe service named its pid namespace beside this
+    lock (`SERVICE_PIDNS_NAME`) and it is this process's own: a service that died in this container. Else None: a
+    sandbox or container whose pids hide the process, a lock with no namespace beside it (an older service), or, on
+    Linux, a namespace that won't read (unshared without its own /proc). `_is_in_child_pid_namespace` reads an
+    unreadable one as the machine's; here that would say `service_down` on a guess."""
+    try:
+        own = os.readlink("/proc/self/ns/pid")
+    except OSError:
+        return None if sys.platform.startswith("linux") else False
+    if own == _ROOT_PID_NAMESPACE:
+        return False
+    return False if _read_service_pidns(path, parts) == own else None
+
+
+def _read_service_pidns(path: Path, parts: "list[str]") -> "str | None":
+    """The pid namespace the service that wrote this `service.lock` named beside it, or None (another pid file, no
+    sidecar, or one an earlier service wrote: its `<pid> <start>` is not the lock's)."""
+    if path.name != SERVICE_LOCK_NAME or len(parts) < 2:
+        return None
+    try:
+        words = path.with_name(SERVICE_PIDNS_NAME).read_text(encoding="utf-8").split()
+    except OSError:
+        return None
+    return words[2] if len(words) == 3 and words[:2] == parts[:2] else None
+
+
+def _is_successor_starting(session_id: str, now: "float | None" = None) -> bool:
+    """The lease is a previous worker's: the Probe service asked for a new one after it was last written, within
+    DAEMON_START_GRACE_S (a chat resumed after its worker released `stopped` at its end, the CLI reinstalled under
+    it, a crash respawned). Not an outage until that grace runs out; a lease the new worker wrote is read as it is."""
+    stamp = read_worker_stamp(session_id)
+    lease = read_lease(session_id)
+    if stamp is None or lease is None or is_worker_starting(session_id, now) is not True:
+        return False
+    try:
+        written = float(lease.get("renewed_at") or lease.get("expires_at") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return written <= stamp["at"]
+
+
+#: `<sid>.waiting`: the runs of this chat that wait on this machine for its project (daemon-files-runs B4):
+#: `{"runs": [{"ref", "name", "queue", "op", "offline"?}]}`, `op` the name of the run's queued create in
+#: `<queue>/ops/`; `offline: true` for a `PROBE_MODE=offline` run's (only `probe sync` sends it, P25: no drain is
+#: asked for it, and `probe session home set` fixes the project into its create and drops it). The SDK adds one once
+#: the create is queued and the drain drops it when the run lands; an entry lives exactly as long as that op file:
+#: one whose op is gone (landed, dead-lettered, discarded) reads as gone, and the session prune keeps the list while
+#: one is queued. Its mtime is the hooks' fast path (D25).
+WAITING_SUFFIX = ".waiting"
+
+
+def get_waiting_path(session_id: str) -> Path:
+    return sessions_dir() / (session_id + WAITING_SUFFIX)
+
+
+def _read_waiting_entries(session_id: str) -> "list[dict]":
+    """Every well-formed entry of this chat's waiting list, its op queued or not; [] when none or unreadable."""
+    if not valid_session_id(session_id):
+        return []
+    try:
+        data = json.loads(get_waiting_path(session_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    runs = data.get("runs") if isinstance(data, dict) else None
+    return [entry for entry in runs if isinstance(entry, dict) and isinstance(entry.get("ref"), str)] \
+        if isinstance(runs, list) else []
+
+
+def _is_op_queued(entry: dict) -> bool:
+    """The entry's create is still in its queue (`<queue>/ops/<op>`): the run still waits."""
+    queue, op = entry.get("queue"), entry.get("op")
+    if not isinstance(queue, str) or not queue or not isinstance(op, str) or os.path.basename(op) != op \
+            or op in ("", ".", ".."):
+        return False
+    return os.path.isfile(os.path.join(queue, "ops", op))
+
+
+def read_waiting_runs(session_id: str) -> "list[dict]":
+    """This chat's runs waiting for its project, oldest first: the entries whose create is still queued."""
+    return [entry for entry in _read_waiting_entries(session_id) if _is_op_queued(entry)]
+
+
+def _save_waiting_runs(session_id: str, runs: "list[dict]") -> bool:
+    path = get_waiting_path(session_id)
+    if not runs:
+        try:
+            os.unlink(path)
+            return True
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+    return _publish_atomically(path, json.dumps({"runs": runs}) + "\n")
+
+
+def _lock_waiting_list(session_id: str) -> "_StateLock":
+    """One lock per chat's waiting list: jobs of one chat add and drains remove at once (a sweep's runs), and an
+    unlocked read-change-publish would drop another's entry or bring back one that landed."""
+    path = get_waiting_path(session_id)
+    return _StateLock(session_id, path.with_name(path.name + ".lock"))
+
+
+def add_waiting_run(session_id: str, ref: str, name: "str | None", queue: str, op: str,
+                    is_offline: bool = False) -> bool:
+    """Note a run whose create (`op`, its file name in `<queue>/ops/`) is queued to wait for this chat's project (the
+    SDK); ``is_offline`` for a `PROBE_MODE=offline` run's (its entry says `offline`). Entries whose op is gone are dropped as it saves. True when it
+    was noted; never raises."""
+    try:
+        if not valid_session_id(session_id):
+            return False
+        with _lock_waiting_list(session_id):
+            runs = [entry for entry in read_waiting_runs(session_id) if entry.get("ref") != ref]
+            entry = {"ref": ref, "name": name or ref, "queue": str(queue), "op": op}
+            if is_offline:
+                entry["offline"] = True
+            noted = _is_op_queued(entry)  # a drain that landed it already: nothing waits
+            if noted:
+                runs.append(entry)
+            return _save_waiting_runs(session_id, runs) and noted
+    except Exception:  # noqa: BLE001 -- a note never costs the run
+        return False
+
+
+def remove_waiting_run(session_id: str, ref: str) -> bool:
+    """Drop a run that landed (the drain), or one never queued (the SDK). True when nothing of it is left; never
+    raises."""
+    try:
+        if not valid_session_id(session_id):
+            return False
+        with _lock_waiting_list(session_id):
+            runs = read_waiting_runs(session_id)
+            kept = [entry for entry in runs if entry.get("ref") != ref]
+            return True if kept == runs else _save_waiting_runs(session_id, kept)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def prune_waiting_runs(session_id: str) -> bool:
+    """Drop the entries whose create is no longer queued (landed, dead-lettered or discarded by a path that never
+    said so), the file with the last. True while a run of this chat still waits; never raises."""
+    try:
+        if not valid_session_id(session_id):
+            return False
+        with _lock_waiting_list(session_id):
+            entries = _read_waiting_entries(session_id)
+            kept = [entry for entry in entries if _is_op_queued(entry)]
+            if kept != entries or (not kept and get_waiting_path(session_id).exists()):
+                _save_waiting_runs(session_id, kept)
+            return bool(kept)
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def list_waiting_sessions() -> "list[str]":
+    """The chats with runs waiting on this machine for their project (a `<sid>.waiting` list), for the rescue sweep."""
+    try:
+        names = os.listdir(sessions_dir())
+    except OSError:
+        return []
+    found = (name[:-len(WAITING_SUFFIX)] for name in names if name.endswith(WAITING_SUFFIX))
+    return sorted(sid for sid in found if valid_session_id(sid))
+
+
+def get_waiting_names(session_id: str) -> "list[str]":
+    """The names of this chat's waiting runs, for the outage texts."""
+    return [str(entry.get("name") or entry["ref"]) for entry in read_waiting_runs(session_id)]
 
 
 def agent_writes_freely(session_id: str, state: "str | None" = None, profile: "str | None" = None) -> bool:
@@ -4336,6 +4848,20 @@ def is_auto_chat(session_id: str, config: "dict | None" = None) -> bool:
     return move is not None and move["auto"]
 
 
+#: Who sets an auto machine's chat's switch (`get_switch_holder`): its agent (`is_auto_chat`), or the researcher, who
+#: took it (a typed `/probe`, a terminal, pi's command).
+HOLDER_AGENT, HOLDER_RESEARCHER = "agent", "researcher"
+
+
+def get_switch_holder(session_id: str) -> "str | None":
+    """Who sets this chat's switch on an auto machine (`HOLDER_AGENT` or `HOLDER_RESEARCHER`), or None on a manual
+    machine (no auto mode to tell apart). One config read, as `is_auto_chat`'s."""
+    config = _read_config()
+    if not valid_session_id(session_id) or not is_auto_machine(config):
+        return None
+    return HOLDER_AGENT if is_auto_chat(session_id, config) else HOLDER_RESEARCHER
+
+
 # ---------------------------------------------------------------------------
 # THE SWITCH, AS EVERY WRITE REPORTS IT (`X-Probe-Agent-Switch`)
 # ---------------------------------------------------------------------------
@@ -4419,6 +4945,44 @@ def claim_first_prompt(session_id: str) -> bool:
     """True once per chat: the first researcher prompt of an auto chat (the hook's first line,
     `AUTO_FIRST_PROMPT_LINE`); an unwritable folder claims nothing (the plain state line goes instead)."""
     return _claim_once(session_id, AUTO_PROMPTED_SUFFIX)
+
+
+#: A chat the researcher took on an auto machine: the switch change its agent was last told of (`claim_manual_line`),
+#: as this file's mtime set to the `.state` file's; a compaction drops it (`forget_manual_line`).
+MANUAL_TOLD_SUFFIX = ".manual-told"
+
+
+def claim_manual_line(session_id: str) -> bool:
+    """True once per change of this chat's switch (its `.state` mtime) and once more after a compaction: the
+    researcher's state line (`MANUAL_STATE_LINE`) is due. Two stats when nothing changed; an unwritable folder or a
+    chat with no `.state` claims nothing."""
+    if not valid_session_id(session_id):
+        return False
+    try:
+        changed = state_path(session_id).stat().st_mtime_ns
+    except OSError:
+        return False
+    told = sessions_dir() / (session_id + MANUAL_TOLD_SUFFIX)
+    try:
+        if told.stat().st_mtime_ns == changed:
+            return False
+    except OSError:
+        pass  # never told in this chat, or since its compaction
+    try:
+        told.touch()
+        os.utime(told, ns=(changed, changed))
+    except OSError:
+        return False
+    return True
+
+
+def forget_manual_line(session_id: str) -> None:
+    """A compaction took the researcher's state line out of the agent's context: the next prompt says it again."""
+    if valid_session_id(session_id):
+        try:
+            (sessions_dir() / (session_id + MANUAL_TOLD_SUFFIX)).unlink()
+        except OSError:
+            pass
 
 
 def claim_run_note(session_id: str) -> "str | None":
@@ -6243,6 +6807,7 @@ DAEMON_REASON_FIXES = {
     "unauthorized": DAEMON_HINT,
     "error": "see probe doctor",
     "disk_full": "free some disk space",
+    DAEMON_SERVICE_DOWN: "run probe service start",
 }
 
 

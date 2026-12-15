@@ -74,18 +74,20 @@ fi
 # contract restated there instead of a nudge to do Probe work. The initial cwd
 # seeds the folder-aware tracking default. All three fields come from ONE JSON
 # parse and travel over NUL-delimited records: unlike tabs/newlines, NUL cannot
-# occur in a filesystem path, and no shell text is ever evaluated. Skipped
-# under PreCompact (its stdin has no `source` and the event can carry no context
-# anyway). Fail-open: unparseable payload = empty fields, and an absent id reads
-# as tracking on -- today's behaviour.
+# occur in a filesystem path, and no shell text is ever evaluated. PreCompact
+# parses too: its `session_id` is how version_check.py forgets the researcher's
+# state line the compaction takes out of context (a harness that sends no
+# SessionStart `compact` after it, Codex, has no other cue). Only `source` is
+# dropped there: a PreCompact is never a session start, whatever its payload says.
+# Fail-open: unparseable payload = empty fields, and an absent id reads as
+# tracking on -- today's behaviour.
 PROBE_SESSION_SOURCE=""
 PROBE_SESSION_ID=""
 PROBE_SESSION_CWD=""
-if [ "${PROBE_HOOK_EVENT:-}" != "precompact" ]; then
-  # This runs in the session's folder, outside the agent's sandbox, and its child scripts keep that
-  # folder. `-c` puts it first on Python's path (as an empty entry), where the agent can plant a
-  # `json.py`: dropped before any import but the builtin sys (dispatch.sh's rule).
-  exec 3< <(printf '%s' "$HOOK_INPUT" | "$PY" -S -c 'import sys
+# This runs in the session's folder, outside the agent's sandbox, and its child scripts keep that
+# folder. `-c` puts it first on Python's path (as an empty entry), where the agent can plant a
+# `json.py`: dropped before any import but the builtin sys (dispatch.sh's rule).
+exec 3< <(printf '%s' "$HOOK_INPUT" | "$PY" -S -c 'import sys
 sys.path[:] = [p for p in sys.path if p]
 import json
 try:
@@ -97,11 +99,11 @@ def field(value):
 fields = (d.get("source"), d.get("session_id"), d.get("cwd")) if isinstance(d, dict) else ("", "", "")
 for value in fields:
     sys.stdout.buffer.write(field(value).encode("utf-8", "surrogatepass") + b"\0")' 2>/dev/null)
-  IFS= read -r -d '' PROBE_SESSION_SOURCE <&3 || PROBE_SESSION_SOURCE=""
-  IFS= read -r -d '' PROBE_SESSION_ID <&3 || PROBE_SESSION_ID=""
-  IFS= read -r -d '' PROBE_SESSION_CWD <&3 || PROBE_SESSION_CWD=""
-  exec 3<&-
-fi
+IFS= read -r -d '' PROBE_SESSION_SOURCE <&3 || PROBE_SESSION_SOURCE=""
+IFS= read -r -d '' PROBE_SESSION_ID <&3 || PROBE_SESSION_ID=""
+IFS= read -r -d '' PROBE_SESSION_CWD <&3 || PROBE_SESSION_CWD=""
+exec 3<&-
+[ "${PROBE_HOOK_EVENT:-}" != "precompact" ] || PROBE_SESSION_SOURCE=""
 export PROBE_SESSION_SOURCE PROBE_SESSION_ID PROBE_SESSION_CWD
 
 # Resolve the `probe` binary without trusting PATH — a dock-launched Claude Code

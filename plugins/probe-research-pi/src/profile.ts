@@ -19,13 +19,12 @@
  *     another extension registered (pi-mcp-adapter) is deactivated;
  *   - messages: no `DAEMON_CONTEXT`, no hand-back notices to the model. A daemon
  *     that stops recording is the RESEARCHER's to hear about, once, through
- *     pi's notification (`researcherDaemonNotice`).
+ *     pi's notification (`Mailbox.daemonDownNotice`, on `getDaemonOutage`).
  */
 
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 
-import { DAEMON_REASON_WORDS, DaemonReason, DaemonStatus, type DaemonStatusValue } from "./core/daemonNotice.js";
 import { TOOL_NAME_PREFIX } from "./mcpSchema.js";
 
 /** The skills a daemon-profile prompt keeps of this package's: the lean plugin's eight. */
@@ -207,35 +206,6 @@ export function leanSkills<T extends PromptSkill>(
       const own = daemonSkills.get(skill.name);
       return own && !samePath(skill.filePath, own.filePath) ? { ...skill, ...own } : skill;
     });
-}
-
-/**
- * What the researcher hears when the daemon stops recording, once per change.
- *
- * The daemon profile gives the agent no `track-work` and refuses its Probe
- * writes, so a daemon without a live lease means nobody records this session:
- * the researcher is the one who can act on that, and the model is told
- * nothing (the lean plugin's rule). Same grace as `daemonNotice`: the worker
- * is spawned at session start and may not hold its first lease at the first
- * prompt, so `not-started` waits one prompt -- when it has a key to start with.
- */
-export function researcherDaemonNotice(
-  previous: DaemonStatusValue | null,
-  status: DaemonStatusValue,
-  reason: string | null,
-  firstPrompt: boolean,
-  keyHeld: () => boolean,
-): { notice: string | null; next: DaemonStatusValue | null } {
-  if (status === DaemonStatus.Live) return { notice: null, next: status };
-  if (reason === DaemonReason.NotStarted && previous === null && firstPrompt && keyHeld()) {
-    return { notice: null, next: null };
-  }
-  if (previous === DaemonStatus.Degraded) return { notice: null, next: previous };
-  const words = DAEMON_REASON_WORDS[reason ?? ""] ?? DAEMON_REASON_WORDS[DaemonReason.NotStarted];
-  return {
-    notice: `Probe: the daemon is ${words}, so it is not recording this session. \`probe doctor\` says why.`,
-    next: DaemonStatus.Degraded,
-  };
 }
 
 /**

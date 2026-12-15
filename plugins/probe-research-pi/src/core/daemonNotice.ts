@@ -16,9 +16,12 @@
  * beside it, and `agent/tests/test_companion_pi_parity.py` checks that.
  */
 
-import { join } from "node:path";
+import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
 
-import { probeConfigPath, probeStateDir, type PathEnv } from "./paths.js";
+import { DAEMON_START_GRACE_MS, loadWorkerStamp, WorkerState } from "./daemon.js";
+import { probeConfigPath, probeStateDir, watcherDir, type PathEnv } from "./paths.js";
 
 /** `session_marker.DAEMON_CONTEXT`: the one statement of who writes what. */
 export const DAEMON_CONTEXT =
@@ -57,6 +60,7 @@ export const DaemonReason = {
   Unauthorized: "unauthorized",
   Error: "error",
   DiskFull: "disk_full",
+  ServiceDown: "service_down",
 } as const;
 
 /** `session_marker.DAEMON_REASON_WORDS`. */
@@ -69,7 +73,90 @@ export const DAEMON_REASON_WORDS: Readonly<Record<string, string>> = {
   [DaemonReason.Unauthorized]: "not authorized",
   [DaemonReason.Error]: "hitting an error",
   [DaemonReason.DiskFull]: "out of disk space",
+  [DaemonReason.ServiceDown]: "not running because the Probe service isn't running",
 };
+
+/** `session_marker.DAEMON_FIXES`: the fix for each reason the Probe daemon is down (daemon-files-runs D15; one
+ * owner, D24). Byte for byte the Python table (`agent/tests/test_companion_pi_parity.py`). */
+export const DAEMON_FIXES: Readonly<Record<string, string>> = {
+  [DaemonReason.NotStarted]: "`npx -y probe-research@latest service start` brings the Probe daemon back when the Probe service was down (when the service is up it already retries the Probe daemon by itself, up to 30 min between tries); `npx -y probe-research@latest doctor` says why, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
+  [DaemonReason.Expired]: "`npx -y probe-research@latest service start` brings the Probe daemon back when the Probe service was down (when the service is up it already retries the Probe daemon by itself, up to 30 min between tries); `npx -y probe-research@latest doctor` says why, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
+  [DaemonReason.Stopped]: "`npx -y probe-research@latest service start` brings the Probe daemon back when the Probe service was down (when the service is up it already retries the Probe daemon by itself, up to 30 min between tries); `npx -y probe-research@latest doctor` says why, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
+  [DaemonReason.Error]: "`npx -y probe-research@latest service start` brings the Probe daemon back when the Probe service was down (when the service is up it already retries the Probe daemon by itself, up to 30 min between tries); `npx -y probe-research@latest doctor` says why, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
+  [DaemonReason.Unauthorized]: "approve a new key with `npx -y probe-research@latest install --yes --json --who-records daemon --directed`; a Probe daemon that gave up comes back only when the chat's switch moves, so then type `/probe on`",
+  [DaemonReason.Gateway]: "none needed: the Probe daemon retries and takes over again by itself once its model answers; if it lasts, check this machine's network",
+  [DaemonReason.DiskFull]: "free disk space on this machine; the Probe service then retries the Probe daemon by itself (up to 30 min between tries)",
+  [DaemonReason.Budget]: "none needed: this chat switches to inline by itself while the team's Probe daemon allowance is spent",
+  [DaemonReason.ServiceDown]: "`npx -y probe-research@latest service start` starts the Probe service, which starts the Probe daemon; `npx -y probe-research@latest doctor` says why it stopped, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
+};
+
+/** `session_marker.NONE_WAITING`: how a text says no run waits yet. */
+export const NONE_WAITING = "none waiting yet";
+
+/** `session_marker.DAEMON_STOPPED_TEXT`: the researcher's line while this chat's Probe daemon is down. */
+export const DAEMON_STOPPED_TEXT =
+  "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Fix: {fix}. Or switch this chat to inline now: type `/probe inline` and your agent records and files them; `/probe on` hands back once the Probe daemon is fixed.";
+
+/** `session_marker.describe_waiting_runs`: `2 waiting: "a", "b"`, or `NONE_WAITING`. */
+export function describeWaitingRuns(names: readonly string[]): string {
+  return names.length ? `${names.length} waiting: ${names.map((name) => `"${name}"`).join(", ")}` : NONE_WAITING;
+}
+
+/** `session_marker.make_daemon_down_line`: the researcher's line while the Probe daemon is down, for `reason`
+ * (a `DAEMON_REASON_WORDS` key; an unknown one reads as not running, with the restart's fix). */
+export function makeDaemonDownLine(reason: string | null, names: readonly string[]): string {
+  const values: Record<string, string> = {
+    reason: DAEMON_REASON_WORDS[reason ?? ""] ?? DAEMON_REASON_WORDS[DaemonReason.NotStarted],
+    waiting: describeWaitingRuns(names),
+    fix: DAEMON_FIXES[reason ?? ""] ?? DAEMON_FIXES[DaemonReason.Expired],
+  };
+  return DAEMON_STOPPED_TEXT.replace(/\{(reason|waiting|fix)\}/g, (_match, key: string) => values[key]);
+}
+
+/** `session_marker.WAITING_SUFFIX`: `<sid>.waiting` lists this chat's runs that wait on this machine for its project,
+ * each with its queued create (`queue`, `op`). */
+export const WAITING_SUFFIX = ".waiting";
+
+/** `session_marker._is_op_queued`: the entry's create is still in `<queue>/ops/<op>`, so the run still waits. */
+function isOpQueued(run: any, isFile: (path: string) => boolean): boolean {
+  const { queue, op } = run;
+  if (typeof queue !== "string" || !queue || typeof op !== "string" || basename(op) !== op) return false;
+  if (op === "" || op === "." || op === "..") return false;
+  try {
+    return isFile(join(queue, "ops", op));
+  } catch {
+    return false;
+  }
+}
+
+/** The names in a parsed `<sid>.waiting` (`session_marker.get_waiting_names`), oldest first: each entry whose create is
+ * still queued (an entry lives exactly as long as its op); [] when malformed. */
+export function getWaitingNames(data: unknown, isFile: (path: string) => boolean = isRealFile): string[] {
+  const runs = (data as { runs?: unknown } | null)?.runs;
+  return (Array.isArray(runs) ? runs : [])
+    .filter((run: any) => run && typeof run.ref === "string" && isOpQueued(run, isFile))
+    .map((run: any) => String(run.name || run.ref));
+}
+
+function isRealFile(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+}
+
+/** This chat's waiting runs' names, read from `<sid>.waiting`; [] when none or unreadable. */
+export function readWaitingNames(
+  sessionId: string,
+  deps: { env: PathEnv; readFileSync: (path: string) => string },
+  isFile: (path: string) => boolean = isRealFile,
+): string[] {
+  try {
+    return getWaitingNames(JSON.parse(deps.readFileSync(join(sessionsDir(deps.env), sessionId + WAITING_SUFFIX))), isFile);
+  } catch {
+    return [];
+  }
+}
+
+/** `session_marker.DAEMON_HANDOVER`: the lease's reason when the worker let go for a new daemon process. */
+export const DAEMON_HANDOVER = "handover";
 
 /** `session_marker.LEASE_VERSION`, `LEASE_SUFFIX`, `NOTIFIED_SUFFIX`, and the lease's writer. */
 const LEASE_VERSION = 1;
@@ -210,4 +297,336 @@ export function daemonNotice(
     // Best-effort, as on the Python side.
   }
   return notice;
+}
+
+/** `session_marker.DAEMON_HANDOVER_STALE_S`: a hand-over no successor took up this long after its release (or after
+ * the update hold it waited for) reads as a lapsed lease. */
+export const DAEMON_HANDOVER_STALE_S = 120;
+/** `session_marker.HANDOVER_ASK_FRESH_S`: a worker waits for the chat's worker lock while its ask is this fresh. */
+export const HANDOVER_ASK_FRESH_S = 10;
+/** `session_marker.UPDATE_HOLD_NAME` and the rest: an update's hold on new daemon workers, in a service folder. */
+export const UPDATE_HOLD_NAME = "workers.hold";
+export const UPDATE_HOLD_RELEASED_NAME = "workers.released";
+export const UPDATE_BARRIER_NAME = "update.barrier";
+export const UPDATE_HOLD_MAX_AGE_S = 45 * 60;
+export const UPDATE_BARRIER_MAX_AGE_S = 15 * 60;
+/** `session_marker.SERVICE_LOCK_NAME`: the Probe service's life-long lock, `<pid> <start>` inside. */
+export const SERVICE_LOCK_NAME = "service.lock";
+/** `session_marker.SERVICE_PIDNS_NAME`: beside the lock, `<pid> <start> <pid namespace>`, the service's own. */
+export const SERVICE_PIDNS_NAME = "service.pidns";
+
+/** What `getDaemonOutage` reads: the files, a pid check and the clock. */
+export interface OutageDeps {
+  env: PathEnv;
+  sessionsDir: string;
+  readFileSync: (path: string) => string;
+  /** Throws when the path is missing. */
+  statMtimeMs: (path: string) => number;
+  /** Throws when the folder is missing. */
+  listDir: (path: string) => string[];
+  isDirectory: (path: string) => boolean;
+  /** True when the pid names a process (another user's too), false when none, null when it can't tell. */
+  isPidAlive: (pid: number) => boolean | null;
+  /** A symbolic link's target (`/proc/self/ns/pid`); throws when it won't read. */
+  readLink: (path: string) => string;
+  platform: NodeJS.Platform;
+  /** Milliseconds. */
+  now: () => number;
+}
+
+/** The real files, this process's clock, `kill(pid, 0)`. ``sessionsDir``: the Mailbox's, when it has its own. */
+export function realOutageDeps(env: PathEnv = process.env, sessionsDir?: string): OutageDeps {
+  return {
+    env,
+    sessionsDir: sessionsDir ?? join(probeStateDir(env), "sessions"),
+    readFileSync: (path) => readFileSync(path, "utf-8"),
+    statMtimeMs: (path) => statSync(path).mtimeMs,
+    listDir: (path) => readdirSync(path),
+    isDirectory: (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+    isPidAlive: (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        return code === "EPERM" ? true : code === "ESRCH" ? false : null; // EPERM: another user's process
+      }
+    },
+    readLink: (path) => readlinkSync(path),
+    platform: process.platform,
+    now: () => Date.now(),
+  };
+}
+
+/** `session_marker.service_root`: `~/.local/state/probe/service`, never moved by XDG_STATE_HOME; on Windows
+ * `%LOCALAPPDATA%\\probe\\service`. */
+function serviceRoot(deps: OutageDeps): string {
+  if (deps.platform === "win32") {
+    const local = deps.env.LOCALAPPDATA;
+    return local ? join(local, "probe", "service") : join(deps.env.HOME || homedir(), "AppData", "Local", "probe", "service");
+  }
+  return join(deps.env.HOME || homedir(), ".local", "state", "probe", "service");
+}
+
+function mtimeS(deps: OutageDeps, path: string): number | null {
+  try {
+    return deps.statMtimeMs(path) / 1000;
+  } catch {
+    return null;
+  }
+}
+
+/** The service root and its machine folders; [] when none exists; null when the root won't read. */
+function serviceFolders(deps: OutageDeps): string[] | null {
+  let root: string;
+  let names: string[];
+  try {
+    root = serviceRoot(deps); // `homedir()` throws with no HOME and no passwd entry
+    names = deps.listDir(root);
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? [] : null;
+  }
+  return [root, ...names.map((name) => join(root, name)).filter((path) => deps.isDirectory(path))];
+}
+
+/** `session_marker._update_hold`: is an update holding new daemon workers (fresh, its owner not known gone), and
+ * when did the last hold end (s). */
+function updateHold(deps: OutageDeps, at: number): { up: boolean; ended: number } {
+  let up = false;
+  let ended = 0;
+  for (const folder of serviceFolders(deps) ?? []) {
+    for (const [name, maxAge] of [[UPDATE_HOLD_NAME, UPDATE_HOLD_MAX_AGE_S], [UPDATE_BARRIER_NAME, UPDATE_BARRIER_MAX_AGE_S]] as const) {
+      const path = join(folder, name);
+      const mtime = mtimeS(deps, path);
+      if (mtime !== null && at - mtime < maxAge && isHoldOwnerAlive(deps, path) !== false) up = true;
+    }
+    ended = Math.max(ended, mtimeS(deps, join(folder, UPDATE_HOLD_RELEASED_NAME)) ?? 0);
+  }
+  return { up, ended };
+}
+
+/** `session_marker._is_hold_owner_alive`: does the process that wrote this hold or barrier (`{pid, start_time}`)
+ * still run? A record gone or unparseable, or naming no pid or start, holds nothing (false); one that won't read for
+ * another reason (EACCES, EIO) can't tell (null); unknown (null) counts as alive. A crashed update's leftover hold
+ * must not hide `service_down`. Null on Windows, as Python's. */
+function isHoldOwnerAlive(deps: OutageDeps, path: string): boolean | null {
+  if (deps.platform === "win32") return null;
+  let text: string;
+  try {
+    text = deps.readFileSync(path);
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? false : null;
+  }
+  const data = parseJsonObject(text);
+  const pid = data === null ? null : toFinite(data.pid);
+  const start = data?.start_time ? String(data.start_time) : "";
+  if (pid === null || !Number.isInteger(pid) || pid <= 1 || !start) return false;
+  const alive = isProcessAlive(deps, pid, start);
+  // The service writes the hold itself: its pid namespace, beside its lock, says whether this one's view is the truth.
+  return alive === false ? isGoneHere(deps, join(dirname(path), SERVICE_LOCK_NAME), [String(pid), start]) : alive;
+}
+
+function readJsonObject(deps: OutageDeps, path: string): Record<string, unknown> | null {
+  try {
+    return parseJsonObject(deps.readFileSync(path));
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const data: unknown = JSON.parse(text);
+    return typeof data === "object" && data !== null && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function toFinite(value: unknown): number | null {
+  const number = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(number) ? number : null;
+}
+
+/** `session_marker.read_lease`: the lease when well-formed, else null. */
+function readLease(sessionId: string, deps: OutageDeps): Record<string, unknown> | null {
+  const lease = readJsonObject(deps, join(deps.sessionsDir, `${sessionId}${LEASE_SUFFIX}`));
+  if (!lease || lease.v !== LEASE_VERSION || lease.writer !== LEASE_WRITER) return null;
+  return toFinite(lease.expires_at) === null ? null : lease;
+}
+
+/** `session_marker.daemon_status`'s reason for a chat in the `daemon` state: null while live. */
+function getLeaseReason(lease: Record<string, unknown> | null, deps: OutageDeps, at: number): string | null {
+  if (lease === null) return DaemonReason.NotStarted;
+  if (lease.reason === DAEMON_HANDOVER) {
+    const released = toFinite(lease.renewed_at || lease.expires_at) ?? 0;
+    if (at - released > DAEMON_HANDOVER_STALE_S) {
+      const { up, ended } = updateHold(deps, at);
+      if (!up && at - Math.max(released, ended) > DAEMON_HANDOVER_STALE_S) return DaemonReason.Expired;
+    }
+  }
+  if (lease.reason) return String(lease.reason);
+  return (toFinite(lease.expires_at) as number) <= at ? DaemonReason.Expired : null;
+}
+
+/** `session_marker.is_worker_starting`: true within the grace of the service asking for the worker, false after
+ * it or once it gave up, null with no stamp. */
+function isWorkerStarting(sessionId: string, deps: OutageDeps, at: number): boolean | null {
+  const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
+  if (stamp === null) return null;
+  if (stamp.state !== WorkerState.Starting) return false;
+  const age = at * 1000 - stamp.atMs;
+  return age >= 0 && age <= DAEMON_START_GRACE_MS;
+}
+
+/** `session_marker._is_chat_starting`: within the grace of the chat's switch moving to `daemon`; unreadable reads
+ * as starting (no outage claimed on a guess). */
+function isChatStarting(sessionId: string, deps: OutageDeps, at: number): boolean {
+  const started = mtimeS(deps, join(deps.sessionsDir, `${sessionId}.state`));
+  return started === null || at - started <= DAEMON_START_GRACE_MS / 1000;
+}
+
+/** `session_marker._is_worker_held`: an update holds new workers, or a worker waits for the chat's worker lock (its
+ * hand-over ask is fresh). */
+function isWorkerHeld(sessionId: string, deps: OutageDeps, at: number): boolean {
+  if (updateHold(deps, at).up) return true;
+  const stem = [...sessionId].filter((c) => /[A-Za-z0-9_-]/.test(c)).join("") || "session";
+  const asked = mtimeS(deps, join(deps.sessionsDir, "..", "daemon", `${stem}.handover`));
+  return asked !== null && at - asked >= 0 && at - asked <= HANDOVER_ASK_FRESH_S;
+}
+
+/** `session_marker._is_pid_file_alive`: false when gone (a reused pid included: its start differs), null when it
+ * can't be told (a process this one's pid namespace may hide: `isGoneHere`). */
+function isPidFileAlive(deps: OutageDeps, path: string): boolean | null {
+  let parts: string[];
+  try {
+    parts = deps.readFileSync(path).trim().split(/\s+/);
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? false : null;
+  }
+  const pid = Number(parts[0]);
+  if (!Number.isInteger(pid)) return false;
+  if (pid <= 1) return false;
+  const alive = isProcessAlive(deps, pid, parts.length >= 2 && parts[1] ? parts[1] : null);
+  // Not this process (none, a zombie, a reused pid) is gone only where this one's pids are the truth (`isGoneHere`).
+  return alive === false ? isGoneHere(deps, path, parts) : alive;
+}
+
+/** `session_marker._is_process_alive`: true for that exact process (with no `start`, any with that pid), false when
+ * none this one can see has the pid, it is a zombie or its start differs, null when it can't be told (no /proc). */
+function isProcessAlive(deps: OutageDeps, pid: number, start: string | null): boolean | null {
+  const alive = deps.isPidAlive(pid);
+  if (alive !== true) return alive;
+  if (start === null) return true; // a bare pid (an older tap's watcher file)
+  let stat: string;
+  try {
+    stat = deps.readFileSync(`/proc/${pid}/stat`);
+  } catch {
+    return null; // no /proc (macOS)
+  }
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/);
+  if (fields.length < 20) return null;
+  return fields[0] !== "Z" && fields[19] === start;
+}
+
+/** The machine's own pid namespace: the kernel gives it this fixed inode (PROC_PID_INIT_INO). */
+const ROOT_PID_NAMESPACE = "pid:[4026531836]";
+
+/** `session_marker._is_gone_here`: a pid file whose pid names no process this one can see (or another one: a zombie, a
+ * reused pid) is gone (false) when this
+ * process sees the machine's pids (the root pid namespace; macOS, which has none), or when the service named its pid
+ * namespace beside this lock and it is this process's own (a service that died in this container). Else null: a
+ * sandbox or container whose pids hide it, a lock with no namespace beside it, or on Linux a namespace that won't
+ * read (unshared without its own /proc). */
+function isGoneHere(deps: OutageDeps, path: string, parts: string[]): boolean | null {
+  let own: string;
+  try {
+    own = deps.readLink("/proc/self/ns/pid");
+  } catch {
+    return deps.platform === "linux" ? null : false;
+  }
+  if (own === ROOT_PID_NAMESPACE) return false;
+  return readServicePidns(deps, path, parts) === own ? false : null;
+}
+
+/** `session_marker._read_service_pidns`: the namespace the service that wrote this lock named beside it, or null
+ * (another pid file, no sidecar, or an earlier service's: its `<pid> <start>` is not the lock's). */
+function readServicePidns(deps: OutageDeps, path: string, parts: string[]): string | null {
+  if (basename(path) !== SERVICE_LOCK_NAME || parts.length < 2) return null;
+  let words: string[];
+  try {
+    words = deps.readFileSync(join(dirname(path), SERVICE_PIDNS_NAME)).trim().split(/\s+/);
+  } catch {
+    return null;
+  }
+  return words.length === 3 && words[0] === parts[0] && words[1] === parts[1] ? words[2] : null;
+}
+
+/** `session_marker._is_service_running`: true when the Probe service or an older tap's watcher of this chat runs,
+ * false only when each is known gone, null when it can't tell (Windows, an unreadable folder, a start it can't read). */
+function isServiceRunning(sessionId: string, deps: OutageDeps): boolean | null {
+  if (deps.platform === "win32") return null;
+  const folders = serviceFolders(deps);
+  if (folders === null) return null;
+  const files = folders.map((folder) => join(folder, SERVICE_LOCK_NAME));
+  const watchers = watcherDir(deps.platform, deps.env);
+  try {
+    files.push(...deps.listDir(watchers).filter((name) => name.endsWith(`-watcher-${sessionId}.pid`)).map((name) => join(watchers, name)));
+  } catch {
+    // no watcher folder: none
+  }
+  const answers = files.map((path) => isPidFileAlive(deps, path));
+  return answers.includes(true) ? true : answers.includes(null) ? null : false;
+}
+
+/** `session_marker._is_successor_starting`: the lease is a previous worker's and the service asked for a new one
+ * after it, within the grace. */
+function isSuccessorStarting(sessionId: string, lease: Record<string, unknown> | null, deps: OutageDeps, at: number): boolean {
+  const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
+  if (stamp === null || lease === null || isWorkerStarting(sessionId, deps, at) !== true) return false;
+  const written = toFinite(lease.renewed_at || lease.expires_at || 0);
+  return written !== null && written <= stamp.atMs / 1000;
+}
+
+/**
+ * `session_marker.get_daemon_outage`, line for line, for a chat already known to be in the `daemon` state: why its
+ * Probe daemon is down (a `DAEMON_REASON_WORDS` key), or null while it runs, hands over, or is still starting.
+ * pi's one rule for "down": the researcher's line (`extension.ts`) and the mailbox's (`reads.ts`) both read it, and
+ * `agent/tests/test_companion_pi_parity.py` pins its decisions to Python's on one table of cases.
+ */
+export function getDaemonOutage(sessionId: string, deps: OutageDeps): string | null {
+  const at = deps.now() / 1000;
+  const lease = readLease(sessionId, deps);
+  const reason = getLeaseReason(lease, deps, at);
+  if (reason === null || reason === DAEMON_HANDOVER) return null;
+  if (reason === DaemonReason.NotStarted) {
+    if (isWorkerOnItsWay(sessionId, deps, at)) return null;
+    if (isWorkerStarting(sessionId, deps, at) === null && isServiceRunning(sessionId, deps) === false) {
+      return DaemonReason.ServiceDown;
+    }
+    const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
+    return companionKeyHeld(keyDeps) ? DaemonReason.NotStarted : DaemonReason.Unauthorized;
+  }
+  if (isSuccessorStarting(sessionId, lease, deps, at)) return null;
+  return reason || DaemonReason.Expired;
+}
+
+/** `session_marker._is_worker_on_its_way`: the service asked for the worker within the grace, or (no stamp) the chat
+ * started within it, or, with no stamp or one `starting` or `exited`, an update or the chat's worker lock holds it. */
+function isWorkerOnItsWay(sessionId: string, deps: OutageDeps, at: number): boolean {
+  const starting = isWorkerStarting(sessionId, deps, at);
+  if (starting === true || (starting === null && isChatStarting(sessionId, deps, at))) return true;
+  // A service that gave up on the worker is never overridden by a hold; an `exited` one is (the update's own stop).
+  const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
+  if (stamp !== null && (stamp.state === WorkerState.GaveUp || stamp.state === WorkerState.CrashLoop)) return false;
+  return isWorkerHeld(sessionId, deps, at);
+}
+
+/** `session_marker.is_daemon_starting`: a chat with no lease yet is STARTING (no note) when `getDaemonOutage` reads
+ * no outage for it, with the daemon's key held. pi's footer reads it. */
+export function isDaemonStarting(sessionId: string, deps: OutageDeps): boolean {
+  const at = deps.now() / 1000;
+  if (getLeaseReason(readLease(sessionId, deps), deps, at) !== DaemonReason.NotStarted) return false;
+  const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
+  return companionKeyHeld(keyDeps) && isWorkerOnItsWay(sessionId, deps, at);
 }

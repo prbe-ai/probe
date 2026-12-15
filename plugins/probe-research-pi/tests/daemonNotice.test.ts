@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +10,9 @@ import {
   daemonNotice,
   daemonStatus,
   DaemonStatus,
+  getDaemonOutage,
+  isDaemonStarting,
+  realOutageDeps,
   type DaemonNoticeDeps,
 } from "../src/core/daemonNotice.js";
 
@@ -121,5 +124,129 @@ describe("daemonNotice", () => {
     mkdirSync(sessions(), { recursive: true });
     writeFileSync(join(sessions(), `${SID}.writer-notified`), JSON.stringify({ status: "degraded", prompts: 3 }));
     expect(daemonNotice(SID, true, deps())).toBeNull();
+  });
+});
+
+/** THE table both copies answer (`agent/tests/fixtures/daemon_outage_cases.json`; Python's half:
+ * `agent/tests/test_companion_pi_parity.py`, which builds the same files). */
+const OUTAGE_CASES: { cases: OutageCase[] } = JSON.parse(
+  readFileSync(new URL("../../../tests/fixtures/daemon_outage_cases.json", import.meta.url), "utf-8"),
+);
+/** No process has this pid: a lock or pid file naming a process that ended. */
+const DEAD_PID = 1073741824;
+const CASE_SID = "outage-case";
+
+interface OutageCase {
+  name: string;
+  lease?: { reason?: string; expires_in: number; renewed_ago?: number };
+  stamp?: { state: string; ago: number };
+  state_ago?: number;
+  update_hold_ago?: number;
+  update_hold_owner?: "alive" | "dead" | "reused" | "none" | "unreadable";
+  update_hold_name?: "workers.hold" | "update.barrier";
+  handover_ask_ago?: number;
+  service_pid?: "alive" | "reused" | "dead";
+  watcher_pid?: "alive" | "reused" | "dead";
+  service_root_unreadable?: "not_a_folder" | "denied";
+  pid_namespace?: "child" | "unreadable";
+  service_pidns?: "own" | "other" | "stale";
+  key_held?: boolean;
+  expect: string | null;
+}
+
+describe("getDaemonOutage", () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "probe-outage-"));
+  });
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  // A process's start time is read from /proc, which macOS has not: its `alive` and `reused` cases are Linux's.
+  const hasProc = existsSync("/proc/self/stat");
+  const needsProc = (c: OutageCase) => [c.service_pid, c.watcher_pid].some((pid) => pid === "alive" || pid === "reused");
+  it.each(OUTAGE_CASES.cases.map((c) => [c.name, c] as const))("decides %s as session_marker does", (_name, c) => {
+    if (needsProc(c) && !hasProc) return;
+    if (c.pid_namespace === "unreadable" && process.platform !== "linux") return; // Linux's case: elsewhere no /proc
+    const at = Date.now() / 1000;
+    const state = join(root, ".local", "state", "probe");
+    const sessions = join(state, "sessions");
+    const service = join(state, "service", "m1");
+    for (const folder of [sessions, service, join(state, "daemon"), join(root, "watch")]) mkdirSync(folder, { recursive: true });
+    const write = (path: string, text: string, ago?: number) => {
+      writeFileSync(path, text);
+      if (ago !== undefined) utimesSync(path, at - ago, at - ago);
+    };
+    const startOf = () => {
+      const stat = readFileSync(`/proc/${process.pid}/stat`, "utf-8");
+      return stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/)[19];
+    };
+    const lines = {
+      alive: `${process.pid} ${hasProc ? startOf() : "1"}`, // no /proc (macOS): a live pid's start reads as unknown
+      reused: `${process.pid} 1`,
+      dead: `${DEAD_PID} 0`,
+    };
+    write(join(sessions, `${CASE_SID}.state`), "daemon", c.state_ago ?? 0);
+    if (c.lease) {
+      write(join(sessions, `${CASE_SID}.writer`), JSON.stringify({
+        v: 1, writer: "daemon", pid: 1, expires_at: at + c.lease.expires_in,
+        renewed_at: at - (c.lease.renewed_ago ?? 0), reason: c.lease.reason ?? null,
+      }));
+    }
+    if (c.stamp) write(join(sessions, `${CASE_SID}.worker`), JSON.stringify({ state: c.stamp.state, at: at - c.stamp.ago }));
+    if (c.update_hold_ago !== undefined) {
+      // As the service writes it (`barrier._write`): its owner's `<pid> <start>`.
+      const owner = c.update_hold_owner ?? "alive";
+      const hold: Record<string, unknown> = { token: "t", created_at: at - c.update_hold_ago };
+      if (owner !== "none") {
+        const [pid, start] = lines[owner === "unreadable" ? "alive" : owner].split(" ");
+        Object.assign(hold, { pid: Number(pid), start_time: start });
+      }
+      write(join(service, c.update_hold_name ?? "workers.hold"), JSON.stringify(hold), c.update_hold_ago);
+    }
+    if (c.handover_ask_ago !== undefined) write(join(state, "daemon", `${CASE_SID}.handover`), "", c.handover_ask_ago);
+    if (c.service_pid) write(join(service, "service.lock"), `${lines[c.service_pid]}\n`);
+    // `/proc/self/ns/pid` reads the case's namespace (a sandbox's own /proc: `pid_namespace`), whatever runs the test.
+    const namespace = c.pid_namespace === "child" ? "pid:[4026532999]" : "pid:[4026531836]";
+    if (c.service_pidns && c.service_pid) {
+      const named = c.service_pidns === "stale" ? `${process.pid} 1` : lines[c.service_pid];
+      write(join(service, "service.pidns"), `${named} ${c.service_pidns === "other" ? "pid:[4026533111]" : namespace}\n`);
+    }
+    if (c.watcher_pid) write(join(root, "watch", `probe-research-tap-watcher-${CASE_SID}.pid`), `${lines[c.watcher_pid]}\n`);
+    write(join(root, "config.json"), JSON.stringify(c.key_held ? { companion_token: "key" } : {}));
+    const env = {
+      HOME: root,
+      XDG_STATE_HOME: join(root, ".local", "state"),
+      PROBE_CONFIG_PATH: join(root, "config.json"),
+      PROBE_TAP_WATCHER_DIR: join(root, "watch"),
+    };
+    if (c.service_root_unreadable === "not_a_folder") {
+      // A file where the folder goes: it won't list as one for root either (a chmod 0 folder does for root).
+      rmSync(join(state, "service"), { recursive: true, force: true });
+      writeFileSync(join(state, "service"), "");
+    }
+    const real = realOutageDeps(env);
+    const fail = (code: string) => Object.assign(new Error(code), { code });
+    const readLink = (path: string) => {
+      if (path !== "/proc/self/ns/pid") return real.readLink(path);
+      if (c.pid_namespace === "unreadable") throw fail("ENOENT"); // an unshared namespace without its own /proc
+      return namespace;
+    };
+    // A chmod 0 folder fails with EACCES for anyone but root: faked, so it holds as root too.
+    const listDir = (path: string) => {
+      if (c.service_root_unreadable === "denied" && path === join(state, "service")) throw fail("EACCES");
+      return real.listDir(path);
+    };
+    // A hold that won't read (EACCES, `update_hold_owner: unreadable`): faked, so it holds as root too.
+    const hold = join(service, c.update_hold_name ?? "workers.hold");
+    const readHold = (path: string) => {
+      if (c.update_hold_owner === "unreadable" && path === hold) throw fail("EACCES");
+      return real.readFileSync(path);
+    };
+    const deps = { ...real, readLink, listDir, readFileSync: readHold, now: () => at * 1000 };
+    expect(getDaemonOutage(CASE_SID, deps)).toBe(c.expect);
+    // The footer's rule is the notices' (`isDaemonStarting`, `is_daemon_starting`).
+    expect(isDaemonStarting(CASE_SID, deps)).toBe(c.lease === undefined && c.expect === null && Boolean(c.key_held));
   });
 });

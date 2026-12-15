@@ -342,10 +342,14 @@ def reads_waiting(payload: bytes = b"") -> bool:
                 return True
     if not sid:
         return False
-    status = os.path.join(root, "status", sid + ".json")
-    try:
-        newer = os.stat(status).st_mtime
-    except OSError:
+    # A newer status, or a run newly waiting for this chat's project (`<sid>.waiting`, daemon-files-runs D25).
+    newer = None
+    for path in (os.path.join(root, "status", sid + ".json"), os.path.join(base, "probe", "sessions", sid + ".waiting")):
+        try:
+            newer = max(newer or 0.0, os.stat(path).st_mtime)
+        except OSError:
+            pass
+    if newer is None:
         return False
     try:
         return newer > os.stat(os.path.join(root, "status", sid + ".shown")).st_mtime

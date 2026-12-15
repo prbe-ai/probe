@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { DaemonReason, DaemonStatus } from "../src/core/daemonNotice.js";
 import { prefixToolName } from "../src/mcpSchema.js";
 import {
   DAEMON_OWN_SKILLS,
@@ -15,7 +14,6 @@ import {
   PACKAGE_SKILLS,
   readDaemonSkill,
   readDaemonSkills,
-  researcherDaemonNotice,
 } from "../src/profile.js";
 
 const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -132,39 +130,3 @@ describe("isProbeMcpTool", () => {
   });
 });
 
-describe("researcherDaemonNotice", () => {
-  const held = () => true;
-  const keyless = () => false;
-
-  it("gives a worker with a key one prompt to take its first lease", () => {
-    expect(researcherDaemonNotice(null, DaemonStatus.Degraded, DaemonReason.NotStarted, true, held)).toEqual({
-      notice: null,
-      next: null,
-    });
-    const second = researcherDaemonNotice(null, DaemonStatus.Degraded, DaemonReason.NotStarted, false, held);
-    expect(second.notice).toBe(
-      "Probe: the daemon is not running, so it is not recording this session. `probe doctor` says why.",
-    );
-    expect(second.next).toBe(DaemonStatus.Degraded);
-  });
-
-  it("speaks at once when the daemon cannot start, and names the reason", () => {
-    expect(researcherDaemonNotice(null, DaemonStatus.Degraded, DaemonReason.NotStarted, true, keyless).notice).toContain(
-      "not running",
-    );
-    expect(researcherDaemonNotice(DaemonStatus.Live, DaemonStatus.Degraded, DaemonReason.Budget, false, held).notice).toContain(
-      "out of budget",
-    );
-  });
-
-  it("says it once per lapse, and again only after the daemon came back", () => {
-    expect(researcherDaemonNotice(DaemonStatus.Degraded, DaemonStatus.Degraded, DaemonReason.Expired, false, held).notice).toBeNull();
-    expect(researcherDaemonNotice(DaemonStatus.Degraded, DaemonStatus.Live, null, false, held)).toEqual({
-      notice: null,
-      next: DaemonStatus.Live,
-    });
-    expect(researcherDaemonNotice(DaemonStatus.Live, DaemonStatus.Degraded, DaemonReason.Expired, false, held).notice).toContain(
-      "not responding",
-    );
-  });
-});

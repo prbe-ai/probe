@@ -204,3 +204,18 @@ export function forgetInlineShown(sessionId: string, env: PathEnv = process.env)
     // Nothing to forget.
   }
 }
+
+/** `session_marker.MANUAL_TOLD_SUFFIX`: the switch change a chat the researcher took was last told of. */
+export const MANUAL_TOLD_SUFFIX = ".manual-told";
+
+/** `session_marker.forget_manual_line`: a compaction took the researcher's state line ("Probe is on here (set by
+ * the researcher with /probe).") out of the agent's context, so the next prompt's hook says it again. pi's
+ * compaction reaches no SessionStart hook, so this is its one place. */
+export function forgetManualLine(sessionId: string, env: PathEnv = process.env): void {
+  if (!/^[A-Za-z0-9._:-]{8,200}$/.test(sessionId)) return; // `session_marker.valid_session_id`
+  try {
+    rmSync(join(probeStateDir(env), "sessions", `${sessionId}${MANUAL_TOLD_SUFFIX}`), { force: true });
+  } catch {
+    // Nothing to forget.
+  }
+}

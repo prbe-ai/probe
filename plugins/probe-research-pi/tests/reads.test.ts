@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
-  INBOX_PREFIX, KIND_ALERT, Mailbox, MSG_BACK_TO_NORMAL, MSG_READER_FAILING, ORIGIN_HINT,
+  DAEMON_START_GRACE_S, INBOX_PREFIX, KIND_ALERT, Mailbox, MSG_BACK_TO_NORMAL, MSG_READER_FAILING, ORIGIN_HINT,
   ORIGIN_INBOX, SLOT_HINT, SLOT_UNASKED, inboxSafe, oneLabel, rendered,
 } from "../src/core/reads.js";
 
@@ -110,11 +110,54 @@ describe("pi delivery of the daemon's messages", () => {
     status("ok");
     mkdirSync(join(tmp, "sessions"), { recursive: true });
     writeFileSync(join(tmp, "sessions", `${SID}.state`), "daemon");
-    writeFileSync(join(tmp, "sessions", `${SID}.writer`), JSON.stringify({ reason: "gateway", expires_at: 0 }));
-    expect(box.researcherNotice()).toContain("Probe daemon stopped: gateway.");
-    writeFileSync(join(tmp, "sessions", `${SID}.writer`), JSON.stringify({ reason: "handover", expires_at: 0 }));
+    writeFileSync(join(tmp, "sessions", `${SID}.writer`), JSON.stringify({ v: 1, writer: "daemon", reason: "gateway", expires_at: 0 }));
+    expect(box.researcherNotice()).toContain("The Probe daemon is unable to reach its model, so it can't file this chat's runs (none waiting yet).");
+    // An entry lives exactly as long as its queued create (`session_marker.read_waiting_runs`): no age limit.
+    const queue = join(tmp, "outbox");
+    mkdirSync(join(queue, "ops"), { recursive: true });
+    writeFileSync(join(queue, "ops", "000000000001-1-a.json"), "{}");
+    writeFileSync(
+      join(tmp, "sessions", `${SID}.waiting`),
+      JSON.stringify({ runs: [
+        { ref: "local:a", name: "mnist", queue, op: "000000000001-1-a.json" },
+        { ref: "local:b", name: "landed", queue, op: "000000000002-2-b.json" },
+      ] }),
+    );
+    expect(box.researcherNotice()).toContain('(1 waiting: "mnist"). Fix: none needed');
+    rmSync(join(queue, "ops", "000000000001-1-a.json"));
+    expect(box.researcherNotice()).toContain("(none waiting yet)");
+    writeFileSync(join(tmp, "sessions", `${SID}.writer`), JSON.stringify({ v: 1, writer: "daemon", reason: "handover", expires_at: 0, renewed_at: Date.now() / 1000 }));
     expect(box.researcherNotice()).toBe(MSG_BACK_TO_NORMAL);
     expect(existsSync(join(tmp, "reads", "status", `${SID}.shown`))).toBe(true);
+  });
+
+  it("says one outage once, whichever of pi's two looks (the prompt's, the poller's) sees it first", () => {
+    // Before: the prompt-time notice and the poller each said "not recording" for the same outage.
+    mkdirSync(join(tmp, "sessions"), { recursive: true });
+    writeFileSync(join(tmp, "sessions", `${SID}.state`), "daemon");
+    writeFileSync(join(tmp, "sessions", `${SID}.writer`), JSON.stringify({ v: 1, writer: "daemon", reason: "gateway", expires_at: 0 }));
+    // no status file yet: no reader served this chat, and the record is still kept
+    expect(box.daemonDownNotice()).toContain("The Probe daemon is unable to reach its model");
+    expect(box.researcherNotice()).toBeNull();
+    expect(box.daemonDownNotice()).toBeNull();
+    writeFileSync(join(tmp, "sessions", `${SID}.writer`), JSON.stringify({ v: 1, writer: "daemon", reason: "budget", expires_at: 0 }));
+    expect(box.researcherNotice()).toContain("out of budget");
+    expect(box.daemonDownNotice()).toBeNull();
+  });
+
+  it("reads a previous worker's release as no outage while the service starts its successor", () => {
+    status("ok");
+    mkdirSync(join(tmp, "sessions"), { recursive: true });
+    const now = Date.now() / 1000;
+    writeFileSync(join(tmp, "sessions", `${SID}.state`), "daemon");
+    writeFileSync(join(tmp, "sessions", `${SID}.writer`),
+      JSON.stringify({ v: 1, writer: "daemon", reason: "stopped", expires_at: now - 3600, renewed_at: now - 3600 }));
+    writeFileSync(join(tmp, "sessions", `${SID}.worker`), JSON.stringify({ state: "starting", at: now - 5 }));
+    expect(box.daemonDown(now)).toBeNull();
+    expect(box.daemonDown(now + DAEMON_START_GRACE_S)).toBe("stopped");
+    writeFileSync(join(tmp, "sessions", `${SID}.writer`),
+      JSON.stringify({ v: 1, writer: "daemon", reason: "unauthorized", expires_at: now, renewed_at: now }));
+    expect(box.daemonDown(now)).toBe("unauthorized");
   });
 });
 

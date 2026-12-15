@@ -12,6 +12,7 @@ import { delimiter, join } from "node:path";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { ForwardBudget } from "../src/forwarding.js";
 import { answer, denial, fakeService, socketFolder, type Behaviour, type FakeService } from "./fakeService.js";
 
 const SOCKET = join(socketFolder(), "service.sock");
@@ -97,12 +98,13 @@ function eventOf(request: Record<string, unknown>): string | undefined {
 }
 
 let sessions = 0;
-async function start(): Promise<{ on: (name: string) => (event: unknown, ctx: unknown) => Promise<any>; ctx: any }> {
+async function start(): Promise<{ on: (name: string) => (event: unknown, ctx: unknown) => Promise<any>; ctx: any; sent: unknown[][] }> {
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+  const sent: unknown[][] = [];
   const api = {
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(event, handler),
     registerCommand: () => {},
-    sendMessage: () => {},
+    sendMessage: (...args: unknown[]) => sent.push(args),
     getActiveTools: () => ["read", "bash", "edit", "write"],
     setActiveTools: () => {},
   };
@@ -118,7 +120,7 @@ async function start(): Promise<{ on: (name: string) => (event: unknown, ctx: un
     sessionManager: { getSessionId: () => sessionId, getSessionFile: () => undefined },
   };
   await handlers.get("session_start")!({ reason: "startup" }, ctx);
-  return { on: (name) => handlers.get(name) as (event: unknown, ctx: unknown) => Promise<any>, ctx };
+  return { on: (name) => handlers.get(name) as (event: unknown, ctx: unknown) => Promise<any>, ctx, sent };
 }
 
 describe("every turn goes to the service", () => {
@@ -348,6 +350,46 @@ describe("every turn goes to the service", () => {
     });
     expect(await on("agent_before_settle")({ outcome: "aborted" }, ctx)).toBeUndefined();
     expect(forwarded(fake).filter((e) => e === "agent_before_settle")).toHaveLength(1);
+  });
+
+  it("says the researcher's state line the service gives back after a compaction, and nothing without one", async () => {
+    const LINE = "Probe is on here (set by the researcher with /probe).";
+    let line: string | null = LINE;
+    const fake = await serve((request) => (eventOf(request) === "session_compact" && line
+      ? { result: answer({ actions: [{ kind: "message", text: line }] }) }
+      : { result: answer({ actions: [] }) }));
+    const { on, ctx, sent } = await start();
+    await on("before_agent_start")({ prompt: "hi", systemPrompt: "BASE", systemPromptOptions: {} }, ctx);
+    // A compaction pi retries mid-turn: steered into the retried turn.
+    await on("session_compact")({ reason: "overflow", willRetry: true }, ctx);
+    expect(sent).toEqual([[{ customType: "probe-daemon", content: LINE, display: false }, { deliverAs: "steer", triggerTurn: true }]]);
+    // Any other: added at the turn's end, starting no turn of its own.
+    await on("session_compact")({ reason: "threshold", willRetry: false }, ctx);
+    expect(sent.at(-1)).toEqual([{ customType: "probe-daemon", content: LINE, display: false }, { deliverAs: "steer", triggerTurn: false }]);
+    line = null;
+    await on("session_compact")({ reason: "manual", willRetry: false }, ctx);
+    expect(sent).toHaveLength(2);
+    expect(forwarded(fake).filter((e) => e === "session_compact")).toHaveLength(3);
+  });
+
+  it("acks a compaction answer's receipt once its line is handed to pi, so its mark stays told", async () => {
+    const LINE = "Probe is on here (set by the researcher with /probe).";
+    const RECEIPT = "ef".repeat(16);
+    const fake = await serve((request) => {
+      if (request.method === "hooks.ack") return { result: { acked: true } };
+      return eventOf(request) === "session_compact"
+        ? { result: answer({ actions: [{ kind: "message", text: LINE }, { kind: "receipt", receipt: RECEIPT }] }) }
+        : { result: answer({ actions: [] }) };
+    });
+    const { on, ctx, sent } = await start();
+    await on("session_compact")({ reason: "threshold", willRetry: false }, ctx);
+    expect(sent.at(-1)?.[0]).toMatchObject({ content: LINE });
+    await vi.waitFor(() => expect(fake.requests.some((r) => r.method === "hooks.ack")).toBe(true));
+    expect(fake.requests.find((r) => r.method === "hooks.ack")!.params).toEqual({ receipt: RECEIPT, shown: true });
+  });
+
+  it("waits briefly for a compaction's answer: a late one is given back by its receipt, never lost", () => {
+    expect(ForwardBudget.session_compact.waitMs).toBeLessThanOrEqual(1000);
   });
 
   it("never ends the session at a reload", async () => {

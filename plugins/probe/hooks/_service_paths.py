@@ -65,6 +65,10 @@ SERVICE_DIRNAME = "service"
 SOCKET_NAME = "service.sock"
 #: Held (flock) for the whole life of the one running service.
 LOCK_NAME = "service.lock"
+#: Beside the lock: `<pid> <start> <pid namespace>`, so a hook in the same container can tell a service that died
+#: there from one its pids hide (`session_marker.SERVICE_PIDNS_NAME`). Never in the lock: every guard reads that as
+#: `<pid> <start>`.
+PIDNS_NAME = "service.pidns"
 #: Held (flock) only while a client decides whether to spawn a service.
 START_LOCK_NAME = "start.lock"
 #: The spawns `ensure` made lately, for its back-off (3 in 60 s).
@@ -306,13 +310,17 @@ def _read_line(path: str) -> str:
         return ""
 
 
+def get_pid_namespace() -> str:
+    """This process's pid namespace (`pid:[<inode>]`), or "" where it won't read (macOS: no /proc)."""
+    try:
+        return os.readlink("/proc/self/ns/pid")
+    except OSError:
+        return ""
+
+
 def _get_host_claim() -> dict:
     """This host as a key's claim names it: hostname, boot, pid namespace."""
-    try:
-        pidns = os.readlink("/proc/self/ns/pid")
-    except OSError:
-        pidns = ""
-    return {"host": socket.gethostname(), "boot": _read_line(BOOT_ID_FILE), "pidns": pidns}
+    return {"host": socket.gethostname(), "boot": _read_line(BOOT_ID_FILE), "pidns": get_pid_namespace()}
 
 
 #: The kernel's first pid namespace (`PROC_PID_INIT_INO`): a process here is not in a container.
@@ -550,6 +558,10 @@ def get_activation_unit(*, must_match_host: bool = True) -> Path | None:
 
 def lock_path() -> Path:
     return service_dir() / LOCK_NAME
+
+
+def get_pidns_path() -> Path:
+    return service_dir() / PIDNS_NAME
 
 
 def start_lock_path() -> Path:

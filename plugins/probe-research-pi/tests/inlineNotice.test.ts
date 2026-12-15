@@ -12,6 +12,8 @@ import {
   INLINE_READS_OLD_CLI,
   cliHasInlineBridge,
   forgetInlineShown,
+  forgetManualLine,
+  MANUAL_TOLD_SUFFIX,
   inlineNotice,
   inlineNoticeDue,
   localCliVersion,
@@ -130,5 +132,18 @@ describe("the inline notice (/probe inline)", () => {
     write("inline", JSON.stringify({ from: "off", since: 100 }));
     write("inline-shown", "100.0\n"); // `repr(100.0)`, as session_marker writes it
     expect(inlineNoticeDue(SID, env)).toBeNull();
+  });
+});
+
+describe("forgetManualLine", () => {
+  it("drops the told record so the next prompt's hook says the researcher's state line again", () => {
+    const sessions = join(env.XDG_STATE_HOME!, "probe", "sessions");
+    mkdirSync(sessions, { recursive: true });
+    const told = join(sessions, `${SID}${MANUAL_TOLD_SUFFIX}`);
+    writeFileSync(told, "");
+    forgetManualLine(SID, env);
+    expect(existsSync(told)).toBe(false);
+    forgetManualLine(SID, env); // nothing to forget: no throw
+    forgetManualLine("../x", env); // never a path outside the sessions folder
   });
 });

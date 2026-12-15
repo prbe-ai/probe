@@ -335,10 +335,11 @@ export interface WorkerStamp {
 export function loadWorkerStamp(
   sessionId: string,
   deps: { env: PathEnv; readFileSync: (path: string) => string },
+  sessionsDir: string = join(probeStateDir(deps.env), "sessions"),
 ): WorkerStamp | null {
   let data: unknown;
   try {
-    data = JSON.parse(deps.readFileSync(join(probeStateDir(deps.env), "sessions", `${sessionId}${WORKER_SUFFIX}`)));
+    data = JSON.parse(deps.readFileSync(join(sessionsDir, `${sessionId}${WORKER_SUFFIX}`)));
   } catch {
     return null;
   }
@@ -347,6 +348,41 @@ export function loadWorkerStamp(
   const known = Object.values(WorkerState).find((value) => value === state);
   if (known === undefined || typeof at !== "number" || !Number.isFinite(at)) return null;
   return { state: known, atMs: at * 1000 };
+}
+
+/**
+ * `session_marker._is_chat_starting`: a daemon chat with no worker stamp is still STARTING within
+ * DAEMON_START_GRACE_MS of its switch moving to `daemon` (its `<sid>.state` mtime), when a running Probe service asks
+ * for its worker and stamps it. The window's end (ms); Infinity when `.state` can't be read (no outage claimed on a
+ * guess); null once past it: the Probe service is not running.
+ */
+export function getChatStartingEndMs(
+  sessionId: string,
+  deps: { env: PathEnv; statMtimeMs: (path: string) => number },
+  nowMs: number,
+): number | null {
+  let startedMs: number;
+  try {
+    startedMs = deps.statMtimeMs(join(probeStateDir(deps.env), "sessions", `${sessionId}.state`));
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+  const endMs = startedMs + DAEMON_START_GRACE_MS;
+  return nowMs <= endMs ? endMs : null;
+}
+
+/** How soon a footer that is STARTING only because an update or the chat's worker lock holds the worker looks again
+ * (ms): the hold ends with no event of pi's to redraw on. */
+export const HELD_RECHECK_MS = 5_000;
+
+/**
+ * When a STARTING footer is redrawn (ms): its start window's end (`getStartingEndMs`, `getChatStartingEndMs`), or,
+ * past that window (null) and still starting, which only an update hold or the chat's worker lock keeps it,
+ * HELD_RECHECK_MS from now. Null when not starting, or when no clock ends it (an unreadable `.state`: Infinity).
+ */
+export function getStartingRedrawMs(isStarting: boolean, endMs: number | null, nowMs: number): number | null {
+  if (!isStarting || endMs === Number.POSITIVE_INFINITY) return null;
+  return endMs !== null && endMs >= nowMs ? endMs : nowMs + HELD_RECHECK_MS;
 }
 
 /**
