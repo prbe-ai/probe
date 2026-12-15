@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.894.0
+
+- **A run's "filed in" line names who set the chat's project.** It said "set by the Probe daemon" even when an inline chat's agent ran `probe session home set`. `probe session home set` now records who set it (the Probe daemon, this chat, or `probe example start`) and the line says so; a project an older CLI recorded is named with no setter.
+- **`probe outbox status` reads a run waiting for its chat's project as waiting, not stuck.** A new `waiting_for_project` count lists such runs (beside `waiting_runs`); they no longer show in `stalled_runs` as `held_elsewhere`, their wait is no longer `last_error`, and they alone no longer make the command exit 2. A dead letter or any other undelivered write still exits 2.
+
+### Fixed
+
+- Asking to bring in past runs again now reuses the reader your agent already wrote and checked for that place, even when it calls the source by another name. `probe import find` lists each saved reader with the exact `--source` that reuses it, so no second reader is written.
+
 ## 0.893.0
 
 - **Past MLflow and TensorBoard runs keep each value's own time.** Values logged at the same step but at different
