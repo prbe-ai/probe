@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.900.0
+
+- **Clearer nested `probe.init()` lifecycle diagnostics.** When a nested `probe.init()` reuses an already-open binding (an attached `PROBE_RUN_ID` run or `reinit="return_previous"`), the warning now explains shared lifecycle ownership instead of advising `probe.finish()` on an attached run, and a subsequent `probe.log()` after an inner `probe.finish()` names the closed run and explains that a nested `probe.init()` shared its binding.
+- A run that waited for its chat's project says where it was filed and who set it once it lands, as a run filed at once does.
+- The Probe daemon's outage notice is said again for a new outage after the daemon recorded again, and two hooks at once no longer both say it.
+- `probe outbox status`: a waiting run's writes in another outbox here (a `rank-*` queue) no longer exit 2; every `dirs` row and the total count `waiting` as the top level does; `waiting_runs` lists every run `waiting_for_project` counts (a child names its parent), never a stalled one; a producer reads `waiting` only when every write it still has queued is a waiting run's.
+- A chat project record whose `set_by` is not a name no longer stops the run from opening.
+- A stopping Probe daemon worker whose service exits mid-look no longer reads past its snapshot.
+
 ## 0.899.0
 
 - Filing bench: an ANSI-C quote (`$'don\'t'`) no longer hides a later switch try.
