@@ -61,6 +61,8 @@ Files (all under S = ~/.local/state/probe and L = S/lifeboat, never moved by XDG
     S/uninstall/barrier.json           read: an uninstall that runs (`uninstalling`)
     <versions_root>/install.lock       the one install lock (`fcntl.flock`)
     <versions_root>/install.lock.json  its holder: {"pid", "start", "cmd", "at", "mono"}
+    <versions_root>/install.lock.lease the holder across hosts:
+                                       {"host", "boot", "pidns", "machine", "pid", "start", "at"}
     <versions_root>/active.json        read: the active, rejected and `dropped_with`
     <versions_root>/<v>/probe-research       a release's env, as the hand-off installs it
     <versions_root>/<v>+g<N>/probe-research  the same release rebuilt (N >= 2): never a
@@ -101,6 +103,17 @@ lifeboat counts "behind" in AWAKE time that resets on progress, acts on it only 
 updater's own record (`update.json`) shows it failing or not running, gates "service down" on awake
 time since its ask, never rebuilds a version the index no longer has, and writes `acted.json` in
 steps (`attempted`, then `failed` here, or `rescued`/`refused` by the release it exec'd).
+Since HANDOFF_VERSION 8 the install lock reaches other hosts where flock may not (audit 12-13
+F12, T7): a flock can stop at this host (NFS mounted `nolock` or `local_lock=`), and one folder can be
+local on one host (the file server) and remote on another, so every holder also claims
+`install.lock.lease`, on every filesystem, by an atomic hard link (an exclusive create where the
+filesystem has no links). A lease of this host's is judged by its holder's pid and start, one of this
+host's earlier boot is gone, and another host's is live until STALE_HOLDER_S after it was written, all
+by the file server's clock; a stale one is removed by one waiter at a time (`install.lock.lease.break`),
+and only while it is the very file judged, never from under a newer holder. Accepted limits: a holder
+stalled past STALE_HOLDER_S (as a local one would be stopped), or a waiter stalled inside a takedown past
+LEASE_BREAK_S, can be overtaken; two Macs (no boot id) with one pid and start second share a lease.
+An older copy (HANDOFF_VERSION 7 or below) never reads the lease: it takes the flock alone, as before.
 
 Versions: releases are plain X.Y.Z[.N]; anything else is never newer, and a
 generation folder's name (`0.2.0+g2`) is no release: an env's version is read
@@ -127,6 +140,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -137,7 +151,7 @@ try:
 except ImportError:  # Windows: no side-by-side installs there (`installs.usable`)
     fcntl = None  # type: ignore[assignment]
 
-HANDOFF_VERSION = 7
+HANDOFF_VERSION = 8
 
 DIST = "probe-research"
 #: The compiled CLI `[all]` pins (`probe-research-cli==X`, the split release 0.370.0 on).
@@ -146,6 +160,12 @@ VERSIONS_DIRNAME = "probe-versions"
 ACTIVE_NAME = "active.json"
 LOCK_NAME = "install.lock"
 LOCK_RECORD_NAME = "install.lock.json"
+#: The install lock's holder across hosts (HANDOFF_VERSION 8).
+LEASE_NAME = "install.lock.lease"
+#: How often a waiter looks at another host's lease again (a file read on the shared home).
+LEASE_POLL_S = 1.0
+#: A stale lease's takedown takes milliseconds; a break this old was left by a waiter that died in it.
+LEASE_BREAK_S = 60.0
 #: `<version>+g<N>`: a release's env rebuilt beside the folder named for it (N >= 2).
 GENERATION_MARK = "+g"
 FIRST_GENERATION = 2
@@ -1670,6 +1690,184 @@ def _stop_stale_holder(root: Path) -> bool:
     return True
 
 
+# -- across hosts: the lease -----------------------------------------------------------------
+
+
+def _get_host_facts() -> dict:
+    """This host's name, boot, pid namespace and machine id: where a lease's pid means a process."""
+    facts = {"host": socket.gethostname(), "boot": "", "pidns": "", "machine": ""}
+    with contextlib.suppress(OSError):
+        facts["boot"] = Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+    with contextlib.suppress(OSError):
+        facts["pidns"] = os.readlink("/proc/self/ns/pid")
+    facts["machine"] = _get_machine_id()
+    return facts
+
+
+_machine_id: str | None = None
+
+
+def _get_machine_id() -> str:
+    """/etc/machine-id (Linux); the hardware UUID (macOS, `ioreg`); else "". Read once."""
+    global _machine_id
+    if _machine_id is None:
+        _machine_id = ""
+        with contextlib.suppress(OSError):
+            _machine_id = Path("/etc/machine-id").read_text(encoding="utf-8").strip()
+        if not _machine_id and sys.platform == "darwin":
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], capture_output=True,
+                                     text=True, timeout=5, check=False).stdout
+                found = re.search(r'"IOPlatformUUID"\s*=\s*"([^"]+)"', out)
+                _machine_id = found.group(1) if found else ""
+    return _machine_id
+
+
+def _get_uptime_s() -> float | None:
+    """How long this host has been up (`/proc/uptime`): no wall clock in it."""
+    try:
+        return float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _is_this_host(lease: dict) -> bool:
+    """Is the lease's pid one of this host's (and pid namespace's)? By boot id where there is one (a renamed
+    host stays itself, two hosts named alike stay apart); else (macOS) by name and machine id."""
+    facts = _get_host_facts()
+    if facts["boot"]:
+        return lease.get("boot") == facts["boot"] and lease.get("pidns") == facts["pidns"]
+    # No boot id (macOS): the machine id too, or two Macs named alike would read each other's pids here.
+    return (bool(facts["machine"]) and lease.get("machine") == facts["machine"]
+            and lease.get("host") == facts["host"] and not lease.get("boot"))
+
+
+def _is_own_lease(lease: dict) -> bool:
+    """This very process's, whatever the host is called now (a laptop renamed while it held the lease)."""
+    facts = _get_host_facts()
+    return (lease.get("pid") == os.getpid() and lease.get("start") == proc_start(os.getpid())
+            and lease.get("boot", "") == facts["boot"] and lease.get("pidns", "") == facts["pidns"])
+
+
+def _is_lease_live(lease: dict, lease_mtime: float, server_now: float) -> bool:
+    """This host's (boot, pid namespace): while its holder (pid and start) runs. This machine's from an
+    earlier boot (its name and machine id; written before this boot began): gone. Any other (another host, or one read part-written):
+    until STALE_HOLDER_S after it was written. Every age is by the file server's clock (`lease_mtime` against
+    `server_now`, the mtime of a file this waiter just wrote): no two hosts' clocks are compared."""
+    if lease and _is_this_host(lease):
+        pid, start = lease.get("pid"), lease.get("start")
+        return isinstance(pid, int) and pid > 0 and bool(start) and proc_start(pid) == start
+    facts = _get_host_facts()
+    uptime = _get_uptime_s()
+    if (lease and uptime is not None and facts["machine"] and lease.get("machine") == facts["machine"]
+            and lease.get("host") == facts["host"] and lease.get("boot") and lease.get("boot") != facts["boot"]
+            and lease_mtime < server_now - uptime):
+        return False  # this machine (name and machine id), before its reboot
+    return server_now - lease_mtime < STALE_HOLDER_S
+
+
+def _claim_lease(root: Path) -> bool:
+    """Take the lease: True when this process holds it now (a stale one is taken down first), False while
+    another live holder does or when the share cannot be written just now."""
+    path = Path(root) / LEASE_NAME
+    facts = _get_host_facts()
+    record = {**facts, "pid": os.getpid(), "start": proc_start(os.getpid()), "at": time.time()}
+    unique = f"{socket.gethostname()}.{facts['pidns'].strip('pid:[]') or 0}.{os.getpid()}.{os.urandom(4).hex()}"
+    staged = path.with_name(f"{path.name}.{unique}.tmp")
+    is_staged = False
+    try:
+        with open(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+            is_staged = True
+            json.dump(record, handle)
+        server_now = staged.stat().st_mtime
+        if _link_lease(staged, path, record):
+            return True
+        held = _read_json(path)
+        if held and _is_own_lease(held):
+            return True
+        try:
+            judged = path.stat()
+        except FileNotFoundError:
+            return _link_lease(staged, path, record)  # released meanwhile
+        if _is_lease_live(held, judged.st_mtime, server_now):
+            return False
+        _take_down_stale_lease(path, held, judged, server_now)
+        return _link_lease(staged, path, record)  # at once: a caller that waits 0 s is not told busy
+    except OSError as exc:
+        _log(f"the install lease could not be read or written ({exc}); trying again")
+    finally:
+        if is_staged:
+            with contextlib.suppress(OSError):
+                os.unlink(staged)
+    return False
+
+
+def _link_lease(staged: Path, path: Path, record: dict) -> bool:
+    """Put the lease in place unless one is there: a hard link (atomic on NFS), else an exclusive create."""
+    try:
+        os.link(staged, path)
+        return True
+    except FileExistsError:
+        return False
+    except OSError:  # no hard links here (s3fs, gcsfuse)
+        try:
+            with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+                json.dump(record, handle)
+            return True
+        except FileExistsError:
+            return False
+
+
+def _take_down_stale_lease(path: Path, judged: dict, judged_stat: os.stat_result, server_now: float) -> None:
+    """Remove the lease judged stale, one waiter at a time (`install.lock.lease.break`, an exclusive create),
+    and only while it is still the very file judged (inode, device, mtime and record): no waiter ever removes
+    a lease another wrote after the judgement. A break left by a waiter that died goes after LEASE_BREAK_S."""
+    breaker = path.with_name(f"{path.name}.break")
+    try:
+        handle = os.open(breaker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            own = os.fstat(handle)
+        finally:
+            os.close(handle)
+    except FileExistsError:
+        with contextlib.suppress(OSError):
+            left = breaker.stat()
+            if server_now - left.st_mtime > LEASE_BREAK_S:
+                _remove_if_same(breaker, left)
+        return
+    except OSError:
+        return
+    try:
+        if _read_json(path) == judged and _remove_if_same(path, judged_stat):
+            _log(f"the install lease of {judged.get('host') or 'another host'} (pid {judged.get('pid')}) was "
+                 "stale: removed")
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            _remove_if_same(breaker, own)  # this waiter's own break, never one taken since
+
+
+def _remove_if_same(path: Path, judged: os.stat_result) -> bool:
+    """Remove `path` while it is still the very file judged (inode, device, mtime): a file put there since
+    is left. (Between this stat and the unlink a waiter that stalls can still be overtaken: the module's
+    accepted limit.)"""
+    now = path.stat()
+    if (now.st_ino, now.st_dev, now.st_mtime) != (judged.st_ino, judged.st_dev, judged.st_mtime):
+        return False
+    os.unlink(path)
+    return True
+
+
+def _drop_lease(root: Path) -> None:
+    """Remove the lease when it is this process's (never another's)."""
+    path = Path(root) / LEASE_NAME
+    held = _read_json(path)
+    if held and _is_own_lease(held):
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+
+
 def take_lock(root: Path, *, wait_s: float = LOCK_WAIT_S) -> int | None:
     """Take the install lock: its fd, or None when a live holder kept it for
     `wait_s` (a stale one of ours is stopped meanwhile). Not re-entrant: see
@@ -1688,9 +1886,8 @@ def take_lock(root: Path, *, wait_s: float = LOCK_WAIT_S) -> int | None:
         except BlockingIOError:
             pass
         except OSError as exc:
-            # A filesystem without locks (some NFS homes): unlocked, as every
-            # install was before this lock existed, rather than never again.
-            _log(f"the install lock cannot be taken here ({exc}); going on without it")
+            # A filesystem without locks (some NFS homes): the lease below stands in.
+            _log(f"the install lock cannot be taken here ({exc}); going on with the lease alone")
             break
         if time.monotonic() - looked >= 5.0:
             looked = time.monotonic()
@@ -1700,6 +1897,13 @@ def take_lock(root: Path, *, wait_s: float = LOCK_WAIT_S) -> int | None:
             os.close(fd)
             return None
         time.sleep(LOCK_POLL_S)
+    # The lease too, on every filesystem: a flock may stop at this host (NFS `nolock`), and one folder may be
+    # local on one host (the file server) and remote on another, so every writer takes both (F12).
+    while not _claim_lease(root):
+        if time.monotonic() >= deadline:
+            os.close(fd)
+            return None
+        time.sleep(LEASE_POLL_S)
     _held[str(path)] = fd
     _write_holder(root)
     return fd
@@ -1711,6 +1915,7 @@ def release_lock(fd: int | None) -> None:
     for key, held in list(_held.items()):
         if held == fd:
             del _held[key]
+            _drop_lease(Path(key).parent)
     with contextlib.suppress(OSError):
         os.close(fd)  # the flock goes with its last fd
 
@@ -1728,6 +1933,7 @@ def release_inherited(root: Path) -> None:
     for key, held in list(_held.items()):
         if held == fd:
             del _held[key]
+    _drop_lease(root)  # taken before the exec, by this same pid
     with contextlib.suppress(OSError):
         os.close(fd)
 
