@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.895.0
+
+- No user-facing changes.
+
 ## 0.894.0
 
 - **A run's "filed in" line names who set the chat's project.** It said "set by the Probe daemon" even when an inline chat's agent ran `probe session home set`. `probe session home set` now records who set it (the Probe daemon, this chat, or `probe example start`) and the line says so; a project an older CLI recorded is named with no setter.
