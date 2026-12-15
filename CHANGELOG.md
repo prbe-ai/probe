@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.874.0
+
+- **A SkyPilot server `probe compute connect` puts on a VM now shows its job queue in Probe.** Connect adds `probe-skypilot-reader`, a systemd service beside the server that runs the pinned probe-node release (checked against its release's checksums) as the server's own user, sandboxed so it can write only its own state. It reads the server's managed jobs and the policy's link health and reports them like the Kubernetes sidecar does, with the reader's SkyPilot user made an admin first so it sees every workspace. The server and its reader share a job-id tag made at random once on the host, so two SkyPilot servers of one team, or a server rebuilt at the same address, never mix up jobs. Connect again moves the reader to this CLI's release, restarts it when it is not running, and gives it a fresh token when it lost its credential; `probe-node uninstall` and connect's undo remove it with its credential. Its log: `journalctl -u probe-skypilot-reader`.
+
 ## 0.873.0
 
 - **The daemon now tries to upload a file it can't read.** When the Probe daemon can't read a file the
