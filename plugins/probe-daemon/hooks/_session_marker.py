@@ -1426,7 +1426,7 @@ REMOVAL_WRITES = frozenset({"pin rm"})
 UNGATED_COMMANDS = frozenset(
     {"notes sync", "project use", "wandb discover", "wandb find", "wandb key set", "wandb key status", "wandb login",
      "wandb key request", "wandb key receive", "example keep", "import folders", "import review", "import status",
-     "import question", "import cancel"}
+     "import question", "import cancel", "import key request", "import key receive"}
 )
 
 #: `probe companion feedback` steers the daemon (its note reaches the model as
@@ -2415,9 +2415,11 @@ UPKEEP_FLAG_RULES = {
     "uninstall": ("--yes -y --json --backup-unsent --discard-unsent --force --offline", ""),
     "import review": ("--sessions --folder --workspace --agent --wandb-project --wandb-folder --wandb-key "
                       "--skip-files-over --json --chats-agent --chats-since --chats-folder --chats-limit --chats-all "
-                      "--background --renews",
+                      "--background --renews --source --script --key --into",
                       ""),
     "import folders": ("--json", ""),
+    "import key request": ("--source --key --json", ""),
+    "import key receive": ("--request --wait --json", ""),
     "import status": ("--review --wait --json", ""),
     "import question": ("--review --after-install --tutorial --wandb-only --wandb-project --json", ""),
     "import cancel": ("<job_id> --json", ""),
@@ -2467,8 +2469,10 @@ PROBE_UPKEEP = {
     "example status": {"--json": 0},
     "import cancel": {"--json": 0, "<arguments>": 1},
     "import folders": {"--json": 0},
+    "import key receive": {"--json": 0, "--request": 1, "--wait": 0},
+    "import key request": {"--json": 0, "--key": 1, "--source": 1},
     "import question": {"--after-install": 0, "--json": 0, "--review": 1, "--tutorial": 1, "--wandb-only": 0, "--wandb-project": 1},
-    "import review": {"--agent": 1, "--background": 0, "--chats-agent": 1, "--chats-all": 0, "--chats-folder": 1, "--chats-limit": 1, "--chats-since": 1, "--folder": 1, "--json": 0, "--renews": 1, "--sessions": 1, "--skip-files-over": 1, "--wandb-folder": 1, "--wandb-key": 1, "--wandb-project": 1, "--workspace": 1},
+    "import review": {"--agent": 1, "--background": 0, "--chats-agent": 1, "--chats-all": 0, "--chats-folder": 1, "--chats-limit": 1, "--chats-since": 1, "--folder": 1, "--into": 1, "--json": 0, "--key": 1, "--renews": 1, "--script": 1, "--sessions": 1, "--skip-files-over": 1, "--source": 1, "--wandb-folder": 1, "--wandb-key": 1, "--wandb-project": 1, "--workspace": 1},
     "import status": {"--json": 0, "--review": 1, "--wait": 0},
     "install": {"--agent": 1, "--agent-rules": 0, "--auto-update": 0, "--capture": 0, "--json": 0, "--profile": 1, "--tracking": 0, "--yes": 0, "-y": 0},
     "login": {"--device": 0, "--email": 1, "--json": 0, "--team": 1},
