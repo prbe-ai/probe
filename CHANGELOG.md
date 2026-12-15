@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.870.0
+
+- **The daemon asks before it gives up on a file outside the session's folders.** When the Probe daemon
+  tries to save a file the session made somewhere it never named (a script's output folder, say), the
+  upload is held instead of refused, and the main agent gets one line asking whether the daemon may
+  access that folder; it answers with `probe approvals <id> --yes` or `--no` without stopping its work,
+  and asks you only if it can't tell. One question per daemon step, each folder asked once a session,
+  at most 3 an hour; never auto-approved in bypass mode. Credential files and Probe's own state are
+  still never sent. A shell `mkdir` now also counts as working in the folder it makes.
+- **The SkyPilot queue reader sends every task, every missed end, and says what it cannot see.** probe-node's SkyPilot
+  reader sends one row per task with its name, user, infra, accelerators, recoveries, end time, schedule state and
+  priority. It keeps a cursor in its state dir, so a reader that was down for hours still sends every job that ended
+  meanwhile; ends that do not fit one report go in the next, and an end counts as sent only once the server took the
+  report whole (a report cut for open jobs ends no run). It checks that its SkyPilot user is an admin, reports the
+  workspaces it reads, and forwards the SkyPilot policy's last link outcome; a demoted user or a missing status file
+  shows as policy health instead of a quieter queue.
+- **Each task of a SkyPilot pipeline gets its own run.** The SkyPilot policy opens one run per task (the first task
+  keeps a run passed in with `probe exec`), and its plugin records each managed job's task against that task's run.
+  Every linked job's log now starts with one line saying whether it records to Probe and, if not, why (no project,
+  unknown project, another team's run, Probe unreachable, key refused); the API server keeps the same outcomes in
+  `~/.sky/probe-status/policy.json` for its queue reader. Each replica of a `sky serve` service gets its own run,
+  grouped by service version (with the serve controller inside the API server; otherwise the job log says its
+  replicas are not recorded), and every replica and pool worker gets the probe-node setup line. The SDK reads a
+  multi-node SkyPilot task's node rank and node count (`SKYPILOT_NODE_RANK`, `SKYPILOT_NUM_NODES`) when no launcher
+  sets `RANK`, so its nodes no longer all write as rank 0.
+- **`probe exec -- sky jobs launch` runs now show as queued and end when SkyPilot cancels or fails them.** The
+  SkyPilot plugin records the job of a run `probe exec` opened with that run's own token (the API server's key may
+  only record runs it opened), and `probe exec` tells the job which Probe to write to (`PROBE_BASE_URL`) when the
+  CLI points at one other than the default.
+- **A Probe daemon command no longer fails when Probe updates while it runs.** The daemon's `probe` commands now run from the version folder the CLI was installed in, not through the path the updater relinks, so a side-by-side update mid-command can't leave one half-loaded (it failed with `ModuleNotFoundError`), and the updater's cleanup keeps that version while the command runs. And when Probe is updated or reinstalled while any `probe` command is still starting, it now says so in one line and exits 1 (plain and `--json`), as it already did once the command was running, instead of printing a traceback.
+
 ## 0.869.0
 
 - **`probe.finish()` ends the job's run token.** A run-token job on a `leases` run whose close stored every write and
