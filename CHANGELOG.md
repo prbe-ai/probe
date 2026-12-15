@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.896.0
+
+- **`probe outbox status` counts a run waiting for its chat's project in `waiting`.** `waiting` is now everything held by design: `waiting_for_scan` (uploads before their credential scan, the old `waiting`) plus `waiting_for_project`. A producer whose unsent writes all belong to such a run counts in `producer_counts.waiting`, not `undelivered` or `flagged`, and its row says `waiting_for_project`. Exit codes are unchanged: an upload waiting for its scan, or any other undelivered write, still exits 2.
+- Bringing in past runs: TensorBoard runs whose values another tool rounded (W&B syncing TensorBoard) now check as
+  matching point for point instead of "values equal only at 32-bit precision", since TensorBoard keeps 32-bit values.
+  A value that really changed still shows as different.
+- Bringing in past runs: a sweep trial filled into its launcher run now says which trial it was in the import's run
+  record.
+
 ## 0.895.0
 
 - No user-facing changes.
