@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.922.0
+
+- **A task can name its family.** Pass `family` with a sample's task fields (like `name`) to group tasks together; it is sent only to a Probe server that stores it, and comes back on the task read. MCP `episodes` `view=episode` lists each rollout's agent (`agents`).
+- **Agents can read the newest episodes across a whole run.** MCP `episodes` `view=list` takes `step="all"`: every step's episodes, newest first, narrowed by `split`, `filter` and `task` (for example the newest failed episodes). The SDK's `list_all_episodes(run_id, split=, filter_id=, task_key=)` reads the same. Needs a server that serves `step=all`.
+- **A damaged Probe service lock no longer breaks the status line or hooks.** When `service.lock` or a watcher's pid file holds bytes that are not text, no number, or a number no process can have, the status line, `probe session status` and the agent's hooks now read the Probe service as "can't tell" instead of crashing or reporting it down. Claude Code, Codex and pi read it alike.
+- `probe compute disable --now`'s dry run counts only the jobs it would stop; pods that stay (DaemonSets) are listed apart and no longer inflate "N jobs run there now".
+- `probe compute disconnect` with no `--yes` and no terminal now says to show the person the change and run it with `--yes` once they agree, instead of sending them to a terminal.
+- **On Windows, the Probe daemon's fix line tells the truth.** The Probe daemon doesn't run on Windows, so a chat
+  there no longer tells you to send logs or type `/probe on` to bring it back: it says the daemon runs on macOS and
+  Linux, and an auto chat switches to inline and files its runs itself.
+- **A chat that stopped recording no longer reads as crashed when you turn it off.** Turning Probe off in a chat
+  whose recording had already ended now tells Probe it stopped on purpose, so it is not reported as a crashed
+  session.
+
 ## 0.921.0
 
 - **Add or remove a GPU server in a pool later.** Run `probe compute connect --queue-host-gpus --queue-host <ssh host>`
