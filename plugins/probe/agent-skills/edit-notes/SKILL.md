@@ -31,7 +31,7 @@ The widest entity the fact is true of, no wider: run, experiment, project, paren
 
 - A conflict writes markers and exits 2. Resolve them and push again.
 - One small change without a checkout: `probe notes edit` swaps exact old text for new; `probe notes append` adds at the end.
-- Sub-notes: checkout, push and show take a sub-note's title; `probe notes create`, `rename`, `delete`. Titles can repeat, so `probe notes list` first and name it by id.
+- Sub-notes: checkout, push and show take `--note <title>` or `--note id:<uuid>`; `probe notes create`, `rename`, `delete`. Titles can repeat, so `probe notes list` first and name it as `--note id:<uuid>`.
 
 ## Team note
 
