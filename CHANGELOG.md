@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.913.0
+
+- **`probe compute disconnect` never leaves a token live that it meant to revoke.** Before it undoes anything, it
+  checks that this account can revoke every enrollment token the install holds (the token is on the team this CLI
+  is signed in to, and it is yours or you are an owner or admin). If not, as for an older install connected on
+  another team, it stops with nothing changed and says which team to switch to or who removes it in Fleet.
+
 ## 0.912.0
 
 - **A resumed chat is no longer told its Probe daemon is down while the daemon is still starting.** The Probe
