@@ -15,6 +15,8 @@ import {
   isDaemonStarting,
   needsPerson,
   canProbeOnRestart,
+  DAEMON_WINDOWS_FIX,
+  makeDaemonDownLine,
   realOutageDeps,
   type DaemonNoticeDeps,
 } from "../src/core/daemonNotice.js";
@@ -277,5 +279,37 @@ describe("getDaemonOutage", () => {
     if (c.needs_person !== undefined) expect(needsPerson(CASE_SID, c.expect, deps)).toBe(c.needs_person);
     // B6: whether `/probe on` is the fix.
     if (c.probe_on_restart !== undefined) expect(canProbeOnRestart(CASE_SID, c.expect, deps)).toBe(c.probe_on_restart);
+  });
+});
+
+describe("on Windows (F4)", () => {
+  it("knows the Probe service down, can't check a watcher, and never promises `/probe on` or `doctor --send`", () => {
+    // The Probe service never runs on Windows (service-only D16): its lock proves nothing there.
+    const root = mkdtempSync(join(tmpdir(), "probe-windows-"));
+    try {
+      const state = join(root, ".local", "state");
+      const env = { HOME: root, XDG_STATE_HOME: state, PROBE_TAP_WATCHER_DIR: join(root, "watch") };
+      const sessionsDir = join(state, "probe", "sessions");
+      const service = join(state, "probe", "service", "m1");
+      for (const folder of [sessionsDir, service, join(root, "watch")]) mkdirSync(folder, { recursive: true });
+      const at = Date.now() / 1000;
+      writeFileSync(join(sessionsDir, `${SID}.state`), "daemon");
+      writeFileSync(join(sessionsDir, `${SID}.writer`), JSON.stringify({
+        v: 1, writer: "daemon", pid: 2 ** 22 + 12345, expires_at: at - 10, renewed_at: at - 70, reason: null,
+      }));
+      writeFileSync(join(service, "service.lock"), `${process.pid} 1\n`);
+      const windows = { ...realOutageDeps(env), platform: "win32" as NodeJS.Platform };
+      expect(getDaemonOutage(SID, windows)).toBe("service_down");
+      expect(needsPerson(SID, "service_down", windows)).toBe(true);
+      const line = makeDaemonDownLine("expired", [], SID, windows);
+      expect(line).toContain(`Fix: ${DAEMON_WINDOWS_FIX}.`);
+      expect(line).not.toContain("doctor --send");
+      expect(line).not.toContain("/probe on");
+      expect(line.endsWith("your agent records and files them.")).toBe(true);
+      writeFileSync(join(root, "watch", `probe-research-tap-watcher-${SID}.pid`), `${process.pid}\n`);
+      expect(getDaemonOutage(SID, windows)).toBe("expired"); // a watcher there can't be checked: never down on a guess
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

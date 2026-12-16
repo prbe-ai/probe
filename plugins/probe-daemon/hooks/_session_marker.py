@@ -3594,6 +3594,12 @@ _RESTART_FIX = f"send its logs with `{PROBE_LAUNCHER} doctor --send`"
 #: With the Probe service up, `/probe on` records a chat whose recording ended again and asks for the worker of one
 #: it records (daemon-resume-false-outage B3, B6): `can_probe_on_restart`.
 PROBE_ON_RESTART_FIX = "type `/probe on` to restart it"
+#: The fix on Windows, for every reason: the Probe service, and so the Probe daemon, never runs there (service-only
+#: D16), so neither `/probe on` nor `doctor --send` brings it back; inline is the way (F4).
+DAEMON_WINDOWS_FIX = "none on Windows, where the Probe daemon doesn't run (it runs on macOS and Linux)"
+#: The way back the researcher's line and the banner promise, left off on Windows, where none comes.
+_PROBE_ON_HANDBACKS = ("; `/probe on` hands back once the Probe daemon is fixed",
+                       "; /probe on hands back once the Probe daemon is fixed")
 #: The outages a revive ends (B6); `gateway` keeps its own rule (R38).
 _REVIVED_REASONS = (DAEMON_NOT_STARTED, "expired", "error")
 #: How a recording ended that no revive undoes (`recorders.dormant.KEPT_DOWN`, R18): its file swapped, or dropped
@@ -3680,7 +3686,10 @@ def get_daemon_words(reason: "str | None") -> str:
 
 def get_daemon_down_fix(reason: "str | None", session_id: "str | None" = None) -> str:
     """The fix for `reason` (`DAEMON_FIXES`); an unknown reason gets the restart's. `/probe on` for chat `session_id`
-    when that brings it back (`can_probe_on_restart`). (`get_daemon_fix` is the status line's short hint.)"""
+    when that brings it back (`can_probe_on_restart`); `DAEMON_WINDOWS_FIX` on Windows. (`get_daemon_fix` is the status
+    line's short hint.)"""
+    if os.name == "nt":
+        return DAEMON_WINDOWS_FIX
     if session_id and can_probe_on_restart(session_id, reason):
         return PROBE_ON_RESTART_FIX
     return DAEMON_FIXES.get(reason or "", _RESTART_FIX)
@@ -3695,8 +3704,17 @@ def describe_waiting_runs(names: "list[str]") -> str:
 
 def make_daemon_down_line(reason: "str | None", names: "list[str]", session_id: "str | None" = None) -> str:
     """The researcher's line while the Probe daemon is down (`DAEMON_STOPPED_TEXT`)."""
-    return DAEMON_STOPPED_TEXT.format(reason=get_daemon_words(reason), waiting=describe_waiting_runs(names),
-                                      fix=get_daemon_down_fix(reason, session_id))
+    return _drop_handback(DAEMON_STOPPED_TEXT).format(reason=get_daemon_words(reason),
+                                                      waiting=describe_waiting_runs(names),
+                                                      fix=get_daemon_down_fix(reason, session_id))
+
+
+def _drop_handback(text: str) -> str:
+    """Template `text` without its `/probe on` way back on Windows, where the Probe daemon never runs (F4). Before
+    its values go in: a run's name is never cut."""
+    for handback in _PROBE_ON_HANDBACKS if os.name == "nt" else ():
+        text = text.replace(handback, "")
+    return text
 
 
 def make_daemon_down_footer(reason: "str | None", names: "list[str]", is_switched: bool,
@@ -3706,7 +3724,7 @@ def make_daemon_down_footer(reason: "str | None", names: "list[str]", is_switche
     words, waiting = get_daemon_words(reason), describe_waiting_runs(names)
     if not is_switched:
         return DAEMON_FOOTER_WAITING.format(reason=words, waiting=waiting, fix=fix)
-    if "`/probe on`" not in fix:  # `/probe on` after the fix, unless the fix is that already (B6)
+    if "`/probe on`" not in fix and os.name != "nt":  # `/probe on` after the fix, unless it is that or none comes (B6)
         fix += PROBE_ON_TAIL
     return (DAEMON_FOOTER_FILED if names else DAEMON_FOOTER_RECORDING).format(reason=words, fix=fix)
 
@@ -3726,8 +3744,8 @@ def make_daemon_down_agent_text(reason: "str | None", names: "list[str]", is_aut
 
 def make_daemon_down_banner(reason: "str | None", name: str, session_id: "str | None" = None) -> str:
     """The boxed stderr banner for run `name`, waiting while the Probe daemon is down."""
-    body = DAEMON_DOWN_BANNER_BODY.format(reason=get_daemon_words(reason), name=name,
-                                          fix=get_daemon_down_fix(reason, session_id))
+    body = _drop_handback(DAEMON_DOWN_BANNER_BODY).format(reason=get_daemon_words(reason), name=name,
+                                                          fix=get_daemon_down_fix(reason, session_id))
     return make_banner(DAEMON_DOWN_BANNER_TITLE, body)
 
 
@@ -4201,16 +4219,17 @@ SERVICE_PIDNS_NAME = "service.pidns"
 def _is_service_running(session_id: str) -> "bool | None":
     """Is something running that supervises this chat's Probe daemon: the Probe service (the process its `service.lock`
     names, `<pid> <start>`, in any machine folder of `service_root()`), or an older tap's own watcher of this chat
-    (`tap watch`, its pid file)? True when one is; False only when each is known gone; None when it can't tell (no pid
-    check on Windows, an unreadable service folder or lock, a start time it can't read, a pid namespace that hides
-    the process): no "the Probe service isn't running" on a guess."""
-    if os.name == "nt":
-        return None
+    (`tap watch`, its pid file)? True when one is; False only when each is known gone; None when it can't tell (a
+    watcher on Windows, where no pid check is safe; an unreadable service folder or lock, a start time it can't read,
+    a pid namespace that hides the process): no "the Probe service isn't running" on a guess. On Windows the Probe
+    service is known not to run: it never runs there (service-only D16)."""
+    folders: "list[Path]" = []  # on Windows: none
     try:
-        root = service_root()  # `_home()` raises RuntimeError with no HOME and no passwd entry
-        folders = [root, *(p for p in root.iterdir() if p.is_dir())]
+        if os.name != "nt":
+            root = service_root()  # `_home()` raises RuntimeError with no HOME and no passwd entry
+            folders = [root, *(p for p in root.iterdir() if p.is_dir())]
     except FileNotFoundError:
-        folders = []  # no service ever ran here as this user
+        pass  # no service ever ran here as this user
     except (OSError, RuntimeError):
         return None
     pid_files = [folder / SERVICE_LOCK_NAME for folder in folders]
@@ -4223,7 +4242,8 @@ def _is_service_running(session_id: str) -> "bool | None":
         pass  # no watcher folder: no watcher
     except OSError:
         answers.append(None)  # a watcher it can't list may run: can't tell
-    answers += [_is_pid_file_alive(path) for path in pid_files]
+    # On Windows `os.kill(pid, 0)` would end the process: a watcher there can't be told.
+    answers += [None if os.name == "nt" else _is_pid_file_alive(path) for path in pid_files]
     return True if True in answers else (None if None in answers else False)
 
 
@@ -7081,6 +7101,8 @@ DAEMON_REASON_FIXES = {
     "disk_full": "free some disk space",
     DAEMON_SERVICE_DOWN: "run probe service start",
 }
+#: `get_daemon_fix` on Windows: no fix brings the Probe daemon there (`DAEMON_WINDOWS_FIX`).
+DAEMON_WINDOWS_HINT = "type /probe inline: no Probe daemon on Windows"
 
 
 def get_capture_fix(reason: str) -> str:
@@ -7130,7 +7152,9 @@ def get_capture_words(state: dict | None) -> "tuple[str, str]":
 
 def get_daemon_fix(reason: "str | None", session_id: "str | None" = None) -> str:
     """How to fix a daemon reason; an unknown one points at doctor. `/probe on` for chat `session_id` when that
-    brings it back (`can_probe_on_restart`, B6)."""
+    brings it back (`can_probe_on_restart`, B6); none on Windows, where the Probe daemon never runs (F4)."""
+    if os.name == "nt":
+        return DAEMON_WINDOWS_HINT
     if session_id and can_probe_on_restart(session_id, reason):
         return PROBE_ON_RESTART_FIX
     return DAEMON_REASON_FIXES.get(reason or "", "see probe doctor")

@@ -88,6 +88,11 @@ export const DAEMON_REASON_WORDS: Readonly<Record<string, string>> = {
 export const RESTART_FIX = "send its logs with `npx -y probe-research@latest doctor --send`";
 /** `session_marker.PROBE_ON_RESTART_FIX`: with the Probe service up, `/probe on` brings the chat back (B6, `canProbeOnRestart`). */
 export const PROBE_ON_RESTART_FIX = "type `/probe on` to restart it";
+/** `session_marker.DAEMON_WINDOWS_FIX`: the fix on Windows, for every reason: the Probe service, and so the Probe
+ * daemon, never runs there (service-only D16), so neither `/probe on` nor `doctor --send` brings it back (F4). */
+export const DAEMON_WINDOWS_FIX = "none on Windows, where the Probe daemon doesn't run (it runs on macOS and Linux)";
+/** `session_marker._PROBE_ON_HANDBACKS[0]`: the researcher's line's way back, left off on Windows. */
+const PROBE_ON_HANDBACK = "; `/probe on` hands back once the Probe daemon is fixed";
 /** `session_marker._REVIVED_REASONS` and `_KEPT_DOWN_ENDS` (B6). */
 const REVIVED_REASONS: readonly string[] = [DaemonReason.NotStarted, DaemonReason.Expired, DaemonReason.Error];
 const KEPT_DOWN_ENDS: readonly string[] = ["refused", "dropped"];
@@ -119,17 +124,23 @@ export function describeWaitingRuns(names: readonly string[]): string {
 
 /** `session_marker.make_daemon_down_line`: the researcher's line while the Probe daemon is down, for `reason`
  * (a `DAEMON_REASON_WORDS` key; an unknown one reads as not running, with the restart's fix). With `sessionId` and
- * `deps`, `/probe on` is the fix when that brings the chat back (`canProbeOnRestart`, B6). */
+ * `deps`, `/probe on` is the fix when that brings the chat back (`canProbeOnRestart`, B6); `DAEMON_WINDOWS_FIX` on
+ * Windows. */
 export function makeDaemonDownLine(
   reason: string | null, names: readonly string[], sessionId?: string, deps?: OutageDeps,
 ): string {
+  const isWindows = (deps?.platform ?? process.platform) === "win32";
   const values: Record<string, string> = {
     reason: DAEMON_REASON_WORDS[reason ?? ""] ?? DAEMON_REASON_WORDS[DaemonReason.NotStarted],
     waiting: describeWaitingRuns(names),
-    fix: sessionId && deps && canProbeOnRestart(sessionId, reason, deps)
-      ? PROBE_ON_RESTART_FIX : DAEMON_FIXES[reason ?? ""] ?? RESTART_FIX,
+    fix: isWindows ? DAEMON_WINDOWS_FIX
+      : sessionId && deps && canProbeOnRestart(sessionId, reason, deps)
+        ? PROBE_ON_RESTART_FIX : DAEMON_FIXES[reason ?? ""] ?? RESTART_FIX,
   };
-  return DAEMON_STOPPED_TEXT.replace(/\{(reason|waiting|fix)\}/g, (_match, key: string) => values[key]);
+  // `session_marker._drop_handback`: no `/probe on` way back on Windows, where none comes (F4); on the template, so a
+  // run's name is never cut.
+  const text = isWindows ? DAEMON_STOPPED_TEXT.replace(PROBE_ON_HANDBACK, "") : DAEMON_STOPPED_TEXT;
+  return text.replace(/\{(reason|waiting|fix)\}/g, (_match, key: string) => values[key]);
 }
 
 /** `session_marker.WAITING_SUFFIX`: `<sid>.waiting` lists this chat's runs that wait on this machine for its project,
@@ -588,10 +599,11 @@ function readServicePidns(deps: OutageDeps, path: string, parts: string[]): stri
 }
 
 /** `session_marker._is_service_running`: true when the Probe service or an older tap's watcher of this chat runs,
- * false only when each is known gone, null when it can't tell (Windows, an unreadable folder, a start it can't read). */
+ * false only when each is known gone, null when it can't tell (a watcher on Windows, an unreadable folder, a start it
+ * can't read). On Windows the Probe service is known not to run: it never runs there (service-only D16). */
 function isServiceRunning(sessionId: string, deps: OutageDeps): boolean | null {
-  if (deps.platform === "win32") return null;
-  const folders = serviceFolders(deps);
+  const isWindows = deps.platform === "win32";
+  const folders = isWindows ? [] : serviceFolders(deps);
   if (folders === null) return null;
   const files = folders.map((folder) => join(folder, SERVICE_LOCK_NAME));
   const watchers = watcherDir(deps.platform, deps.env);
@@ -602,7 +614,8 @@ function isServiceRunning(sessionId: string, deps: OutageDeps): boolean | null {
     // No watcher folder: no watcher. One it can't list may hold a running watcher: can't tell.
     if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") answers.push(null);
   }
-  answers.push(...files.map((path) => isPidFileAlive(deps, path)));
+  // No pid check on Windows (Python's `os.kill(pid, 0)` would end the process): a watcher there can't be told.
+  answers.push(...files.map((path) => (isWindows ? null : isPidFileAlive(deps, path))));
   return answers.includes(true) ? true : answers.includes(null) ? null : false;
 }
 
