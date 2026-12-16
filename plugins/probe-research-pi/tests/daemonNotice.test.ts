@@ -12,6 +12,7 @@ import {
   DaemonStatus,
   getDaemonOutage,
   isDaemonStarting,
+  needsPerson,
   realOutageDeps,
   type DaemonNoticeDeps,
 } from "../src/core/daemonNotice.js";
@@ -138,8 +139,9 @@ const CASE_SID = "outage-case";
 
 interface OutageCase {
   name: string;
-  lease?: { reason?: string; expires_in: number; renewed_ago?: number };
+  lease?: { reason?: string; expires_in: number; renewed_ago?: number; pid?: "alive" | "dead" | "huge" };
   stamp?: { state: string; ago: number };
+  update_hold_released_ago?: number;
   state_ago?: number;
   update_hold_ago?: number;
   update_hold_owner?: "alive" | "dead" | "reused" | "none" | "unreadable";
@@ -152,6 +154,7 @@ interface OutageCase {
   service_pidns?: "own" | "other" | "stale";
   key_held?: boolean;
   expect: string | null;
+  needs_person?: boolean;
 }
 
 describe("getDaemonOutage", () => {
@@ -190,7 +193,8 @@ describe("getDaemonOutage", () => {
     write(join(sessions, `${CASE_SID}.state`), "daemon", c.state_ago ?? 0);
     if (c.lease) {
       write(join(sessions, `${CASE_SID}.writer`), JSON.stringify({
-        v: 1, writer: "daemon", pid: 1, expires_at: at + c.lease.expires_in,
+        v: 1, writer: "daemon", pid: c.lease.pid ? { alive: process.pid, dead: DEAD_PID, huge: 2 ** 31 }[c.lease.pid] : 1,
+        expires_at: at + c.lease.expires_in,
         renewed_at: at - (c.lease.renewed_ago ?? 0), reason: c.lease.reason ?? null,
       }));
     }
@@ -205,6 +209,7 @@ describe("getDaemonOutage", () => {
       }
       write(join(service, c.update_hold_name ?? "workers.hold"), JSON.stringify(hold), c.update_hold_ago);
     }
+    if (c.update_hold_released_ago !== undefined) write(join(service, "workers.released"), "", c.update_hold_released_ago);
     if (c.handover_ask_ago !== undefined) write(join(state, "daemon", `${CASE_SID}.handover`), "", c.handover_ask_ago);
     if (c.service_pid) write(join(service, "service.lock"), `${lines[c.service_pid]}\n`);
     // `/proc/self/ns/pid` reads the case's namespace (a sandbox's own /proc: `pid_namespace`), whatever runs the test.
@@ -246,7 +251,11 @@ describe("getDaemonOutage", () => {
     };
     const deps = { ...real, readLink, listDir, readFileSync: readHold, now: () => at * 1000 };
     expect(getDaemonOutage(CASE_SID, deps)).toBe(c.expect);
-    // The footer's rule is the notices' (`isDaemonStarting`, `is_daemon_starting`).
-    expect(isDaemonStarting(CASE_SID, deps)).toBe(c.lease === undefined && c.expect === null && Boolean(c.key_held));
+    // The footer's rule is the notices' (`isDaemonStarting`, `is_daemon_starting`): no worker holds the lease (none,
+    // or one released `stopped`: D1b).
+    const isUnheld = c.lease === undefined || c.lease.reason === "stopped";
+    expect(isDaemonStarting(CASE_SID, deps)).toBe(isUnheld && c.expect === null && Boolean(c.key_held));
+    // D7: whether an auto chat switches for this outage.
+    if (c.needs_person !== undefined) expect(needsPerson(CASE_SID, c.expect, deps)).toBe(c.needs_person);
   });
 });

@@ -54,7 +54,6 @@ export const DAEMON_DEGRADED_NOTICE =
 export const DaemonReason = {
   NotStarted: "not-started",
   Expired: "expired",
-  Stopped: "stopped",
   Gateway: "gateway",
   Budget: "budget",
   Unauthorized: "unauthorized",
@@ -63,11 +62,20 @@ export const DaemonReason = {
   ServiceDown: "service_down",
 } as const;
 
+/** `session_marker.LEASE_STOPPED`: a lease its worker released when it let go of the chat for good. No worker holds
+ * it then: it reads as `not-started` (D1b). */
+export const LEASE_STOPPED = "stopped";
+
+/** `session_marker.DAEMON_RESTART_REASONS`, `gateway` included (its worker retries only while something runs it, R38):
+ * `service_down` instead while nothing supervises the worker (D6). */
+const RESTART_REASONS: readonly string[] = [
+  DaemonReason.NotStarted, DaemonReason.Expired, DaemonReason.Error, DaemonReason.Gateway,
+];
+
 /** `session_marker.DAEMON_REASON_WORDS`. */
 export const DAEMON_REASON_WORDS: Readonly<Record<string, string>> = {
   [DaemonReason.NotStarted]: "not running",
   [DaemonReason.Expired]: "not responding",
-  [DaemonReason.Stopped]: "stopped",
   [DaemonReason.Gateway]: "unable to reach its model",
   [DaemonReason.Budget]: "out of budget",
   [DaemonReason.Unauthorized]: "not authorized",
@@ -76,18 +84,20 @@ export const DAEMON_REASON_WORDS: Readonly<Record<string, string>> = {
   [DaemonReason.ServiceDown]: "not running because the Probe service isn't running",
 };
 
-/** `session_marker.DAEMON_FIXES`: the fix for each reason the Probe daemon is down (daemon-files-runs D15; one
+/** `session_marker._RESTART_FIX`: with the Probe service up, nothing brings a dropped chat's Probe daemon back yet. */
+export const RESTART_FIX = "send its logs with `npx -y probe-research@latest doctor --send`";
+
+/** `session_marker.DAEMON_FIXES`: the fix for each reason the Probe daemon is down (daemon-resume-false-outage D4; one
  * owner, D24). Byte for byte the Python table (`agent/tests/test_companion_pi_parity.py`). */
 export const DAEMON_FIXES: Readonly<Record<string, string>> = {
-  [DaemonReason.NotStarted]: "`npx -y probe-research@latest service start` brings the Probe daemon back when the Probe service was down (when the service is up it already retries the Probe daemon by itself, up to 30 min between tries); `npx -y probe-research@latest doctor` says why, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
-  [DaemonReason.Expired]: "`npx -y probe-research@latest service start` brings the Probe daemon back when the Probe service was down (when the service is up it already retries the Probe daemon by itself, up to 30 min between tries); `npx -y probe-research@latest doctor` says why, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
-  [DaemonReason.Stopped]: "`npx -y probe-research@latest service start` brings the Probe daemon back when the Probe service was down (when the service is up it already retries the Probe daemon by itself, up to 30 min between tries); `npx -y probe-research@latest doctor` says why, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
-  [DaemonReason.Error]: "`npx -y probe-research@latest service start` brings the Probe daemon back when the Probe service was down (when the service is up it already retries the Probe daemon by itself, up to 30 min between tries); `npx -y probe-research@latest doctor` says why, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
-  [DaemonReason.Unauthorized]: "approve a new key with `npx -y probe-research@latest install --yes --json --who-records daemon --directed`; a Probe daemon that gave up comes back only when the chat's switch moves, so then type `/probe on`",
-  [DaemonReason.Gateway]: "none needed: the Probe daemon retries and takes over again by itself once its model answers; if it lasts, check this machine's network",
-  [DaemonReason.DiskFull]: "free disk space on this machine; the Probe service then retries the Probe daemon by itself (up to 30 min between tries)",
+  [DaemonReason.NotStarted]: RESTART_FIX,
+  [DaemonReason.Expired]: RESTART_FIX,
+  [DaemonReason.Error]: RESTART_FIX,
+  [DaemonReason.Unauthorized]: "approve a new key with `npx -y probe-research@latest install --yes --json --who-records daemon --directed`, then type `/probe on`",
+  [DaemonReason.Gateway]: "none needed, it retries by itself once its model answers",
+  [DaemonReason.DiskFull]: "free disk space, then it retries by itself",
   [DaemonReason.Budget]: "none needed: this chat switches to inline by itself while the team's Probe daemon allowance is spent",
-  [DaemonReason.ServiceDown]: "`npx -y probe-research@latest service start` starts the Probe service, which starts the Probe daemon; `npx -y probe-research@latest doctor` says why it stopped, and `npx -y probe-research@latest doctor --send` sends the Probe team a report",
+  [DaemonReason.ServiceDown]: "run `npx -y probe-research@latest service start`",
 };
 
 /** `session_marker.NONE_WAITING`: how a text says no run waits yet. */
@@ -108,7 +118,7 @@ export function makeDaemonDownLine(reason: string | null, names: readonly string
   const values: Record<string, string> = {
     reason: DAEMON_REASON_WORDS[reason ?? ""] ?? DAEMON_REASON_WORDS[DaemonReason.NotStarted],
     waiting: describeWaitingRuns(names),
-    fix: DAEMON_FIXES[reason ?? ""] ?? DAEMON_FIXES[DaemonReason.Expired],
+    fix: DAEMON_FIXES[reason ?? ""] ?? RESTART_FIX,
   };
   return DAEMON_STOPPED_TEXT.replace(/\{(reason|waiting|fix)\}/g, (_match, key: string) => values[key]);
 }
@@ -222,7 +232,7 @@ export function daemonStatus(
     return { status: DaemonStatus.Degraded, reason: DaemonReason.NotStarted };
   }
   const { v, writer, expires_at: expiresAt, reason } = lease as Record<string, unknown>;
-  if (v !== LEASE_VERSION || writer !== LEASE_WRITER || typeof expiresAt !== "number") {
+  if (v !== LEASE_VERSION || writer !== LEASE_WRITER || typeof expiresAt !== "number" || reason === LEASE_STOPPED) {
     return { status: DaemonStatus.Degraded, reason: DaemonReason.NotStarted };
   }
   if (typeof reason === "string" && reason) {
@@ -455,11 +465,17 @@ function readLease(sessionId: string, deps: OutageDeps): Record<string, unknown>
   return toFinite(lease.expires_at) === null ? null : lease;
 }
 
-/** `session_marker.daemon_status`'s reason for a chat in the `daemon` state: null while live. */
-function getLeaseReason(lease: Record<string, unknown> | null, deps: OutageDeps, at: number): string | null {
-  if (lease === null) return DaemonReason.NotStarted;
+/** `session_marker.daemon_status`'s reason for a chat in the `daemon` state: null while live. No worker holds a lease
+ * released `stopped` (D1b), nor a hand-over whose successor the service then gave up on (D3): `not-started`. */
+function getLeaseReason(
+  sessionId: string, lease: Record<string, unknown> | null, deps: OutageDeps, at: number,
+): string | null {
+  if (lease === null || lease.reason === LEASE_STOPPED) return DaemonReason.NotStarted;
   if (lease.reason === DAEMON_HANDOVER) {
     const released = toFinite(lease.renewed_at || lease.expires_at) ?? 0;
+    const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
+    const isGivenUp = stamp !== null && (stamp.state === WorkerState.GaveUp || stamp.state === WorkerState.CrashLoop);
+    if (isGivenUp && stamp.atMs / 1000 >= released) return DaemonReason.NotStarted;
     if (at - released > DAEMON_HANDOVER_STALE_S) {
       const { up, ended } = updateHold(deps, at);
       if (!up && at - Math.max(released, ended) > DAEMON_HANDOVER_STALE_S) return DaemonReason.Expired;
@@ -570,13 +586,41 @@ function isServiceRunning(sessionId: string, deps: OutageDeps): boolean | null {
   if (folders === null) return null;
   const files = folders.map((folder) => join(folder, SERVICE_LOCK_NAME));
   const watchers = watcherDir(deps.platform, deps.env);
+  const answers: (boolean | null)[] = [];
   try {
     files.push(...deps.listDir(watchers).filter((name) => name.endsWith(`-watcher-${sessionId}.pid`)).map((name) => join(watchers, name)));
-  } catch {
-    // no watcher folder: none
+  } catch (err) {
+    // No watcher folder: no watcher. One it can't list may hold a running watcher: can't tell.
+    if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") answers.push(null);
   }
-  const answers = files.map((path) => isPidFileAlive(deps, path));
+  answers.push(...files.map((path) => isPidFileAlive(deps, path)));
   return answers.includes(true) ? true : answers.includes(null) ? null : false;
+}
+
+/** `session_marker.WORKER_CRASH_BACKOFF_S` and `WORKER_LIBS_RETRY_S`: an `exited` worker's restart waits. */
+const WORKER_CRASH_BACKOFF_S = 30;
+const WORKER_LIBS_RETRY_S = 300;
+
+/** `session_marker._is_lease_worker_gone` (R38): the lease's worker (its `pid`) is known gone where this one's pids
+ * are the truth (`isGoneHere`), and no next one comes (never over `gave_up`/`crash_loop`): none held (`isWorkerHeld`),
+ * none in an update's hand-over grace after its hold, none the service restarts (`exited` after the lease, within the
+ * grace and its longest wait). A missing or odd pid, Windows or a process it can't see reads as still there. */
+function isLeaseWorkerGone(sessionId: string, lease: Record<string, unknown> | null, deps: OutageDeps, at: number): boolean {
+  const pid = lease?.pid;
+  if (deps.platform === "win32" || typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1 || pid >= 2 ** 31) {
+    return false;
+  }
+  const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
+  const isGivenUp = stamp !== null && (stamp.state === WorkerState.GaveUp || stamp.state === WorkerState.CrashLoop);
+  const written = typeof lease?.renewed_at === "number" ? lease.renewed_at : 0;
+  const stampAt = stamp === null ? 0 : stamp.atMs / 1000;
+  const wait = DAEMON_START_GRACE_MS / 1000 + Math.max(2 * WORKER_CRASH_BACKOFF_S, WORKER_LIBS_RETRY_S);
+  const restarts = stamp?.state === WorkerState.Exited && stampAt >= written && at - stampAt >= 0 && at - stampAt <= wait;
+  const sinceHold = at - updateHold(deps, at).ended;
+  const isComing = isWorkerHeld(sessionId, deps, at) || (sinceHold >= 0 && sinceHold <= DAEMON_HANDOVER_STALE_S) || restarts;
+  if (!isGivenUp && isComing) return false; // its next worker comes
+  const path = join(deps.sessionsDir, `${sessionId}${LEASE_SUFFIX}`);
+  return isProcessAlive(deps, pid, null) === false && isGoneHere(deps, path, [String(pid)]) === false;
 }
 
 /** `session_marker._is_successor_starting`: the lease is a previous worker's and the service asked for a new one
@@ -597,18 +641,42 @@ function isSuccessorStarting(sessionId: string, lease: Record<string, unknown> |
 export function getDaemonOutage(sessionId: string, deps: OutageDeps): string | null {
   const at = deps.now() / 1000;
   const lease = readLease(sessionId, deps);
-  const reason = getLeaseReason(lease, deps, at);
-  if (reason === null || reason === DAEMON_HANDOVER) return null;
+  const leaseReason = getLeaseReason(sessionId, lease, deps, at);
+  if (leaseReason === null || leaseReason === DAEMON_HANDOVER) return null;
+  let reason = leaseReason || DaemonReason.Expired;
   if (reason === DaemonReason.NotStarted) {
     if (isWorkerOnItsWay(sessionId, deps, at)) return null;
-    if (isWorkerStarting(sessionId, deps, at) === null && isServiceRunning(sessionId, deps) === false) {
-      return DaemonReason.ServiceDown;
-    }
-    const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
-    return companionKeyHeld(keyDeps) ? DaemonReason.NotStarted : DaemonReason.Unauthorized;
+  } else if (isSuccessorStarting(sessionId, lease, deps, at)) {
+    return null;
+  } else if (reason === DaemonReason.Gateway && isLeaseWorkerGone(sessionId, lease, deps, at)) {
+    reason = DaemonReason.NotStarted; // R38: no worker is left to retry its model
   }
-  if (isSuccessorStarting(sessionId, lease, deps, at)) return null;
-  return reason || DaemonReason.Expired;
+  if (RESTART_REASONS.includes(reason) && isServiceRunning(sessionId, deps) === false) return DaemonReason.ServiceDown;
+  const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
+  if (reason === DaemonReason.NotStarted && !companionKeyHeld(keyDeps)) return DaemonReason.Unauthorized;
+  return reason;
+}
+
+/** `session_marker.needs_person`: can this chat's Probe daemon come back from outage `reason` only through a person
+ * (D7)? A refused key, a full disk, the service down, a worker the service gave up on and `budget`: yes; a crash loop
+ * (the service keeps retrying, R30), a worker asked for after the lease within the grace, and `gateway` (its worker
+ * runs, R38): no;
+ * `not-started`, `expired`, `error` and an unknown reason: yes. */
+export function needsPerson(sessionId: string, reason: string | null, deps: OutageDeps): boolean {
+  const always: readonly string[] = [
+    DaemonReason.ServiceDown, DaemonReason.Unauthorized, DaemonReason.DiskFull, DaemonReason.Budget,
+  ];
+  if (reason !== null && always.includes(reason)) return true;
+  const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
+  if (stamp?.state === WorkerState.GaveUp) return true;
+  if (stamp?.state === WorkerState.CrashLoop) return false;
+  // Asked for after the lease: a retry began since the read, not the launch of the worker that just let go.
+  const at = deps.now() / 1000;
+  const lease = readLease(sessionId, deps);
+  if (isWorkerStarting(sessionId, deps, at) === true && (lease === null || isSuccessorStarting(sessionId, lease, deps, at))) {
+    return false;
+  }
+  return reason !== DaemonReason.Gateway;
 }
 
 /** `session_marker._is_worker_on_its_way`: the service asked for the worker within the grace, or (no stamp) the chat
@@ -622,11 +690,11 @@ function isWorkerOnItsWay(sessionId: string, deps: OutageDeps, at: number): bool
   return isWorkerHeld(sessionId, deps, at);
 }
 
-/** `session_marker.is_daemon_starting`: a chat with no lease yet is STARTING (no note) when `getDaemonOutage` reads
+/** `session_marker.is_daemon_starting`: a chat with no worker yet is STARTING (no note) when `getDaemonOutage` reads
  * no outage for it, with the daemon's key held. pi's footer reads it. */
 export function isDaemonStarting(sessionId: string, deps: OutageDeps): boolean {
   const at = deps.now() / 1000;
-  if (getLeaseReason(readLease(sessionId, deps), deps, at) !== DaemonReason.NotStarted) return false;
+  if (getLeaseReason(sessionId, readLease(sessionId, deps), deps, at) !== DaemonReason.NotStarted) return false;
   const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
   return companionKeyHeld(keyDeps) && isWorkerOnItsWay(sessionId, deps, at);
 }

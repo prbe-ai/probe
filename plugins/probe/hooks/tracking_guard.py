@@ -1518,12 +1518,12 @@ OUTAGE_LOOK_S = 30.0
 
 def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None":
     """The daemon profile's text for the agent while this chat's Probe daemon is down (daemon-files-runs B5, D15, D16;
-    Q3: an auto chat switches itself, a manual one tells the researcher), once per outage and waiting count. An auto
-    chat is told even with no run waiting (nobody records it until it switches); a manual one only once runs wait (the
-    researcher's line already names the fix). After a tool call it looks only when `<sid>.waiting` exists and it,
-    the lease or the worker stamp is newer than its last look (D25: a run just started waiting, the Probe daemon let
-    go or was asked for), or that look is OUTAGE_LOOK_S old: a chat with no run waiting costs one stat, one with runs
-    waiting four; at a prompt, always. Never raises."""
+    Q3: an auto chat switches itself when its Probe daemon needs a person, D7; a manual one tells the researcher),
+    once per outage and waiting count. An auto chat that switches is told even with no run waiting (nobody records
+    it until it switches); any other only once runs wait (the researcher's line already names the fix). After a tool
+    call it looks only when `<sid>.waiting` exists and it, the lease or the worker stamp is newer than its last look
+    (D25: a run just started waiting, the Probe daemon let go or was asked for), or that look is OUTAGE_LOOK_S old: a
+    chat with no run waiting costs one stat, one with runs waiting four; at a prompt, always. Never raises."""
     try:
         marker = _session_marker
         waiting = marker.get_waiting_path(session_id)
@@ -1552,18 +1552,21 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
         reason = marker.get_daemon_outage(session_id)
         names = marker.get_waiting_names(session_id)
         is_auto = marker.is_auto_chat(session_id)
-        # The chat's kind is in the key: a manual chat made auto mid-outage, nothing waiting, is told once it is auto.
-        # So is the stamp: an outage after the Probe daemon recorded again is a new one, told again, though no hook
-        # ran while it recorded.
-        key = "%s|%d|%s|%s" % (reason, len(names), "auto" if is_auto else "manual", stamp if reason is not None else "")
+        # D7: an auto chat switches only when its Probe daemon cannot come back without a person; else its runs wait.
+        should_switch = is_auto and reason is not None and marker.needs_person(session_id, reason)
+        # The chat's kind is in the key: a manual chat made auto mid-outage, nothing waiting, is told once it is auto;
+        # an auto chat whose outage turns into one that needs a person is told to switch. So is the stamp: an outage
+        # after the Probe daemon recorded again is a new one, told again, though no hook ran while it recorded.
+        kind = "switch" if should_switch else "auto" if is_auto else "manual"
+        key = "%s|%d|%s|%s" % (reason, len(names), kind, stamp if reason is not None else "")
         # One locked swap (`swap_waiting_told`): a prompt hook and a tool hook at once never both tell it. A prompt in
         # a healthy chat never told of an outage leaves no file behind.
         last = marker.swap_waiting_told(session_id, key, should_create=not is_prompt or reason is not None or bool(names))
         if reason is None or last is None or key == last:
             return None
-        if not names and not is_auto:
+        if not names and not should_switch:
             return None
-        return marker.make_daemon_down_agent_text(reason, names, is_auto)
+        return marker.make_daemon_down_agent_text(reason, names, is_auto, should_switch)
     except Exception:  # noqa: BLE001 -- an older marker, or an unwritable folder: the refusal still says it
         return None
 

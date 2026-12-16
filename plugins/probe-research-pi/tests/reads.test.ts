@@ -43,11 +43,28 @@ function status(state: string, reason = ""): void {
   writeFileSync(join(tmp, "reads", "status", `${SID}.json`), JSON.stringify({ state, reason, since: 1 }));
 }
 
+/** The Probe service runs: this test's HOME holds its lock, naming this live process (`<pid> <start>`). A `gateway`
+ * lease is itself only while something runs its worker (D6, R38); with no service it reads `service_down`. Without
+ * /proc (macOS) the start won't read, and a live pid reads as unknown: still no `service_down`. */
+function serviceUp(): void {
+  process.env.HOME = tmp;
+  const folder = join(tmp, ".local", "state", "probe", "service");
+  mkdirSync(folder, { recursive: true });
+  const stat = existsSync("/proc/self/stat") ? readFileSync("/proc/self/stat", "utf-8") : null;
+  const start = stat === null ? "1" : stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/)[19];
+  writeFileSync(join(folder, "service.lock"), `${process.pid} ${start}\n`);
+}
+
+const savedHome = process.env.HOME;
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "probe-reads-"));
   box = new Mailbox(join(tmp, "reads"), join(tmp, "sessions"), SID);
 });
-afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+afterEach(() => {
+  if (savedHome === undefined) delete process.env.HOME;
+  else process.env.HOME = savedHome;
+  rmSync(tmp, { recursive: true, force: true });
+});
 
 describe("pi delivery of the daemon's messages", () => {
   it("serves only a session whose reader wrote a status file", () => {
@@ -108,6 +125,7 @@ describe("pi delivery of the daemon's messages", () => {
 
   it("names a daemon whose lease was released for an outage", () => {
     status("ok");
+    serviceUp();
     mkdirSync(join(tmp, "sessions"), { recursive: true });
     writeFileSync(join(tmp, "sessions", `${SID}.state`), "daemon");
     writeFileSync(join(tmp, "sessions", `${SID}.writer`), JSON.stringify({ v: 1, writer: "daemon", reason: "gateway", expires_at: 0 }));
@@ -133,6 +151,7 @@ describe("pi delivery of the daemon's messages", () => {
 
   it("says one outage once, whichever of pi's two looks (the prompt's, the poller's) sees it first", () => {
     // Before: the prompt-time notice and the poller each said "not recording" for the same outage.
+    serviceUp();
     mkdirSync(join(tmp, "sessions"), { recursive: true });
     writeFileSync(join(tmp, "sessions", `${SID}.state`), "daemon");
     writeFileSync(join(tmp, "sessions", `${SID}.writer`), JSON.stringify({ v: 1, writer: "daemon", reason: "gateway", expires_at: 0 }));
@@ -154,7 +173,19 @@ describe("pi delivery of the daemon's messages", () => {
       JSON.stringify({ v: 1, writer: "daemon", reason: "stopped", expires_at: now - 3600, renewed_at: now - 3600 }));
     writeFileSync(join(tmp, "sessions", `${SID}.worker`), JSON.stringify({ state: "starting", at: now - 5 }));
     expect(box.daemonDown(now)).toBeNull();
-    expect(box.daemonDown(now + DAEMON_START_GRACE_S)).toBe("stopped");
+    // A `stopped` lease is no worker (D1b): past the grace it reads as one that never started, with its cause. This
+    // HOME runs no Probe service, so nothing would bring it back: `service_down` (D6), never `stopped`.
+    const saved = { home: process.env.HOME, config: process.env.XDG_CONFIG_HOME };
+    process.env.HOME = tmp;
+    process.env.XDG_CONFIG_HOME = join(tmp, "config");
+    try {
+      expect(box.daemonDown(now + DAEMON_START_GRACE_S)).toBe("service_down");
+    } finally {
+      for (const [key, value] of [["HOME", saved.home], ["XDG_CONFIG_HOME", saved.config]] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
     writeFileSync(join(tmp, "sessions", `${SID}.writer`),
       JSON.stringify({ v: 1, writer: "daemon", reason: "unauthorized", expires_at: now, renewed_at: now }));
     expect(box.daemonDown(now)).toBe("unauthorized");
