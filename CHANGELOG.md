@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.916.0
+
+- **A chat whose recording stopped comes back by itself.** When Probe stops recording a chat while its agent window
+  is still open, the chat's next prompt, tool call or turn end records it again (at most once every 30 seconds), and
+  typing `/probe on` restarts it at once, its daemon included. Text written while Probe was off for the chat is still
+  never sent, even if the Probe service was down when the switch moved. The status line note, `probe statusline show`
+  and `probe doctor` now say when and why recording stopped ("stopped at 11:51: the agent window that carried it
+  closed; type /probe on to restart it"); only doctor names the agent process.
+- **A chat Probe can bring back is no longer switched to inline.** While the Probe service runs, a chat whose Probe
+  daemon stopped (not started, lapsed or hit an error) stays with the daemon, and its fix reads "type `/probe on` to
+  restart it" instead of "send its logs". A chat the server refused for good, or whose transcript was swapped, still
+  asks for a person, as before.
+- **Asking an agent to stop a job on the team's GPUs now loads the compute-setup skill.** Its description names that ask, so the agent reads the skill's rule (stop someone else's job only through `probe compute disable --now`, after showing the dry run and getting the person's yes) before it acts. In an agent smoke, 2 of 3 agents that never loaded the skill suspended the Job with `kubectl`; with the new description 4 of 4 loaded it, ran only the dry run and asked.
+
 ## 0.915.0
 
 - **Queued writes keep going out while a network home is frozen.** The job's delivery service read the config file and the credential records in the home before each pass, so while an NFS home stopped answering it sent nothing, and the rank that logs waited at `finish()` for the whole outage (87 s in the cluster smoke). Those reads, the set-up of a new sender and the delivery-stall report now take the home's bound; while the home does not answer, the drain uses what the files said at the last answer (at most 5 minutes old). With no answer yet, the writes wait: they are never sent as if those files were empty.
