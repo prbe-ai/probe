@@ -83,6 +83,11 @@ class Controls:
     #: `{"text": a WAITING_* line, "other": the chat its transcript names (a UUID) or None}`, and
     #: `facts` with WAITING_REWRITTEN. None otherwise (it holds the claim, or it ended).
     waiting: dict | None = None
+    #: Set by a service that keeps every agent process of a chat (`RecorderHost._is_chat_over`): is the chat
+    #: over, no agent process carrying it any more? The loop asks before it ends the chat on its own clues
+    #: (its `.owner` gone, a quiet day, no reader left), since another process may carry it. None (an older
+    #: service): those clues end it, as before.
+    chat_over: object = None
 
     def claim(self, folder: str | None) -> None:
         """Published by the recorder's loop (`WatchConfig.claimed`)."""

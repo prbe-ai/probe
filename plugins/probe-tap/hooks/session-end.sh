@@ -1,16 +1,24 @@
 #!/usr/bin/env bash
-# SessionEnd hook — the session ended: the Probe service, which records it, finishes it.
+# SessionEnd hook — this agent process lets go of the session: the Probe service, which
+# records it, finishes it once no other agent process carries it.
 #
-# Touches the shutdown sentinel, then (`--wait`) asks the service to finish the
-# session (`tap finish`: its recorder's last pass and FINALIZE) and WAITS, bounded,
-# for that: returning at once let the agent exit first, and wherever the agent's
-# exit takes the machine with it (a container, a CI job, `claude -p` in a sandbox)
-# the delivery died with it. Nothing here signals a recorder (service-only task 15):
-# no `tap watch` records a session any more.
+# One chat id can run in two agent processes at once (`claude -r` from a worktree while
+# the first window runs). This process's `/exit`, `/clear` or `/resume` ends only its
+# share (daemon-resume-false-outage E3): `tap finish` names this agent process and the
+# reason, and the service drops that owner, then finishes the chat (its recorder's last
+# pass and FINALIZE, and the shutdown sentinel) only when none is left. With `--wait`
+# the hook WAITS, bounded, for that finish: returning at once let the agent exit first,
+# and wherever the agent's exit takes the machine with it (a container, a CI job,
+# `claude -p` in a sandbox) the delivery died with it. Nothing here signals a recorder
+# (service-only task 15): no `tap watch` records a session any more.
+#
+# No live service named by the session's `.hosted` marker (none records it; an older
+# tap's wrapper): the hook touches the shutdown sentinel itself, which ends whatever
+# records it, as before. `tap finish` does the same when no service answers it.
 #
 # ONE ENTRY: this script with `--wait`, under 20s in hooks.json (Claude Code). Codex has no
 # entry since tap 0.10.80: it reaches this script through the frozen probe-hooks shim.
-# Without the flag it touches the sentinel and returns at once.
+# Without the flag it asks and returns at once: the client goes on alone.
 #
 # CLAUDE CODE'S EXIT BUDGET IS NOT THE ENTRY'S TIMEOUT. At exit Claude Code
 # bounds the whole SessionEnd phase at CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS,
@@ -149,17 +157,14 @@ PID_FILE="${WATCHER_DIR}/${WATCHER_PREFIX}-watcher-${SESSION_ID}.pid"
 SHUTDOWN_FILE="${WATCHER_DIR}/${WATCHER_PREFIX}-watcher-${SESSION_ID}.shutdown"
 STOPPING_FILE="${WATCHER_DIR}/${WATCHER_PREFIX}-watcher-${SESSION_ID}.stopping"
 
-touch "$SHUTDOWN_FILE"
-
 # Nothing here signals a recorder (service-only task 15): the Probe service records the
-# session and finishes it (`tap finish` below). The shutdown sentinel above is a file the
-# service's recorder reads; an older tap's wrapper of this session reads it too.
+# session and finishes it (`tap finish` below). A watcher's pid file is no recorder's.
 rm -f "$PID_FILE" "$STOPPING_FILE" 2>/dev/null || true
 
 # `--wait`: stay until the service has finished the session, so the agent
 # cannot exit, and take a container down, before the FINALIZE leaves. Not on
 # `clear` or `resume`: the agent keeps running (and so does the delivery), and a
-# wait there would freeze the researcher's /clear.
+# wait there would freeze the researcher's /clear: those give the client a moment to send.
 WAITS=0
 [ -n "$DEADLINE" ] && [ "$REASON" != clear ] && [ "$REASON" != resume ] && WAITS=1
 
@@ -203,40 +208,66 @@ wait_while() {
     POLLER=""
 }
 
-# The Probe service records it (plan A2): the sentinel above ends its recorder
-# as it ends a `tap watch`, and `tap finish` waits for the last pass the same way.
-# The service finishes the session whether or not this client is still waiting,
-# so the deadline ends the client too: its start-up and the call's own timeout
-# never push the hook past its budget.
+# The Probe service records it (plan A2) when its `.hosted` marker names a live
+# process (the service; an off chat's own agent, which `tap finish` finds no
+# service for). The service finishes the session whether or not this client is
+# still waiting, so the deadline ends the client too: its start-up and the call's
+# own timeout never push the hook past its budget. Not the marker's: the service
+# writes and removes it (E5).
 HOSTED_FILE="${WATCHER_DIR}/${WATCHER_PREFIX}-watcher-${SESSION_ID}.hosted"
-if [ -s "$HOSTED_FILE" ]; then
-    if [ "$WAITS" = 1 ]; then
-        TAP_ROOT="${TAP_ROOT:-$(cd "$TAP_HOOKS_DIR/.." && pwd)}"
-        # On the interpreter session-start.sh ran the tap on (hooks/tap-python.sh):
-        # the one it remembered in the tap's state folder, a file read and no
-        # python start inside the exit budget. None remembered (an older tap
-        # started this session): `python3`, as before.
-        PY=""
-        TAP_HOOKS="$(cd "$TAP_HOOKS_DIR" && pwd)"
-        if [ -f "$TAP_HOOKS/tap-python.sh" ]; then
-            # shellcheck source=tap-python.sh
-            . "$TAP_HOOKS/tap-python.sh"
-            if [ -n "$REGISTRY_ENV" ]; then
-                PY=$(tap_python_cached "${TAP_PLUGIN_DIR:-}" || true)
-            else
-                PY=$(tap_python_cached "$(tap_state_dir "$SOURCE")" || true)
-            fi
-        fi
-        [ -n "$PY" ] || PY=python3
-        PROBE_TAP_SOURCE="$SOURCE" PYTHONPATH="$TAP_ROOT" "$PY" -m tap finish --session-id "$SESSION_ID" \
-            --wait "$WAIT_S" </dev/null >/dev/null 2>&1 &
-        FINISH=$!
-        wait_while kill -0 "$FINISH"
-        stop_helper "$FINISH" KILL
-        FINISH=""
-    fi
-    rm -f "$HOSTED_FILE" 2>/dev/null || true
+HOSTED_PID=""
+if [ -f "$HOSTED_FILE" ] && [ ! -L "$HOSTED_FILE" ] && [ -O "$HOSTED_FILE" ] && [ -s "$HOSTED_FILE" ]; then
+    IFS= read -r -n 32 HOSTED_PID <"$HOSTED_FILE" 2>/dev/null || true
+    HOSTED_PID="${HOSTED_PID%$'\r'}"
+    case "$HOSTED_PID" in '' | *[!0-9]*) HOSTED_PID="" ;; esac
+    { [ -n "$HOSTED_PID" ] && [ "$HOSTED_PID" -gt 1 ] && kill -0 "$HOSTED_PID" 2>/dev/null; } || HOSTED_PID=""
 fi
+if [ -z "$HOSTED_PID" ]; then
+    # Nothing live records it here: the sentinel ends whatever does (an older wrapper).
+    touch "$SHUTDOWN_FILE"
+    rm -f "$HOSTED_FILE" 2>/dev/null || true
+    exit 0
+fi
+TAP_ROOT="${TAP_ROOT:-$(cd "$TAP_HOOKS_DIR/.." && pwd)}"
+# On the interpreter session-start.sh ran the tap on (hooks/tap-python.sh):
+# the one it remembered in the tap's state folder, a file read and no
+# python start inside the exit budget. None remembered (an older tap
+# started this session): `python3`, as before.
+PY=""
+TAP_HOOKS="$(cd "$TAP_HOOKS_DIR" && pwd)"
+if [ -f "$TAP_HOOKS/tap-python.sh" ]; then
+    # shellcheck source=tap-python.sh
+    . "$TAP_HOOKS/tap-python.sh"
+    if [ -n "$REGISTRY_ENV" ]; then
+        PY=$(tap_python_cached "${TAP_PLUGIN_DIR:-}" || true)
+    else
+        PY=$(tap_python_cached "$(tap_state_dir "$SOURCE")" || true)
+    fi
+fi
+[ -n "$PY" ] || PY=python3
+# This agent process: the hook runs below it (the walk starts here), or below the
+# Probe service for a frozen hook shim (the caller it names, as session-start.sh).
+OWNER_FROM="$$"
+case "${PROBE_HOOK_PARENT_PID:-}" in '' | *[!0-9]*) ;; *) OWNER_FROM="$PROBE_HOOK_PARENT_PID" ;; esac
+FINISH_WAIT_S=0
+[ "$WAITS" = 1 ] && FINISH_WAIT_S="$WAIT_S"
+PROBE_TAP_SOURCE="$SOURCE" PYTHONPATH="$TAP_ROOT" nohup "$PY" -m tap finish --session-id "$SESSION_ID" \
+    --wait "$FINISH_WAIT_S" --reason "${REASON:-end}" --from-pid "$OWNER_FROM" </dev/null >/dev/null 2>&1 &
+FINISH=$!
+if [ "$WAITS" = 1 ]; then
+    wait_while kill -0 "$FINISH"
+    stop_helper "$FINISH" KILL
+elif [ -n "$DEADLINE" ]; then
+    # `clear`, `resume`: a moment for the client to find this agent process above the hook (its walk
+    # starts here) and send; then it goes on alone, bounded by its own call timeout, and /clear never waits.
+    polls=6
+    while [ "$polls" -gt 0 ] && kill -0 "$FINISH" 2>/dev/null && kill -0 "$DEADLINE" 2>/dev/null; do
+        sleep 0.05
+        polls=$((polls - 1))
+    done
+fi
+# Not waited on (the entry without `--wait`, or no budget left): it goes on alone.
+FINISH=""
 
 # Deliberately do NOT rm the shutdown sentinel here: a recorder still making its last
 # pass reads it. The next session-start for this session_id clears it.

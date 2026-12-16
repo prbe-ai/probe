@@ -1075,3 +1075,84 @@ def test_an_off_session_whose_last_batch_still_goes_gets_no_title_after_it(setup
     assert tapmain._run_durable_loop(config, storage) == 0
     assert any(key[0] == sid for key in wire.accepted)  # the pending batch went
     assert titles.count(sid) == 1  # its own delivery's try, refused; no idle retry while off
+
+
+# -- E2: the loop's own end clue asks the service when it is hosted ---------------------------------------------------
+
+
+@pytest.mark.parametrize("over", [False, True, None])
+def test_a_gone_owner_ends_the_chat_only_when_no_other_process_carries_it(setup, monkeypatch, over):
+    """Report 1: the `.owner` record names the latest agent process. Its exit while another window runs on the same
+    chat is no end: the service (`chat_over`) says so. True or no answer: the clue decides, as before."""
+    config, storage, _ = setup
+    config.chat_over = lambda: over
+    _owner_states(monkeypatch, {config.session_id: Owner.GONE})
+    _stop_after(monkeypatch, 5)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    assert config.shutdown_sentinel.exists() is (over is not False)
+
+
+def test_an_unknown_owner_quiet_for_a_day_goes_on_while_another_process_carries_it(setup, monkeypatch):
+    config, storage, _ = setup
+    config.chat_over = lambda: False
+    _owner_states(monkeypatch, {})
+    old = time.time() - tapmain.UNKNOWN_OWNER_QUIET_SECONDS - 60
+    os.utime(config.transcript_path, (old, old))
+    _stop_after(monkeypatch, 5)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    assert not config.shutdown_sentinel.exists()
+
+
+def test_a_reader_gone_goes_on_while_another_process_carries_it(setup, monkeypatch):
+    config, storage, _ = setup
+    config.chat_over = lambda: False
+    _owner_states(monkeypatch, {})
+    monkeypatch.setattr(tapmain, "ORPHAN_CHECK_EVERY_TICKS", 1)
+    readers = iter([True] + [False] * 100)
+    monkeypatch.setattr(tapmain, "_transcript_has_active_reader", lambda _path: next(readers))
+    _stop_after(monkeypatch, 5)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    assert not config.shutdown_sentinel.exists()
+
+
+def test_a_service_that_cannot_answer_leaves_the_clue_to_decide(setup, monkeypatch):
+    config, storage, _ = setup
+
+    def broken():
+        raise RuntimeError("no answer")
+
+    config.chat_over = broken
+    _owner_states(monkeypatch, {config.session_id: Owner.GONE})
+    _stop_after(monkeypatch, 50)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    assert config.shutdown_sentinel.exists()
+
+
+# -- E4: a hosted link ends the chat's registration only after a loop that ENDED it ------------------------------------
+
+
+def _ended_case(tmp_path, *, stop=False, pause=False, sentinel=False):
+    import threading
+
+    config = SimpleNamespace(stop=threading.Event(), pause=threading.Event(),
+                             shutdown_sentinel=tmp_path / "shutdown")
+    if stop:
+        config.stop.set()
+    if pause:
+        config.pause.set()
+    if sentinel:
+        config.shutdown_sentinel.touch()
+    return config
+
+
+@pytest.mark.parametrize(("case", "code", "ended"), [
+    ({"stop": True}, 0, True),  # its stop: the service ended the chat
+    ({"sentinel": True}, 0, True),  # its sentinel: the loop finalized it
+    ({}, 0, False),  # STOPPED: a ban, an off switch, a shutdown for another reason
+    ({}, 1, False),  # FAILED
+    ({"pause": True, "stop": True}, 0, False),  # PAUSED: the service restarts
+    ({"stop": True}, None, False),  # the loop crashed
+    ({"sentinel": True}, tapmain.EXIT_TRANSCRIPT_SWAPPED, False),  # a swapped transcript goes on in a new loop
+])
+def test_only_a_loop_that_ended_the_chat_ends_its_registration(tmp_path, case, code, ended):
+    assert tapmain._is_ended(_ended_case(tmp_path, **case), code) is ended

@@ -248,8 +248,8 @@ def test_no_home_no_error(codex):
 
 def _ensure(codex: dict, source: str) -> subprocess.CompletedProcess:
     prefix = "prbe-codex-tap" if source == "codex" else "probe-research-tap"
-    pid = Path("/tmp") / f"{prefix}-watcher-{SID}.pid"
-    pid.write_text(str(os.getpid()), encoding="utf-8")  # a live daemon: the hot path
+    pid = Path("/tmp") / f"{prefix}-watcher-{SID}.hosted"
+    pid.write_text(str(os.getpid()), encoding="utf-8")  # the service records it: the hot path (E6)
     try:
         return subprocess.run(
             ["/bin/bash", str(codex["tap"] / "hooks" / "ensure-daemon.sh")],

@@ -140,6 +140,17 @@ def find_verified_owner(start_pid: int, raw: str) -> Owner | None:
     return None
 
 
+def find_verified_process(raw: str) -> Owner | None:
+    """The process the service verified (`raw`, its pid) itself, while it runs: a hook that left before its
+    walk (`find_verified_owner`) still names it, as the service checked it for this event."""
+    if not raw.isdigit() or int(raw) <= 1:
+        return None
+    info = _proc(int(raw))
+    if info is None or info.zombie:
+        return None
+    return Owner(int(raw), info.start, next(iter(sorted(info.names)), "agent"))
+
+
 def record(session_id: str, start_pid: int) -> Owner | None:
     """Find the owner and write it where the daemon reads it; None if unknown.
 

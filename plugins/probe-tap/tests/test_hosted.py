@@ -14,6 +14,8 @@ import json
 import os
 import sqlite3
 import stat
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -1058,3 +1060,143 @@ def test_a_hosted_codex_wait_that_times_out_never_ends_its_session(tmp_path, mon
         assert sentinel.exists()
     finally:
         sentinel.unlink(missing_ok=True)
+
+
+# -- E3/E5: `tap finish` lets go of one agent process's share; the service owns the marker ----------------------------
+
+
+def test_record_writes_no_marker_when_the_service_wrote_it(tmp_path, monkeypatch):
+    """E5 (report 1, the late marker): the service writes `.hosted` before it answers, and removes it when the
+    recording ends. A client writing it after the answer could outlive a recorder that ended at once."""
+    monkeypatch.setenv(record_client.HOSTED_ENV, "1")
+    monkeypatch.setattr(record_client, "_call", lambda *a, **k: {"recording": True, "pid": os.getpid(),
+                                                                  "hosted_marker": True})
+    monkeypatch.setattr(cfg, "hosted_file", lambda sid: tmp_path / f"{sid}.hosted")
+    assert record_client.try_record(_args(tmp_path)) is True
+    assert not (tmp_path / "s-1.hosted").exists()
+
+
+class _Conn:
+    def __init__(self, answer):
+        self.answer, self.calls = answer, []
+        self.sock = argparse.Namespace(settimeout=lambda _s: None)
+
+    def call(self, method, params):
+        self.calls.append((method, params))
+        if isinstance(self.answer, BaseException):
+            raise self.answer
+        return self.answer
+
+    def close(self):
+        pass
+
+
+def _finish_args(sid="s-1", **kw):
+    return argparse.Namespace(session_id=sid, wait=0.0, reason=kw.get("reason", "exit"),
+                              from_pid=kw.get("from_pid", os.getpid()))
+
+
+def _finish(tmp_path, monkeypatch, answer, **kw):
+    conn = _Conn(answer) if answer is not None else None
+    monkeypatch.setattr(record_client, "_connection", lambda start, deadline: conn)
+    monkeypatch.setattr(cfg, "shutdown_sentinel", lambda sid: tmp_path / f"{sid}.shutdown")
+    monkeypatch.setattr(cfg, "hosted_file", lambda sid: tmp_path / f"{sid}.hosted")
+    owner = record_client.session_owner.Owner(pid=4242, start="77", name="claude")
+    monkeypatch.setattr(record_client.session_owner, "find_owner", lambda start: owner)
+    monkeypatch.delenv(record_client.session_owner.VERIFIED_PID_ENV, raising=False)
+    code = record_client.finish(_finish_args(**kw))
+    return code, conn
+
+
+def test_finish_names_this_agent_process_and_the_reason(tmp_path, monkeypatch):
+    code, conn = _finish(tmp_path, monkeypatch, {"recording": True, "finished": False, "over": False}, reason="clear")
+    assert code == 3
+    (_method, params), = conn.calls
+    assert params["owner"] == {"pid": 4242, "start_time": "77"} and params["reason"] == "clear"
+    assert not (tmp_path / "s-1.shutdown").exists(), "another window carries the chat: no sentinel"
+
+
+def test_finish_of_the_last_owner_leaves_the_sentinel_to_the_service(tmp_path, monkeypatch):
+    code, _ = _finish(tmp_path, monkeypatch, {"recording": True, "finished": True, "over": True})
+    assert code == 0
+    assert not (tmp_path / "s-1.shutdown").exists(), "the service writes it once the chat is over"
+
+
+@pytest.mark.parametrize("answer", [None, RuntimeError("unknown method")], ids=["no-service", "older-service"])
+def test_finish_with_no_service_answering_touches_the_sentinel_itself(tmp_path, monkeypatch, answer):
+    marker = tmp_path / "s-1.hosted"
+    marker.write_text("1")  # names no service
+    code, _ = _finish(tmp_path, monkeypatch, answer)
+    assert code == 1
+    assert (tmp_path / "s-1.shutdown").exists(), "an older wrapper of this chat never hears it ended"
+    assert not marker.exists()
+
+
+def test_finish_cut_short_after_it_went_out_writes_nothing(tmp_path, monkeypatch):
+    """The service has the call (its own finish goes on): the client's timeout is no reason to end the chat."""
+    code, _ = _finish(tmp_path, monkeypatch, TimeoutError("timed out"))
+    assert code == 1
+    assert not (tmp_path / "s-1.shutdown").exists()
+
+
+def test_finish_of_a_chat_the_service_does_not_record_touches_the_sentinel(tmp_path, monkeypatch):
+    code, _ = _finish(tmp_path, monkeypatch, {"recording": False, "finished": False})
+    assert code == 1
+    assert (tmp_path / "s-1.shutdown").exists()
+
+
+def test_finish_a_live_service_did_not_answer_in_time_ends_nothing(tmp_path, monkeypatch):
+    """A connect that timed out while the service records the chat for another window: no sentinel (every
+    recorder of the chat reads it), its owners' exits end it."""
+    monkeypatch.setattr(record_client, "hosted_pid", lambda sid: 4321)
+    marker = tmp_path / "s-1.hosted"
+    marker.write_text("4321")
+    code, _ = _finish(tmp_path, monkeypatch, None)
+    assert code == 1
+    assert not (tmp_path / "s-1.shutdown").exists() and marker.exists()
+
+
+def test_finish_whose_hook_left_before_the_walk_releases_nothing(tmp_path, monkeypatch):
+    """`.owner` names the latest window, maybe another one: a walk that cannot start asks nothing."""
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    monkeypatch.setattr(record_client.session_owner, "find_owner", lambda start: None)
+    monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: pytest.fail("read `.owner`"))
+    monkeypatch.delenv(record_client.session_owner.VERIFIED_PID_ENV, raising=False)
+    monkeypatch.setattr(record_client, "_ask_finish", lambda *a: pytest.fail("asked the service"))
+    monkeypatch.setattr(cfg, "shutdown_sentinel", lambda sid: tmp_path / f"{sid}.shutdown")
+    assert record_client.finish(_finish_args(from_pid=gone.pid)) == 1
+    assert not (tmp_path / "s-1.shutdown").exists()
+
+
+def test_finish_whose_verified_caller_is_gone_releases_nothing(tmp_path, monkeypatch):
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    monkeypatch.setattr(record_client.session_owner, "find_verified_owner", lambda start, verified: None)
+    monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: pytest.fail("read `.owner`"))
+    monkeypatch.setenv(record_client.session_owner.VERIFIED_PID_ENV, str(gone.pid))
+    monkeypatch.setattr(record_client, "_ask_finish", lambda *a: pytest.fail("asked the service"))
+    assert record_client.finish(_finish_args(from_pid=gone.pid)) == 1
+
+
+def test_finish_whose_hook_left_before_the_walk_releases_the_verified_process(tmp_path, monkeypatch):
+    """`/clear`: the hook's ~0.3 s ran out before the client walked up from it; the process the service verified
+    for this event still runs (the window that cleared): that one is released, at its own start time."""
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    window = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        conn = _Conn({"recording": True, "over": False})
+        monkeypatch.setattr(record_client, "_connection", lambda start, deadline: conn)
+        monkeypatch.setattr(cfg, "shutdown_sentinel", lambda sid: tmp_path / f"{sid}.shutdown")
+        monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: pytest.fail("read `.owner`"))
+        monkeypatch.setenv(record_client.session_owner.VERIFIED_PID_ENV, str(window.pid))
+        record_client.finish(_finish_args(from_pid=gone.pid, reason="clear"))
+        (_method, params), = conn.calls
+        started = record_client.session_owner._proc(window.pid).start
+        assert params["owner"] == {"pid": window.pid, "start_time": started}
+        assert params["reason"] == "clear"
+    finally:
+        window.kill()
+        window.wait()
+

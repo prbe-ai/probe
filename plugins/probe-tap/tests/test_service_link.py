@@ -439,3 +439,36 @@ def test_a_hosted_link_says_what_its_session_s_environment_allows(service, monke
     finally:
         link.stop()
     assert service.registers()[0]["report_env"] is False
+
+
+def test_a_link_thread_that_fails_on_its_own_ends_nothing(service):
+    """E4 (report 1): only its owner's `stop` ends the registration. A crash of the link's own thread is no end:
+    the chat's other agent process, or the service's guard, carries it on."""
+    _state("sid-crash", "daemon")
+    owner = {"pid": os.getpid(), "start_time": "123"}
+    calls = {"n": 0}
+
+    def owners():
+        calls["n"] += 1
+        if calls["n"] > 3:
+            raise RuntimeError("boom")
+        return owner
+
+    link = _link("sid-crash", owner=owners).start()
+    try:
+        assert _wait(lambda: not link._thread.is_alive(), 5.0), "the link did not fail"  # noqa: SLF001
+    finally:
+        link.stop()
+    assert service.registers(), service.calls
+    assert "session.end" not in service.methods(), "a failing link thread ended the chat"
+
+
+def test_a_stop_that_does_not_end_sends_no_session_end(service):
+    """Hosted, a loop that did not END (FAILED, STOPPED, PAUSED) stops its link with `end=False` (`tap.main`)."""
+    _state("sid-keep", "daemon")
+    link = _link("sid-keep", owner={"pid": os.getpid(), "start_time": "123"}).start()
+    try:
+        assert _wait(lambda: len(service.registers()) >= 1)
+    finally:
+        link.stop(end=False)
+    assert "session.end" not in service.methods()

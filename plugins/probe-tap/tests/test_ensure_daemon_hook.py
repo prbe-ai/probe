@@ -62,11 +62,13 @@ def hook_env(tmp_path):
     pid_path.unlink(missing_ok=True)
 
 
-def test_exits_without_spawning_when_a_daemon_is_alive(hook_env):
+def test_a_watcher_pid_file_naming_a_live_process_no_longer_counts_as_recorded(hook_env):
+    """E6 (daemon-resume-false-outage): nothing current writes a watcher's `.pid`, and an old one naming any
+    live pid kept every heal away for good. Only the service's `.hosted` marker says recorded."""
     hook_env["pid_path"].write_text(str(os.getpid()), encoding="utf-8")
     result = _run({"session_id": SID}, hook_env["env"])
     assert result.returncode == 0
-    assert not hook_env["spawn_log"].exists()
+    assert hook_env["spawn_log"].read_text(encoding="utf-8").strip() == "ran"
 
 
 def test_spawns_when_no_daemon_is_alive(hook_env):
@@ -119,7 +121,7 @@ def test_a_marker_from_an_older_tap_does_not_hold_back_the_new_one(hook_env, wri
     first = _run({"session_id": SID}, hook_env["env"])
     assert first.returncode == 0, first.stderr
     assert hook_env["spawn_log"].read_text(encoding="utf-8").count("ran") == 1
-    assert marker.read_text(encoding="utf-8") == "0.10.2"
+    assert marker.read_text(encoding="utf-8") == "0.10.2 retry 30", "the service did not take it: a retry hold"
     second = _run({"session_id": SID}, hook_env["env"])
     assert second.returncode == 0, second.stderr
     assert hook_env["spawn_log"].read_text(encoding="utf-8").count("ran") == 1, "this tap's own marker holds"
@@ -171,12 +173,19 @@ def test_a_live_service_recording_the_session_spawns_nothing(hook_env):
 
 def test_a_gone_service_is_started_again_without_the_ten_minute_wait(hook_env):
     """Its recorder's service crashed: the next prompt starts it again (it
-    resumes every session it recorded), a fresh heal marker or not."""
+    resumes every session it recorded), though a heal ten minutes back took it.
+    A heal that did not take it is tried again after its retry hold (E6)."""
+    (hook_env["state"] / "heal").mkdir()
+    (hook_env["state"] / "heal" / SID).write_text("", encoding="utf-8")  # a heal the service took, a minute ago
+    a_minute_ago = time.time() - 60
+    os.utime(hook_env["state"] / "heal" / SID, (a_minute_ago, a_minute_ago))
     marker = _hosted_marker(999999999)
     try:
         assert _run({"session_id": SID}, hook_env["env"]).returncode == 0
+        assert hook_env["spawn_log"].read_text(encoding="utf-8").count("ran") == 1
+        assert (hook_env["state"] / "heal" / SID).read_text(encoding="utf-8") == " retry 30"
         assert _run({"session_id": SID}, hook_env["env"]).returncode == 0
-        assert hook_env["spawn_log"].read_text(encoding="utf-8").count("ran") == 2
+        assert hook_env["spawn_log"].read_text(encoding="utf-8").count("ran") == 1, "held by its retry hold"
     finally:
         marker.unlink(missing_ok=True)
 
@@ -251,7 +260,7 @@ def test_a_failed_registration_is_tried_again_in_thirty_seconds(resume_env):
     _heal_does(resume_env, f"printf '{{\"pid\": 4343}}' > {resume_env['owner']}")
     assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
     assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
-    assert (_ran(resume_env), _marker(resume_env)) == (1, f"{NO_VERSION} retry")
+    assert (_ran(resume_env), _marker(resume_env)) == (1, f"{NO_VERSION} retry 30")
     stale = time.time() - 31
     os.utime(resume_env["state"] / "heal" / SID, (stale, stale))
     assert _run({"session_id": SID}, resume_env["env"]).returncode == 0
@@ -388,7 +397,7 @@ def _python_spy(tmp_path):
 
 def test_a_prompt_with_a_live_daemon_starts_no_python(hook_env, tmp_path):
     path, calls = _python_spy(tmp_path)
-    pid_path = Path("/tmp") / f"probe-research-tap-watcher-{HOT_SID}.pid"
+    pid_path = Path("/tmp") / f"probe-research-tap-watcher-{HOT_SID}.hosted"
     pid_path.write_text(str(os.getpid()), encoding="utf-8")
     try:
         result = _run({"session_id": HOT_SID, "prompt": 'say "session_id": "x"'}, {**hook_env["env"], "PATH": path})
@@ -444,7 +453,7 @@ def test_a_huge_prompt_stays_cheap_wherever_its_id_is(hook_env, tmp_path, size):
     """A pasted log before the id: the bash read is linear (a `${x#*pat}`
     here took 12 s at 120 KB), and past 256 KB the payload is parsed instead."""
     path, calls = _python_spy(tmp_path)
-    pid_path = Path("/tmp") / f"probe-research-tap-watcher-{BIG_SID}.pid"
+    pid_path = Path("/tmp") / f"probe-research-tap-watcher-{BIG_SID}.hosted"
     pid_path.write_text(str(os.getpid()), encoding="utf-8")
     try:
         payload = {"prompt": 'a "quoted" line\n' * (size // 16), "session_id": BIG_SID}
@@ -456,3 +465,54 @@ def test_a_huge_prompt_stays_cheap_wherever_its_id_is(hook_env, tmp_path, size):
         assert not hook_env["spawn_log"].exists(), "the live daemon was found either way"
     finally:
         pid_path.unlink(missing_ok=True)
+
+
+# -- E6: the heal's holds tell the truth (daemon-resume-false-outage, R35) -------------------------
+
+
+def _age_marker(env: dict, seconds: float) -> None:
+    then = time.time() - seconds
+    os.utime(env["state"] / "heal" / SID, (then, then))
+
+
+def test_a_refused_heal_backs_off_from_thirty_seconds_to_ten_minutes(hook_env):
+    """A heal stamps its retry hold before it runs; each one in a row the service did not take doubles it,
+    up to 600 s: a chat the service keeps refusing costs one ask every ten minutes, never one per prompt."""
+    holds = []
+    for _ in range(7):
+        assert _run({"session_id": SID}, hook_env["env"]).returncode == 0
+        holds.append(_marker(hook_env))
+        hold = int(holds[-1].rsplit(" ", 1)[1])
+        _age_marker(hook_env, hold - 2)
+        assert _run({"session_id": SID}, hook_env["env"]).returncode == 0  # still held
+        _age_marker(hook_env, hold + 1)
+    assert holds == [f"{NO_VERSION} retry {s}" for s in (30, 60, 120, 240, 480, 600, 600)]
+    assert _ran(hook_env) == 7
+
+
+def test_a_heal_cut_short_is_tried_again_after_thirty_seconds(hook_env):
+    """The prompt hook's 5 s budget can end the heal mid-way: its retry hold was stamped first."""
+    _heal_does(hook_env, "kill -9 $$")
+    assert _run({"session_id": SID}, hook_env["env"]).returncode == 0
+    assert _marker(hook_env) == f"{NO_VERSION} retry 30"
+    _age_marker(hook_env, 31)
+    assert _run({"session_id": SID}, hook_env["env"]).returncode == 0
+    assert _ran(hook_env) == 2
+
+
+def test_a_recording_dropped_right_after_a_heal_is_healed_at_the_next_prompt(hook_env):
+    """R35: the heal took (the service's marker names it), so ten minutes hold, but only while that marker
+    names a live pid. The service removes it when the recording ends: the next prompt heals at once."""
+    hosted = Path("/tmp") / f"probe-research-tap-watcher-{SID}.hosted"
+    _heal_does(hook_env, f"echo {os.getpid()} > {hosted}")
+    try:
+        assert _run({"session_id": SID}, hook_env["env"]).returncode == 0
+        assert _marker(hook_env) == NO_VERSION, "taken: the ten-minute marker"
+        assert _run({"session_id": SID}, hook_env["env"]).returncode == 0
+        assert _ran(hook_env) == 1, "recorded: the free check"
+        hosted.unlink()  # the recording ended (`RecorderHost._ended`)
+        _heal_does(hook_env, "")
+        assert _run({"session_id": SID}, hook_env["env"]).returncode == 0
+        assert _ran(hook_env) == 2, "a missing marker voids the ten-minute hold"
+    finally:
+        hosted.unlink(missing_ok=True)

@@ -2,7 +2,7 @@
 
     python -m tap record  --session-id S --cwd C (--transcript T | --transcript-dir D | --no-transcript) [--plugin-root R]
     python -m tap recording --session-id S
-    python -m tap finish  --session-id S [--wait SECONDS]
+    python -m tap finish  --session-id S [--wait SECONDS] [--reason R] [--from-pid PID]
 
 `record` (SessionStart, and `tap start`): ensures the service, then
 `session.record` with what `tap watch` would have been started with -- the
@@ -10,17 +10,24 @@ session's id, folder and transcript, this plugin folder (the service runs the
 newest one it is given), the session's mode, its agent process (`tap owner`'s
 record) and the environment variables a recorder reads (TAP_ENV, never the
 rest of the agent's environment). Exit 0: the service records it (and
-`cfg.hosted_file` names the service's pid). Anything else (exit 1: no service,
+`cfg.hosted_file` names the service's pid: the service writes it before it
+answers, E5; only an older service's answer, which does not say
+`hosted_marker`, has this client write it). Anything else (exit 1: no service,
 an older one, refused, PROBE_TAP_HOSTED=0): nothing records it, and the next
 prompt's heal asks again. Bounded: at most TOTAL_S, inside SessionStart's 10 s.
 
 `recording`: exit 0 when the service records the session now.
 
-`finish` (SessionEnd): the session ended; the service finishes it (its last
-pass and FINALIZE, as SIGTERM does to `tap watch`) and this waits up to
-`--wait` for that. Exit 0 when it finished, 1 when the service does not
-record it, 2 when it did not finish in time. The shutdown sentinel the hook
-touches first ends it too: this only adds the wait.
+`finish` (SessionEnd): the agent process running the hook (`--from-pid`
+walks up to it, as `tap owner` does; the one the service verified when it
+runs the hook) lets go of the chat, for `--reason` (`exit`, `clear`,
+`resume`, ...). The service finishes the chat (its last pass and FINALIZE,
+the shutdown sentinel) only when no other agent process carries it (E3), and
+this waits up to `--wait` for that. Exit 0 when it finished, 1 when the
+service does not record it, 2 when it did not finish in time, 3 when another
+agent process still carries it. No service answering (none runs, an older
+one that does not know the call): this touches the shutdown sentinel itself,
+which ends whatever records the chat, as the hook did before.
 
 Stdlib only; never raises.
 """
@@ -32,6 +39,7 @@ import contextlib
 import os
 import re
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -121,7 +129,8 @@ def _write_hosted(sid: str, pid: object) -> None:
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
         return
     path = cfg.hosted_file(sid)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    # Per thread: the service writes it from its loop while a recorder thread of it may write it too.
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     with contextlib.suppress(OSError):
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -212,7 +221,8 @@ def try_record(args) -> bool:
             time.sleep(0.25)
             answer = _call(Method.SESSION_RECORD, params, deadline=deadline, start=True)
         if isinstance(answer, dict) and answer.get("recording") is True:
-            _write_hosted(args.session_id, answer.get("pid"))
+            if answer.get("hosted_marker") is not True:
+                _write_hosted(args.session_id, answer.get("pid"))  # an older service writes none itself
             return True
         if isinstance(answer, dict) and answer.get("reason"):
             _say_refused(args.session_id, str(answer["reason"]))
@@ -253,13 +263,84 @@ def recording(args) -> int:
     return 0 if isinstance(answer, dict) and answer.get("recording") is True else 1
 
 
+#: `session.finish` was never answered: no service, or one that refused the call (an older one).
+_UNANSWERED = object()
+#: The agent process this SessionEnd comes from could not be found: nothing is released.
+_UNKNOWN = object()
+
+
+def _is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _finishing_owner(args) -> dict | None:
+    """The agent process this SessionEnd comes from: the one the service verified (it runs the hook), else
+    the nearest agent above `--from-pid`, else the chat's `.owner` record (the latest SessionStart's)."""
+    start = getattr(args, "from_pid", None)
+    found = None
+    if isinstance(start, int) and start > 1:
+        verified = os.environ.get(session_owner.VERIFIED_PID_ENV, "").strip()
+        found = (session_owner.find_verified_owner(start, verified) if verified
+                 else session_owner.find_owner(start))
+        if found is None and not _is_running(start):
+            # The hook left before the walk (`/clear` gives it ~0.3 s): the verified process itself, else
+            # nothing (`.owner` may name another window).
+            found = session_owner.find_verified_process(verified) if verified else None
+            if found is None:
+                return _UNKNOWN
+    found = found or session_owner._read(args.session_id)
+    return {"pid": found.pid, "start_time": found.start} if found is not None else None
+
+
+def _ask_finish(params: dict, deadline: float):
+    """`session.finish`'s answer; `_UNANSWERED` when no service took the call. A call cut short after it
+    went out (a timeout while the service finishes) is answered: the service has it."""
+    conn = _connection(False, deadline)
+    if conn is None:
+        return _UNANSWERED
+    try:
+        conn.sock.settimeout(max(0.1, deadline - time.monotonic()))
+        return conn.call(Method.SESSION_FINISH, params)
+    except OSError:
+        return None
+    except Exception:  # noqa: BLE001 -- an older service that does not know the call, a refusal
+        return _UNANSWERED
+    finally:
+        conn.close()
+
+
 def finish(args) -> int:
     wait = max(0.0, min(60.0, float(args.wait or 0)))
-    answer = _call(
-        Method.SESSION_FINISH, {"sid": args.session_id, "wait": wait}, deadline=time.monotonic() + wait + CALL_TIMEOUT_S
-    )
+    params = {"sid": args.session_id, "wait": wait}
+    owner = _finishing_owner(args)
+    if owner is _UNKNOWN:
+        return 1  # its own exit still lets go of the chat (the service watches it)
+    if owner is not None:
+        params.update(owner=owner, reason=str(getattr(args, "reason", None) or "end")[:32])
+    answer = _ask_finish(params, time.monotonic() + wait + CALL_TIMEOUT_S)
+    is_unanswered = answer is _UNANSWERED and hosted_pid(args.session_id) is None
+    if is_unanswered or (isinstance(answer, dict) and not answer.get("recording")
+                         and answer.get("over", True) is not False):
+        # No service records it (none answers and its marker names none), or the service says nothing
+        # does and the chat is over: the sentinel ends whatever does (an older wrapper), and the marker,
+        # naming no recording (an off chat's own agent; a chat with no transcript), goes. A live service
+        # that did not answer in time is not asked to end the chat: its owners' exits end it.
+        with contextlib.suppress(OSError):
+            cfg.shutdown_sentinel(args.session_id).touch()
+        with contextlib.suppress(OSError):
+            path = cfg.hosted_file(args.session_id)
+            if os.name == "nt" or path.lstat().st_uid == os.getuid():
+                path.unlink()
     if not isinstance(answer, dict) or not answer.get("recording"):
         return 1
+    if answer.get("over") is False:
+        return 3
     return 0 if answer.get("finished") else 2
 
 
@@ -275,6 +356,8 @@ def main(command: str, argv: list[str]) -> int:
         parser.add_argument("--within", type=float, default=None)
     if command == "finish":
         parser.add_argument("--wait", type=float, default=0.0)
+        parser.add_argument("--reason", default=None)
+        parser.add_argument("--from-pid", type=int, default=None)
     try:
         args = parser.parse_args(argv)
     except SystemExit:

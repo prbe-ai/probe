@@ -228,7 +228,8 @@ def test_tap_finish_takes_a_session_and_a_wait(monkeypatch):
     from tap import record_client
 
     calls = []
-    monkeypatch.setattr(record_client, "_call", lambda method, params, **kw: calls.append((method, params)) or
+    monkeypatch.setattr(record_client, "_ask_finish", lambda params, deadline: calls.append(params) or
                         {"recording": True, "finished": True})
+    monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: None)  # no `.owner` record: no owner
     assert record_client.main("finish", ["--session-id", SID, "--wait", "2.5"]) == 0
-    assert calls[0][1] == {"sid": SID, "wait": 2.5}
+    assert calls[0] == {"sid": SID, "wait": 2.5}

@@ -340,7 +340,10 @@ if PROBE_TAP_SOURCE="$SOURCE" PYTHONPATH="$PLUGIN_ROOT" \
     "${TRANSCRIPT_ARGS[@]}" </dev/null >>"$LOG_FILE" 2>&1; then
     echo "[$(date -u +%FT%TZ)] tap: the Probe service records this session (tap ${RUNNING_VER:-unknown})" >>"$LOG_FILE"
 else
-    rm -f "${WATCHER_DIR}/${WATCHER_PREFIX}-watcher-${SESSION_ID}.hosted" 2>/dev/null || true
+    # A marker naming the live service stays: it records this chat for another agent process (E5,
+    # the service removes it when that recording ends). Any other goes, so the next prompt heals.
+    _hf="${WATCHER_DIR}/${WATCHER_PREFIX}-watcher-${SESSION_ID}.hosted"
+    keep_hosted "$_hf" || rm -f "$_hf" 2>/dev/null || true
     echo "[$(date -u +%FT%TZ)] tap: the Probe service did not take this session; the next prompt asks again" >>"$LOG_FILE"
 fi
 

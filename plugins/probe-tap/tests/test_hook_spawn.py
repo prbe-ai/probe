@@ -359,8 +359,9 @@ def _hung_finish(tmp_path: Path) -> tuple[dict, Path]:
 
 
 def _hosted(session_id: str, prefix: str = "probe-research-tap") -> Path:
+    """A marker naming a live process of this user's (the hook asks `tap finish` only then, E3)."""
     marker = Path(f"/tmp/{prefix}-watcher-{session_id}.hosted")
-    marker.write_text("12345")
+    marker.write_text(str(os.getpid()))
     return marker
 
 
@@ -380,7 +381,7 @@ def test_a_hung_tap_finish_still_ends_inside_the_budget(tmp_path) -> None:
     try:
         elapsed = _session_end(session_id, "other", "--wait", env=_env(**path))
         assert _inside(elapsed, 1.1), f"took {elapsed:.2f}s; Claude Code cancels at 1.5s"
-        assert not marker.exists()
+        assert marker.exists(), "the service's marker is the service's (E5)"
         assert _gone(int(client.read_text()), timeout=2), "the hook left `tap finish` running"
     finally:
         _forget(session_id)
@@ -537,7 +538,7 @@ def test_the_hook_leaves_no_process_behind(tmp_path, case) -> None:
     if case == "no-session":
         payload = {}
     elif case == "hung-tap-finish":
-        hosted.write_text("12345")
+        hosted.write_text(str(os.getpid()))
         env.update(_fake_on_path(tmp_path, "python3", 'case "$*" in *"tap finish"*) exec sleep 60 ;; esac\nexec "$REAL" "$@"'))
     else:
         daemon = _fake_daemon_group(session_id, linger_s=0.2 if case == "daemon-done" else 60)

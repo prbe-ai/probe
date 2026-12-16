@@ -221,6 +221,36 @@ def _shutdown_observed(c: cfg.WatchConfig) -> bool:
     )
 
 
+def _is_ended(c: cfg.WatchConfig, code: int | None) -> bool:
+    """Hosted: did this loop end the chat (`hosted.ENDED`: its stop or its shutdown sentinel, not a pause, not
+    a swapped transcript)? Only then does its link end the chat's registration (E4)."""
+    return (code is not None and code != EXIT_TRANSCRIPT_SWAPPED and not _paused(c)
+            and (_is_set(getattr(c, "stop", None)) or c.shutdown_sentinel.exists()))
+
+
+def _is_set(event: object) -> bool:
+    return event is not None and bool(getattr(event, "is_set", lambda: False)())
+
+
+def _goes_on(c: cfg.WatchConfig, clue: str, said: set) -> bool:
+    """Hosted: the loop's own clue that the chat is over (`clue`) is not the end when the service says another
+    agent process still carries it (E2). Said once per clue. False: the clue ends it, as before (`tap watch`,
+    an older service, a service that cannot tell)."""
+    ask = getattr(c, "chat_over", None)
+    if ask is None:
+        return False
+    try:
+        over = ask()
+    except Exception:  # noqa: BLE001 -- cannot tell: the clue decides
+        return False
+    if over is not False:
+        return False
+    if clue not in said:
+        said.add(clue)
+        log.info("session %s: %s, but another agent process still carries it; recording goes on", c.session_id, clue)
+    return True
+
+
 def _paused(c: cfg.WatchConfig) -> bool:
     """Hosted, and told to leave without finishing (the service restarts)."""
     pause = getattr(c, "pause", None)
@@ -507,6 +537,7 @@ def main(argv: list[str] | None = None, *, hosted: object = None) -> int:
         claimed=getattr(hosted, "claim", None),
         waiting=getattr(hosted, "set_waiting", None),
         beat=getattr(hosted, "beat", None),
+        chat_over=getattr(hosted, "chat_over", None),
     )
 
     storage = Storage(cfg.state_db_path())
@@ -538,8 +569,9 @@ def main(argv: list[str] | None = None, *, hosted: object = None) -> int:
         if offer is not None:
             link = offer.link  # a newer one, after a take-back
         if link is not None:
-            # Handed over: the service's own registration goes on.
-            link.stop(end=code != handback.EXIT_HANDED_OVER)
+            # Handed over: the service's own registration goes on. Hosted, only a loop that ENDED ends it (E4):
+            # a failure, a stop for another reason or a pause is no end, and the service's guard tries again.
+            link.stop(end=_is_ended(config, code) if hosted is not None else code != handback.EXIT_HANDED_OVER)
         storage.close()
         log.info("tap exited")
 
@@ -868,6 +900,8 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
     journal = None
     tick = 0
     seen_reader = False
+    #: Clues of an end the service answered with "another agent process carries it" (`_goes_on`): said once.
+    carried: set = set()
     # (session, batch_seq) pairs a 409 already sent to reconciliation this run:
     # one receipts lookup per batch, not one per tick for a lasting conflict.
     reconciled_conflicts: set[tuple[str, int]] = set()
@@ -1259,12 +1293,14 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
             tick += 1
             owner = session_owner.state(c.session_id)
             if owner is session_owner.OwnerState.GONE:
-                log.info("session %s: its agent process is gone; finalizing", c.session_id)
-                c.shutdown_sentinel.touch()
-                continue
-            if owner is session_owner.OwnerState.ALIVE:
+                if not _goes_on(c, "its recorded agent process is gone", carried):
+                    log.info("session %s: its agent process is gone; finalizing", c.session_id)
+                    c.shutdown_sentinel.touch()
+                    continue
+            elif owner is session_owner.OwnerState.ALIVE:
                 session_owner.keep(c.session_id)
-            elif _quiet_for(c.transcript_path) >= UNKNOWN_OWNER_QUIET_SECONDS:
+            elif (_quiet_for(c.transcript_path) >= UNKNOWN_OWNER_QUIET_SECONDS
+                  and not _goes_on(c, "owner unknown and quiet for a day", carried)):
                 log.info("session %s: owner unknown and quiet for a day; finalizing", c.session_id)
                 c.shutdown_sentinel.touch()
                 continue
@@ -1272,7 +1308,7 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                 reader = _transcript_has_active_reader(c.transcript_path)
                 if reader:
                     seen_reader = True
-                elif reader is False and seen_reader:
+                elif reader is False and seen_reader and not _goes_on(c, "no process reads its transcript", carried):
                     c.shutdown_sentinel.touch()
                     continue
             empty_ticks = 0 if sent_bytes else empty_ticks + 1

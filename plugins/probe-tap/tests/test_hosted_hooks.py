@@ -271,8 +271,9 @@ def test_the_fast_path_requires_a_marker_of_this_users():
     another user cannot be made without privileges here, so the check itself
     is pinned."""
     text = (HOOKS / "ensure-daemon.sh").read_text()
-    # Not for a new agent process (NEW_OWNER), and otherwise only this user's marker, never a link.
-    assert 'if [ -z "$NEW_OWNER" ] && [ -f "$HOSTF" ] && [ ! -L "$HOSTF" ] && [ -O "$HOSTF" ] && [ -s "$HOSTF" ]; then' in text
+    # Only this user's marker, never a link (own_pid), and not for a new agent process (NEW_OWNER).
+    assert 'own_pid "$HOSTF"\nPID="$OWN_PID"\nif [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then\n' \
+        '    [ -z "$NEW_OWNER" ] && quiet_exit\n' in text
     # own_pid (every pid file and `.hosted` read), the `.owner` record and the heal marker: the same checks.
     assert '{ [ -f "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -s "$1" ]; } || return 0' in text
     assert '{ [ -f "$OWNF" ] && [ ! -L "$OWNF" ] && [ -O "$OWNF" ] && [ -s "$OWNF" ]; } || return 0' in text
@@ -408,3 +409,22 @@ def test_a_version_record_that_is_a_link_is_never_read_or_written_through(plugin
     root, env, _ = plugin
     _session_start((root, {**env, "PROBE_TAP_HOSTED": "0"}, tmp_path), sid)
     assert target.read_text() == "untouched"
+
+
+def test_a_start_the_service_did_not_take_keeps_a_live_services_marker(plugin, sid, service):
+    """Report 1, a second window: its `tap record` failed (a timeout) while the service records the chat for the
+    first one. Removing the marker made this window's SessionEnd write the sentinel every recorder reads."""
+    root, _, _ = plugin
+    (root / "tap" / "__main__.py").write_text("import sys\nsys.exit(1)\n")
+    _watcher(sid, ".hosted").write_text(str(service))
+    _session_start(plugin, sid)
+    assert _watcher(sid, ".hosted").read_text() == str(service)
+
+
+def test_a_start_the_service_did_not_take_removes_a_dead_marker(plugin, sid):
+    root, _, _ = plugin
+    (root / "tap" / "__main__.py").write_text("import sys\nsys.exit(1)\n")
+    _watcher(sid, ".hosted").write_text(str(_dead_pid()))
+    _session_start(plugin, sid)
+    assert not _watcher(sid, ".hosted").exists()
+

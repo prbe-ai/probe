@@ -668,6 +668,9 @@ class WatchConfig:
     #: them (`hosted.Controls.beat`): the service sees a recorder that stopped
     #: making progress while its agent runs. None in a `tap watch` process.
     beat: object = None
+    #: Hosted: asked whether the chat is over before the loop ends it on its own clues (`hosted.Controls.chat_over`).
+    #: None (`tap watch`, an older service): those clues end it.
+    chat_over: object = None
     #: Codex: the folder its rollout was found in (`--transcript-dir`); None when the file was named.
     transcript_dir: Path | None = None
 

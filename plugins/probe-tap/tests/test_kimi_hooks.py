@@ -173,8 +173,13 @@ def test_ensure_daemon_strips_the_prefix_and_says_nothing_to_the_model(kimi) -> 
 def test_ensure_daemon_leaves_a_live_daemon_alone(kimi) -> None:
     seen = kimi["tmp"] / "session-start.stdin"
     (kimi["plugin"] / "hooks" / "session-start.sh").write_text(f'#!/bin/sh\ncat >"{seen}"\n')
-    Path(f"/tmp/probe-research-tap-watcher-{kimi['sid']}.pid").write_text(str(os.getpid()))
-    result = _run(kimi, "UserPromptSubmit", _payload("UserPromptSubmit", kimi["fixtures"], kimi["sid"]))
+    # The service records it (its `.hosted` names a live process): a watcher's pid file is no longer read (E6).
+    hosted = Path(f"/tmp/probe-research-tap-watcher-{kimi['sid']}.hosted")
+    hosted.write_text(str(os.getpid()))
+    try:
+        result = _run(kimi, "UserPromptSubmit", _payload("UserPromptSubmit", kimi["fixtures"], kimi["sid"]))
+    finally:
+        hosted.unlink(missing_ok=True)
     assert result.returncode == 0
     assert not seen.exists()
 
@@ -197,7 +202,8 @@ def test_session_end_finishes_the_canonical_session_and_waits_its_full_budget(ki
     # The interpreter the hook finds: `tap finish` takes 2.5 s to answer; everything else runs as is.
     shim = kimi["tmp"] / "bin" / "python3"
     shim.parent.mkdir()
-    shim.write_text(f'#!/bin/bash\n[ "$1 $2 $3" = "-m tap finish" ] && {{ sleep 2.5; exit 0; }}\n'
+    asked = kimi["tmp"] / "finish-asked"
+    shim.write_text(f'#!/bin/bash\n[ "$1 $2 $3" = "-m tap finish" ] && {{ echo "$@" >"{asked}"; sleep 2.5; exit 0; }}\n'
                     f'exec {shutil.which("python3")} "$@"\n')
     shim.chmod(0o755)
     try:
@@ -205,7 +211,8 @@ def test_session_end_finishes_the_canonical_session_and_waits_its_full_budget(ki
         env = {**kimi["env"], "PATH": f"{shim.parent}:{kimi['env']['PATH']}"}
         _run({**kimi, "env": env}, "SessionEnd", _payload("SessionEnd", kimi["fixtures"], kimi["sid"]))
         elapsed = time.monotonic() - started
-        assert Path(f"/tmp/probe-research-tap-watcher-{kimi['sid']}.shutdown").is_file()
+        # The service writes the sentinel once no agent process carries the chat (E3); the hook asks it.
+        assert "--reason" in asked.read_text() and "--from-pid" in asked.read_text()
         assert elapsed >= 2.2, f"returned after {elapsed:.2f}s, before the service finished"
     finally:
         hosted.unlink(missing_ok=True)

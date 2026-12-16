@@ -1,6 +1,6 @@
 ---
 name: compute-setup
-description: Registers a team's GPUs with Probe and reads them - clusters, machines, GPUs, jobs, the job queue and idle GPUs. Use when you rent or set up a GPU machine or cluster, when someone asks to register or connect GPUs, a cluster, Kubernetes, SLURM, SSH hosts or cloud machines, asks how the team's GPUs, machines or jobs are doing, wants a job queue, or wants GPUs given back or kept free of new jobs.
+description: Registers a team's GPUs with Probe and reads them - clusters, machines, GPUs, jobs, the job queue and idle GPUs. Use when you rent or set up a GPU machine or cluster, when someone asks to register or connect GPUs, a cluster, Kubernetes, SLURM, SSH hosts or cloud machines, asks how the team's GPUs, machines or jobs are doing, wants a job queue, or wants GPUs given back, kept free of new jobs or open to jobs again.
 ---
 # Compute
 
@@ -41,4 +41,6 @@ Never stop, restart or change anyone else's job.
 ## Give GPUs back
 
 `probe compute disable <machine>` keeps new queue jobs off a machine; `probe compute enable <machine>` lets them
-back. Use them only when the person asks.
+back. Use them only when the person asks. Run the command without `--yes` first, show the person its change and wait
+for their yes before `--yes`: their ask is not that yes. `enable` lifts only Probe's own hold; when it names another
+(a cordon, a drain), tell the person and leave it to whoever held it: never `kubectl uncordon` or resume it yourself.

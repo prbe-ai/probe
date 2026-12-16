@@ -74,6 +74,12 @@ elif cmd == "watch":
     sys.exit(12)
 elif cmd == "finish":
     note("finish", sid)
+    if "--reason" in sys.argv:
+        # This tree's hook leaves the end to the service (E3, E5): its last owner gone, the service writes the
+        # sentinel and its recording's end removes the marker. 0.10.17's hook does both itself.
+        watcher = f"/tmp/{os.environ['TAP_TEST_PREFIX']}-watcher-{sid}"
+        open(watcher + ".shutdown", "a").close()
+        os.unlink(watcher + ".hosted")
 sys.exit(0)
 '''
 
