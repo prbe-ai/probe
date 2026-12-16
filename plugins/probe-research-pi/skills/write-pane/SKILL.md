@@ -135,8 +135,8 @@ not in the rows read: a typo, or not logged yet (`state` stays `ok`). Take real 
   ```
 - A `partial` entry still draws what it has; say it was cut.
 - Color each run with its `color` from `PROBE_DATA.runs` (match by `id`) so the pane matches the
-  explorer. The dashboard adds it (`probe pane data` does not show it) and it can be null: keep a
-  fallback palette.
+  explorer. The dashboard adds it (`probe pane data` does not show it) and it can be null: fall back
+  to the chart hues, `'var(--ov-c' + (i % 8 + 1) + ')'`.
 - The frame reaches no network: no `fetch`, XHR, WebSocket or `import()`, no `eval` or
   `new Function`, no `postMessage`, no cookies. Load a library as one exact-version cdnjs build,
   `<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>`; never
@@ -148,10 +148,28 @@ not in the rows read: a typo, or not logged yet (`state` stays `ok`). Take real 
   `<input type="range">`) are fine; never `createElement('input')`. No text fields,
   `contenteditable` or key listeners. A `<script>` takes only `src` (plus `type="module"` beside a
   library's `src`); attach handlers with `addEventListener`, never `on*` attributes.
-- Look: start with the content; the dashboard prints the title above it. No outer border, card or
-  box, and no inner scrollbar: the pane grows to its content. Use the host's colors (`--ov-fg`,
-  `--ov-muted`, `--ov-line`, `--ov-accent`, `--ov-good`, `--ov-bad`, and the chart hues
-  `--ov-c1`...`--ov-c8` for fills and marks, never text); for design, `artifact-design`.
+- Look: follow "Look" below.
+
+## Look
+
+The frame already draws plain markup the way the dashboard does, in light and dark. Keep to it:
+
+- Start with the content: the dashboard prints the title above it. No inner scrollbar: the pane
+  grows to its content.
+- Colours only from the frame's tokens: `--ov-fg` text, `--ov-muted` secondary text, `--ov-faint`
+  metadata, `--ov-surface-2` a quiet fill, `--ov-hover` a highlighted row, `--ov-line` a divider,
+  `--ov-accent` links and ticks, `--ov-good`/`--ov-warn`/`--ov-bad`/`--ov-info` status, and the
+  chart hues `--ov-c1`...`--ov-c8` for fills and marks, never text. Tint with
+  `color-mix(in srgb, var(--ov-bad) 12%, transparent)`. A pane that writes a colour of its own
+  (`#hex`, `rgb()`, `white`, a Tailwind colour class, also in script) or draws on a `<canvas>`
+  stays a light card in dark mode, and the check names each one. Draw charts in SVG.
+- Type: the sans `--ov-font` the frame sets; numbers, ids and code in `--ov-mono` (class `num` on a
+  cell sets it and right-aligns). No fonts of your own: no serif, no web font.
+- No shadows, borders, cards or boxes, around the pane or inside it.
+- Controls as plain markup, unstyled: `<button>`, `<select>`, `<input type="checkbox">`,
+  `<input type="range">`, `<span class="chip">` already match the dashboard's.
+- A divider only when nothing else separates: a table has no outer border, header fill or row
+  lines (the frame fills a row on hover); lists and sections separate by space.
 
 ## 4. Live runs, documents, click-through
 
