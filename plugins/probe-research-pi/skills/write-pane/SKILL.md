@@ -250,6 +250,20 @@ client.save_pane("vision-evals", "before-after", html, recipe, title="Before / a
 client.read_pane_data("vision-evals", recipe)  # what `probe pane data` prints
 ```
 
+### Width, and one pane for every run
+
+A pane is `half` the page's middle column by default: two sit side by side, and one with no partner
+fills its row. Give `--width full` only when the visual needs the room: a wide image grid, a long
+timeline, a table of many columns. Anything a person reads in one glance (a short list, a player
+with a few rows, one image) stays half. Pushing a pane again keeps its width unless you name one;
+when you edit a pane saved before widths existed (it is `full`), pick again.
+
+A view of one run over its steps (its clips per checkpoint, its hardest examples) that every run in
+a project or experiment should have: push it once to the project or experiment with
+`--shows-on each_run`, recipe `"runs": "scope"`. It shows on each of its runs' pages instead of its
+own, read there over that run alone. Never push a copy to each run. A pane that compares runs stays
+on its own page (the default, `page`); a run's own pane (`id:<run-id>`) is always `page`.
+
 ## 6. Limits
 
 Past one of these a push is refused, a data read comes back `partial` or `too_large`, or a `PROBE`
