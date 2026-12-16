@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.925.0
+
+- **`probe.log` takes audio clips and images.** `probe.log({"eval/clip": probe.Audio(wave, sample_rate=22050,
+  caption=text, words=[{"word": "It", "start": 0.1, "end": 0.3}])}, step=500)` uploads the clip as the run file
+  `media/eval/clip/500.wav`, the same name a W&B import gives it, with its caption, sample rate, length and word
+  timings kept for the audio view; `probe.Image(pixels_or_path, caption=...)` does the same for pictures (PNG). A
+  clip that fails to save warns once and never stops training.
+- **Eval rows carry their clips.** `run.samples.log({"key": "utt-0042@50000", ..., "files": {"audio":
+  probe.Audio(...)}})` uploads each file and links it to that sample.
+- **W&B import keeps more of a run.** Media files keep their captions and sample rates (files an earlier import
+  copied get them when `probe import start` runs again, without uploading again), the run records the step metric
+  its charts use
+  (`step_axis`), and a `wandb.Table` becomes one eval sample per row, with its media cells as that sample's files.
+- **`probe pane push --width half|full` and `--shows-on page|each_run`.** A pane is half the page's middle column unless pushed `--width full`; a re-push keeps its width. `--shows-on each_run` on a project or experiment pane draws it on each of its runs' pages, read over that run alone. The SDK's `save_pane` and `check_pane` take the same `width` and `shows_on`, and the panes view lists both, naming the project or experiment an inherited pane is saved on. The write-pane skill says when to use each.
+- **Ask about a task across the whole run.** The `episodes` MCP tool gains `view=task_list` (every task in train or
+  eval over the run, worst first) and `view=task_history` (one task's rows per step and writing, with data pass and
+  time); the SDK gains `Client.list_episode_task_totals` and `get_episode_task_history(part=)`. Needs a server with
+  `episode-task-totals`.
+- **TRL, verl, SkyRL and ART rollouts record their training epoch.** Each training rollout now carries
+  `data_epoch`, read from the trainer's own count as its task is drawn: TRL's epoch transformers sets on the train
+  sampler, verl's `fit` epoch, SkyRL's `_current_epoch`, and ART's `DatasetBatch.epoch` when the script draws through
+  `art.utils.iterate_dataset`. An eval rollout carries the epoch that trained the weights it ran on. A resumed run keeps counting;
+  trainers that do not say send none.
+- **A frozen network home no longer stalls a few more delivery steps.** The job's Probe service reads its built-in
+  certificate list once, when it starts, so a connection it sets up later never waits on a home that stopped
+  answering. A slow answer that keeps trickling in no longer holds a call past the deadline its caller set (it is
+  still waited for while it keeps coming when there is no deadline). Opening an outbox no longer waits on a frozen
+  home to look for a leftover pre-journal queue; it looks again next time.
+
 ## 0.924.0
 
 - **`probe run list --order -steps` and `--order metric_at.<key>@<step>`.** List the longest-trained runs first, or rank runs by a metric's value at a step; each row shows the value it was ranked by (`order_value`). `--all` with an order only the server ranks now says to drop `--all` instead of failing.
