@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.918.0
+
+- **A cluster job killed during an outage no longer loses its queued writes with the node.** On a machine whose home
+  is network storage, the SDK queues on the machine's own disk, and only a run's close saved that queue; a SIGKILL
+  (out of memory, preemption) skipped it. Now, while Probe cannot be reached, a Slurm job's queue is also copied into
+  the shared home (at most 64 MiB per queue, and a quarter of the home's free space). Probe's service on a machine
+  sharing that home sends the copy only once Slurm says the job ended; while Slurm says it runs, or cannot be asked,
+  the copy waits, and `probe outbox status` and the service log say why. A node whose Probe outlives the job keeps
+  sending until it finds that service took the copy, then sends only what the copy lacks. The server stores each
+  write once even when the node sent some of them first. Where no shared home exists (a pod with no volume), the
+  warning says a kill before the close loses those writes.
+- `probe outbox status --failed` lists the dead letters of every outbox on this machine, not only the caller's.
+
 ## 0.917.0
 
 - **Several GPU servers can share one SkyPilot queue.** `probe compute connect --queue-host-gpus --queue-host <ssh
