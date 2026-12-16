@@ -84,8 +84,13 @@ export const DAEMON_REASON_WORDS: Readonly<Record<string, string>> = {
   [DaemonReason.ServiceDown]: "not running because the Probe service isn't running",
 };
 
-/** `session_marker._RESTART_FIX`: with the Probe service up, nothing brings a dropped chat's Probe daemon back yet. */
+/** `session_marker._RESTART_FIX`: a chat `/probe on` does not bring back, or one the Probe service can't be told up for. */
 export const RESTART_FIX = "send its logs with `npx -y probe-research@latest doctor --send`";
+/** `session_marker.PROBE_ON_RESTART_FIX`: with the Probe service up, `/probe on` brings the chat back (B6, `canProbeOnRestart`). */
+export const PROBE_ON_RESTART_FIX = "type `/probe on` to restart it";
+/** `session_marker._REVIVED_REASONS` and `_KEPT_DOWN_ENDS` (B6). */
+const REVIVED_REASONS: readonly string[] = [DaemonReason.NotStarted, DaemonReason.Expired, DaemonReason.Error];
+const KEPT_DOWN_ENDS: readonly string[] = ["refused", "dropped"];
 
 /** `session_marker.DAEMON_FIXES`: the fix for each reason the Probe daemon is down (daemon-resume-false-outage D4; one
  * owner, D24). Byte for byte the Python table (`agent/tests/test_companion_pi_parity.py`). */
@@ -113,12 +118,16 @@ export function describeWaitingRuns(names: readonly string[]): string {
 }
 
 /** `session_marker.make_daemon_down_line`: the researcher's line while the Probe daemon is down, for `reason`
- * (a `DAEMON_REASON_WORDS` key; an unknown one reads as not running, with the restart's fix). */
-export function makeDaemonDownLine(reason: string | null, names: readonly string[]): string {
+ * (a `DAEMON_REASON_WORDS` key; an unknown one reads as not running, with the restart's fix). With `sessionId` and
+ * `deps`, `/probe on` is the fix when that brings the chat back (`canProbeOnRestart`, B6). */
+export function makeDaemonDownLine(
+  reason: string | null, names: readonly string[], sessionId?: string, deps?: OutageDeps,
+): string {
   const values: Record<string, string> = {
     reason: DAEMON_REASON_WORDS[reason ?? ""] ?? DAEMON_REASON_WORDS[DaemonReason.NotStarted],
     waiting: describeWaitingRuns(names),
-    fix: DAEMON_FIXES[reason ?? ""] ?? RESTART_FIX,
+    fix: sessionId && deps && canProbeOnRestart(sessionId, reason, deps)
+      ? PROBE_ON_RESTART_FIX : DAEMON_FIXES[reason ?? ""] ?? RESTART_FIX,
   };
   return DAEMON_STOPPED_TEXT.replace(/\{(reason|waiting|fix)\}/g, (_match, key: string) => values[key]);
 }
@@ -676,7 +685,55 @@ export function needsPerson(sessionId: string, reason: string | null, deps: Outa
   if (isWorkerStarting(sessionId, deps, at) === true && (lease === null || isSuccessorStarting(sessionId, lease, deps, at))) {
     return false;
   }
+  if (canComeBack(sessionId, reason, deps)) return false; // a revive records it again, its worker with it (B6)
   return reason !== DaemonReason.Gateway;
+}
+
+/** `session_marker.can_come_back`: does outage `reason` end by itself (B6)? When `/probe on` would end it
+ * (`canProbeOnRestart`) and a revive can happen: the running Probe service does not record the chat now. */
+export function canComeBack(sessionId: string, reason: string | null, deps: OutageDeps): boolean {
+  return canProbeOnRestart(sessionId, reason, deps) && !isRecordedNow(sessionId, deps);
+}
+
+/** `session_marker.can_probe_on_restart`: does `/probe on` end outage `reason` (B3, B6)? `not-started`, `expired` or
+ * `error` while the Probe service is known to run and its ended row did not end REFUSED or dropped. */
+export function canProbeOnRestart(sessionId: string, reason: string | null, deps: OutageDeps): boolean {
+  return reason !== null && REVIVED_REASONS.includes(reason) && isServiceRunning(sessionId, deps) === true
+    && !isKeptDown(sessionId, deps);
+}
+
+/** `session_marker._read_recorders`: a service folder's `recorders.json`, {} when it won't read. */
+function readRecorders(deps: OutageDeps, folder: string): { dormant?: unknown; sessions?: unknown } {
+  try {
+    const saved = JSON.parse(deps.readFileSync(join(folder, "recorders.json"))) as unknown;
+    return saved !== null && typeof saved === "object" && !Array.isArray(saved) ? saved as { dormant?: unknown; sessions?: unknown } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** `session_marker._is_kept_down`: the chat's ended row in any machine folder ended REFUSED or dropped; a root that
+ * won't list says yes. */
+function isKeptDown(sessionId: string, deps: OutageDeps): boolean {
+  const folders = serviceFolders(deps);
+  if (folders === null) return true;
+  return folders.some((folder) => {
+    const rows = readRecorders(deps, folder).dormant;
+    return Array.isArray(rows) && rows.some((row) => {
+      const entry = row as { sid?: unknown; ended_kind?: unknown } | null;
+      return entry?.sid === sessionId && typeof entry.ended_kind === "string" && KEPT_DOWN_ENDS.includes(entry.ended_kind);
+    });
+  });
+}
+
+/** `session_marker._is_recorded_now`: the running service's own folder (its `service.lock` alive) lists the chat in
+ * `sessions`; a stale file a killed service left elsewhere counts for nothing. */
+function isRecordedNow(sessionId: string, deps: OutageDeps): boolean {
+  return (serviceFolders(deps) ?? []).some((folder) => {
+    if (isPidFileAlive(deps, join(folder, SERVICE_LOCK_NAME)) !== true) return false;
+    const rows = readRecorders(deps, folder).sessions;
+    return Array.isArray(rows) && rows.some((row) => (row as { sid?: unknown } | null)?.sid === sessionId);
+  });
 }
 
 /** `session_marker._is_worker_on_its_way`: the service asked for the worker within the grace, or (no stamp) the chat

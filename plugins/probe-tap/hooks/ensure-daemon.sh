@@ -298,12 +298,14 @@ printf '%s retry %s' "$TAP_VER" "$NEXT_RETRY_S" >"$MARKER" 2>/dev/null || true
 # user's prompt — so an ask that went wrong must not be able to cost the
 # researcher their turn. session-start.sh already logs its own failures.
 # It starts in the tap's folder, as this hook runs, and is told the session's (TAP_SESSION_DIR).
+# Its record's ask waits 3 s at most (`tap record --within`), or what the caller's own hook leaves it
+# (TAP_RECORD_WITHIN_S: turn-end.sh's, inside Stop's 3 s).
 if [ -n "$REGISTRY_ENV" ]; then
     # Kimi Code injects a UserPromptSubmit hook's stdout into the model's
     # context as text, so session-start.sh's Claude Code JSON stays out of it.
-    printf '%s' "$HOOK_INPUT" | TAP_HEAL=1 TAP_RECORD_WITHIN_S=3 TAP_SESSION_DIR="$SESSION_DIR" "$ROOT/hooks/session-start.sh" >/dev/null || true
+    printf '%s' "$HOOK_INPUT" | TAP_HEAL=1 TAP_RECORD_WITHIN_S="${TAP_RECORD_WITHIN_S:-3}" TAP_SESSION_DIR="$SESSION_DIR" "$ROOT/hooks/session-start.sh" >/dev/null || true
 else
-    printf '%s' "$HOOK_INPUT" | TAP_HEAL=1 TAP_RECORD_WITHIN_S=3 TAP_SESSION_DIR="$SESSION_DIR" "$ROOT/hooks/session-start.sh" || true
+    printf '%s' "$HOOK_INPUT" | TAP_HEAL=1 TAP_RECORD_WITHIN_S="${TAP_RECORD_WITHIN_S:-3}" TAP_SESSION_DIR="$SESSION_DIR" "$ROOT/hooks/session-start.sh" || true
 fi
 # The service took the session (its `.hosted` marker names a live pid): the ten-minute
 # marker, which holds only while that stays so. Otherwise the retry marker stays, and the

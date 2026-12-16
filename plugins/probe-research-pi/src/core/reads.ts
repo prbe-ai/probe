@@ -47,6 +47,7 @@ import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 
 import { DAEMON_STOPPED_TEXT, getDaemonOutage, getWaitingNames, makeDaemonDownLine, realOutageDeps, WAITING_SUFFIX } from "./daemonNotice.js";
+import type { OutageDeps } from "./daemonNotice.js";
 import type { PathEnv } from "./paths.js";
 import { Destination, type Claim, type MessageLedger } from "./serverLedger.js";
 
@@ -681,7 +682,12 @@ export class Mailbox {
       return null;
     }
     if (state !== "daemon") return null;
-    return getDaemonOutage(this.sessionId, { ...realOutageDeps(process.env, this.sessionsDir), now: () => now * 1000 });
+    return getDaemonOutage(this.sessionId, this.outageDeps(now));
+  }
+
+  /** What `getDaemonOutage` and the down line's fix read, at `now` (s). */
+  private outageDeps(now: number): OutageDeps {
+    return { ...realOutageDeps(process.env, this.sessionsDir), now: () => now * 1000 };
   }
 
   /** The names of this chat's runs waiting for its project (`<sid>.waiting`, `session_marker.get_waiting_names`). */
@@ -696,7 +702,7 @@ export class Mailbox {
     const down = this.daemonDown(now);
     if (down === null) return null;
     const names = this.waitingNames();
-    return this.claimShown(`${STATUS_DAEMON_STOPPED}|${down}|${names.length}`) === null ? null : makeDaemonDownLine(down, names);
+    return this.claimShown(`${STATUS_DAEMON_STOPPED}|${down}|${names.length}`) === null ? null : makeDaemonDownLine(down, names, this.sessionId, this.outageDeps(now));
   }
 
   /** Mark `key` shown: the key shown before it, or null when it was the one shown already (or can't be marked). */
@@ -749,7 +755,7 @@ export class Mailbox {
     if (last === null) return null;
     if (state === STATUS_OK) return OUTAGES.has(last.split("|", 1)[0]) ? MSG_BACK_TO_NORMAL : null;
     const why = reason || "unknown";
-    if (state === STATUS_DAEMON_STOPPED) return makeDaemonDownLine(reason, names);
+    if (state === STATUS_DAEMON_STOPPED) return makeDaemonDownLine(reason, names, this.sessionId, this.outageDeps(now));
     const text = FAILURE_MESSAGES[state];
     return text ? text.replace("{reason}", () => why).replace("{why}", () => why) : null;
   }

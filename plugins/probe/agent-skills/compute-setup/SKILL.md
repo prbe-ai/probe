@@ -1,6 +1,6 @@
 ---
 name: compute-setup
-description: Registers a team's GPUs with Probe and reads them - clusters, machines, GPUs, jobs, the job queue and idle GPUs. Use when you rent or set up a GPU machine or cluster, when someone asks to register or connect GPUs, a cluster, Kubernetes, SLURM, SSH hosts or cloud machines, asks how the team's GPUs, machines or jobs are doing, wants a job queue, or wants GPUs given back, kept free of new jobs or open to jobs again.
+description: Registers a team's GPUs with Probe and reads them - clusters, machines, GPUs, jobs, the job queue and idle GPUs. Use when you rent or set up a GPU machine or cluster, when someone asks to register or connect GPUs, a cluster, Kubernetes, SLURM, SSH hosts or cloud machines, asks how the team's GPUs, machines or jobs are doing, wants a job queue, wants GPUs given back, kept free of new jobs or open to jobs again, or asks to stop a job running on them, theirs or someone else's.
 ---
 # Compute
 

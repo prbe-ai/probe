@@ -368,6 +368,27 @@ def test_the_turn_end_hook_starts_a_gone_service_in_the_background(hook_env, tmp
         marker.unlink(missing_ok=True)
 
 
+@pytest.mark.parametrize("via, heals", [("", True), ("service", False)])
+def test_a_direct_installs_turn_end_heals_first(hook_env, tmp_path, via, heals):
+    """daemon-resume-false-outage B1: a chat whose recording ended mid-turn is recorded again at the turn's end,
+    as the shim's Stop does (`is_heal_first`), its record's ask capped at 1 s (Stop's 3 s, pinned); under the
+    service (`PROBE_HOOK_VIA`) the shim already did."""
+    hooks = tmp_path / "plugin" / "hooks"
+    for name in ("turn-end.sh", "session-folder.sh"):
+        (hooks / name).write_bytes((HOOK.parent / name).read_bytes())
+        (hooks / name).chmod(0o755)
+    healed = tmp_path / "healed.txt"
+    (hooks / "ensure-daemon.sh").write_text(f"#!/bin/sh\ncat > {healed}\necho \"$TAP_RECORD_WITHIN_S\" > {healed}.within\n")
+    (hooks / "ensure-daemon.sh").chmod(0o755)
+    payload = json.dumps({"session_id": SID, "transcript_path": str(tmp_path / "t.jsonl")})
+    result = subprocess.run(["/bin/bash", str(hooks / "turn-end.sh")], input=payload, capture_output=True, text=True,
+                            env={**os.environ, **hook_env["env"], "PROBE_HOOK_VIA": via}, timeout=10)
+    assert result.returncode == 0 and result.stdout == ""
+    assert (healed.read_text() == payload) if heals else not healed.exists()
+    if heals:
+        assert (tmp_path / "healed.txt.within").read_text().strip() == "1", "its ask fits Stop's 3 s"
+
+
 # -- the hot paths start no python (plan Q1: the tap's cheapest warm path) ------------
 #
 # A bash hook reaches a warm host only through a second interpreter (bash

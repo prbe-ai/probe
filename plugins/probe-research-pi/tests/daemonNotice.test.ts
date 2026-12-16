@@ -13,6 +13,7 @@ import {
   getDaemonOutage,
   isDaemonStarting,
   needsPerson,
+  canProbeOnRestart,
   realOutageDeps,
   type DaemonNoticeDeps,
 } from "../src/core/daemonNotice.js";
@@ -153,6 +154,12 @@ interface OutageCase {
   pid_namespace?: "child" | "unreadable";
   service_pidns?: "own" | "other" | "stale";
   key_held?: boolean;
+  /** The `ended_kind` of the chat's ended row in `m1/recorders.json` (B6). */
+  kept_down?: string;
+  /** The chat is in `m1/recorders.json`'s `sessions`: the service records it now (B6); `stale`: in `m2`'s, no live
+   * service there. */
+  recorded?: boolean | "stale";
+  probe_on_restart?: boolean;
   expect: string | null;
   needs_person?: boolean;
 }
@@ -218,6 +225,12 @@ describe("getDaemonOutage", () => {
       const named = c.service_pidns === "stale" ? `${process.pid} 1` : lines[c.service_pid];
       write(join(service, "service.pidns"), `${named} ${c.service_pidns === "other" ? "pid:[4026533111]" : namespace}\n`);
     }
+    if (c.kept_down !== undefined || c.recorded) {
+      const dormant = c.kept_down !== undefined ? [{ sid: CASE_SID, ended_kind: c.kept_down }] : [];
+      const folder = c.recorded === "stale" ? join(state, "service", "m2") : service;
+      mkdirSync(folder, { recursive: true });
+      write(join(folder, "recorders.json"), JSON.stringify({ v: 1, dormant, sessions: c.recorded ? [{ sid: CASE_SID }] : [] }));
+    }
     if (c.watcher_pid) write(join(root, "watch", `probe-research-tap-watcher-${CASE_SID}.pid`), `${lines[c.watcher_pid]}\n`);
     write(join(root, "config.json"), JSON.stringify(c.key_held ? { companion_token: "key" } : {}));
     const env = {
@@ -257,5 +270,7 @@ describe("getDaemonOutage", () => {
     expect(isDaemonStarting(CASE_SID, deps)).toBe(isUnheld && c.expect === null && Boolean(c.key_held));
     // D7: whether an auto chat switches for this outage.
     if (c.needs_person !== undefined) expect(needsPerson(CASE_SID, c.expect, deps)).toBe(c.needs_person);
+    // B6: whether `/probe on` is the fix.
+    if (c.probe_on_restart !== undefined) expect(canProbeOnRestart(CASE_SID, c.expect, deps)).toBe(c.probe_on_restart);
   });
 });

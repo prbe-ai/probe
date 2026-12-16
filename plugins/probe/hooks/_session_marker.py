@@ -2171,7 +2171,7 @@ def get_daemon_down_deny(session_id: str, reason: str, is_auto: bool, is_write: 
     daemon-files-runs D16): the outage's agent text, never "the Probe daemon records this session". A chat that
     does not switch (manual, or auto while its Probe daemon comes back by itself: D7) keeps `--directed`."""
     should_switch = is_auto and needs_person(session_id, reason)
-    text = make_daemon_down_agent_text(reason, get_waiting_names(session_id), is_auto, should_switch)
+    text = make_daemon_down_agent_text(reason, get_waiting_names(session_id), is_auto, should_switch, session_id)
     said = DAEMON_DOWN_DENY_HEAD + text.replace("{", "{{").replace("}", "}}")
     return said + "\n\n" + DIRECTED_RETRY if is_write and not should_switch else said
 
@@ -3589,8 +3589,16 @@ DAEMON_RESTART_REASONS = (DAEMON_NOT_STARTED, "expired", "error", "gateway")
 
 #: How the npx launcher is typed in a fix: it runs wherever Probe is installed, an old CLI included.
 PROBE_LAUNCHER = "npx -y probe-research@latest"
-#: With the Probe service up, nothing brings a dropped chat's Probe daemon back yet (R16): send its logs.
+#: A chat `/probe on` does not bring back (`can_probe_on_restart`), or one the Probe service can't be told up for.
 _RESTART_FIX = f"send its logs with `{PROBE_LAUNCHER} doctor --send`"
+#: With the Probe service up, `/probe on` records a chat whose recording ended again and asks for the worker of one
+#: it records (daemon-resume-false-outage B3, B6): `can_probe_on_restart`.
+PROBE_ON_RESTART_FIX = "type `/probe on` to restart it"
+#: The outages a revive ends (B6); `gateway` keeps its own rule (R38).
+_REVIVED_REASONS = (DAEMON_NOT_STARTED, "expired", "error")
+#: How a recording ended that no revive undoes (`recorders.dormant.KEPT_DOWN`, R18): its file swapped, or dropped
+#: by the server.
+_KEPT_DOWN_ENDS = ("refused", "dropped")
 #: THE fix for each reason the Probe daemon is down (`DAEMON_REASON_WORDS`; daemon-resume-false-outage D4). The
 #: banner, the researcher's line and the agent's line all read it. Every command here is a real one (test: U17).
 DAEMON_FIXES = {
@@ -3670,9 +3678,11 @@ def get_daemon_words(reason: "str | None") -> str:
     return DAEMON_REASON_WORDS.get(reason or "", DAEMON_REASON_WORDS[DAEMON_NOT_STARTED])
 
 
-def get_daemon_down_fix(reason: "str | None") -> str:
-    """The fix for `reason` (`DAEMON_FIXES`); an unknown reason gets the restart's. (`get_daemon_fix` is the
-    status line's short hint.)"""
+def get_daemon_down_fix(reason: "str | None", session_id: "str | None" = None) -> str:
+    """The fix for `reason` (`DAEMON_FIXES`); an unknown reason gets the restart's. `/probe on` for chat `session_id`
+    when that brings it back (`can_probe_on_restart`). (`get_daemon_fix` is the status line's short hint.)"""
+    if session_id and can_probe_on_restart(session_id, reason):
+        return PROBE_ON_RESTART_FIX
     return DAEMON_FIXES.get(reason or "", _RESTART_FIX)
 
 
@@ -3683,25 +3693,26 @@ def describe_waiting_runs(names: "list[str]") -> str:
     return "%d waiting: %s" % (len(names), ", ".join('"%s"' % name for name in names))
 
 
-def make_daemon_down_line(reason: "str | None", names: "list[str]") -> str:
+def make_daemon_down_line(reason: "str | None", names: "list[str]", session_id: "str | None" = None) -> str:
     """The researcher's line while the Probe daemon is down (`DAEMON_STOPPED_TEXT`)."""
     return DAEMON_STOPPED_TEXT.format(reason=get_daemon_words(reason), waiting=describe_waiting_runs(names),
-                                      fix=get_daemon_down_fix(reason))
+                                      fix=get_daemon_down_fix(reason, session_id))
 
 
-def make_daemon_down_footer(reason: "str | None", names: "list[str]", is_switched: bool) -> str:
+def make_daemon_down_footer(reason: "str | None", names: "list[str]", is_switched: bool,
+                            session_id: "str | None" = None) -> str:
     """The line the agent ends its reply with (D4): switched to inline (`/probe on` after the fix), or its runs wait."""
-    fix = get_daemon_down_fix(reason)
+    fix = get_daemon_down_fix(reason, session_id)
     words, waiting = get_daemon_words(reason), describe_waiting_runs(names)
     if not is_switched:
         return DAEMON_FOOTER_WAITING.format(reason=words, waiting=waiting, fix=fix)
-    if not fix.endswith("`/probe on`"):
+    if "`/probe on`" not in fix:  # `/probe on` after the fix, unless the fix is that already (B6)
         fix += PROBE_ON_TAIL
     return (DAEMON_FOOTER_FILED if names else DAEMON_FOOTER_RECORDING).format(reason=words, fix=fix)
 
 
 def make_daemon_down_agent_text(reason: "str | None", names: "list[str]", is_auto: bool,
-                                should_switch: "bool | None" = None) -> str:
+                                should_switch: "bool | None" = None, session_id: "str | None" = None) -> str:
     """The agent's text while the Probe daemon is down: switch itself in an auto chat that needs it (`should_switch`,
     by default `is_auto`; D7: `is_auto and needs_person(...)`), wait in any other auto chat, tell in a manual one."""
     is_switched = is_auto if should_switch is None else is_auto and should_switch
@@ -3710,12 +3721,13 @@ def make_daemon_down_agent_text(reason: "str | None", names: "list[str]", is_aut
     else:
         text = DAEMON_DOWN_AGENT_AUTO_WAIT if is_auto else DAEMON_DOWN_AGENT_MANUAL
     return text.format(reason=get_daemon_words(reason), waiting=describe_waiting_runs(names),
-                       footer=make_daemon_down_footer(reason, names, is_switched))
+                       footer=make_daemon_down_footer(reason, names, is_switched, session_id))
 
 
-def make_daemon_down_banner(reason: "str | None", name: str) -> str:
+def make_daemon_down_banner(reason: "str | None", name: str, session_id: "str | None" = None) -> str:
     """The boxed stderr banner for run `name`, waiting while the Probe daemon is down."""
-    body = DAEMON_DOWN_BANNER_BODY.format(reason=get_daemon_words(reason), name=name, fix=get_daemon_down_fix(reason))
+    body = DAEMON_DOWN_BANNER_BODY.format(reason=get_daemon_words(reason), name=name,
+                                          fix=get_daemon_down_fix(reason, session_id))
     return make_banner(DAEMON_DOWN_BANNER_TITLE, body)
 
 
@@ -4030,8 +4042,9 @@ def needs_person(session_id: str, reason: "str | None") -> bool:
     switches to inline and files its runs itself; otherwise it stays, and its runs wait. A refused key, a full disk,
     the Probe service down, a worker the service gave up on (`gave_up`) and `budget` (it switches by itself, as
     before): yes. A crash loop (the service keeps retrying, R30), a worker asked for after the lease, within the
-    grace (a retry since the read) and `gateway` (its worker runs, R38): no. `not-started`, `expired`, `error` and
-    an unknown reason: yes, as nothing brings a dropped chat back yet (R16)."""
+    grace (a retry since the read) and `gateway` (its worker runs, R38): no. `not-started`, `expired` and `error`
+    with the Probe service up, the chat not kept down and not recorded now: no, a revive brings it back (B6,
+    `can_come_back`); else they and an unknown reason: yes."""
     if reason in (DAEMON_SERVICE_DOWN, "unauthorized", "disk_full", "budget"):
         return True
     stamp = read_worker_stamp(session_id)
@@ -4041,7 +4054,73 @@ def needs_person(session_id: str, reason: "str | None") -> bool:
         return False
     if is_worker_starting(session_id) is True and (read_lease(session_id) is None or _is_successor_starting(session_id)):
         return False  # asked for after the lease: a retry, not the launch of the worker that just let go
+    if can_come_back(session_id, reason):
+        return False  # its next hook event or `/probe on` records it again, its worker with it (B6)
     return reason != "gateway"
+
+
+def can_come_back(session_id: str, reason: "str | None") -> bool:
+    """Does outage `reason` end by itself (daemon-resume-false-outage B6)? When `/probe on` would end it
+    (`can_probe_on_restart`) and a revive can happen: the running Probe service does not record the chat now (a
+    revive leaves a recorded chat as it is, so its worker down needs a person). Files and a pid check only, as pi
+    reads it."""
+    return can_probe_on_restart(session_id, reason) and not _is_recorded_now(session_id)
+
+
+def can_probe_on_restart(session_id: str, reason: "str | None") -> bool:
+    """Does `/probe on` end outage `reason` (B3, B6)? `not-started`, `expired` or `error` while the Probe service runs
+    (`_is_service_running`: known up, never a guess) and its ended row did not end REFUSED or dropped (R18): it
+    records a chat whose recording ended again, and asks for the worker of one it records (its give-up cleared)."""
+    return reason in _REVIVED_REASONS and _is_service_running(session_id) is True and not _is_kept_down(session_id)
+
+
+def _list_service_folders() -> "list[Path] | None":
+    """`service_root()` and its machine folders; [] with none; None when the root won't list."""
+    try:
+        root = service_root()
+        return [root, *(p for p in root.iterdir() if p.is_dir())]
+    except FileNotFoundError:
+        return []  # no service folder (pi's `serviceFolders` reads it so too)
+    except (OSError, RuntimeError):
+        return None
+
+
+def _read_recorders(folder: Path) -> dict:
+    """A service folder's `recorders.json` (rewritten at most once a second), {} when it won't read."""
+    try:
+        with open(folder / "recorders.json", encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def _is_kept_down(session_id: str) -> bool:
+    """Did the chat's ended row in any machine folder's `recorders.json` (`dormant`) end REFUSED or dropped by the
+    server? A service root that won't list says yes (no `/probe on` promised on a guess)."""
+    folders = _list_service_folders()
+    if folders is None:
+        return True
+    for folder in folders:
+        rows = _read_recorders(folder).get("dormant")
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and row.get("sid") == session_id and row.get("ended_kind") in _KEPT_DOWN_ENDS:
+                return True
+    return False
+
+
+def _is_recorded_now(session_id: str) -> bool:
+    """Does the running Probe service record this chat now: its own machine folder's (the one whose `service.lock`
+    names a live process) `recorders.json` lists it in `sessions`? A stale file a killed service left in another
+    folder counts for nothing."""
+    for folder in _list_service_folders() or []:
+        if _is_pid_file_alive(folder / SERVICE_LOCK_NAME) is not True:
+            continue
+        recorded = _read_recorders(folder).get("sessions")
+        rows = recorded if isinstance(recorded, list) else []
+        if any(isinstance(row, dict) and row.get("sid") == session_id for row in rows):
+            return True
+    return False
 
 
 def _is_worker_on_its_way(session_id: str, now: "float | None" = None) -> bool:
@@ -6948,7 +7027,7 @@ def _is_epoch(value: object) -> bool:
 #: with no `probe` package; `tests/test_statusline_fixes.py` pins the keys to both vocabularies.
 CAPTURE_REASON_FIXES = {
     "running": "",
-    "not started": "start a new chat; capture starts with the chat",
+    "not started": "type /probe on to restart it",
     "not installed": INSTALL_HINT,
     "not paired": INSTALL_HINT,
     "killswitch": "turn transcripts back on: probe capture on",
@@ -6978,8 +7057,51 @@ def get_capture_fix(reason: str) -> str:
     return CAPTURE_REASON_FIXES.get(reason, "see probe doctor")
 
 
-def get_daemon_fix(reason: "str | None") -> str:
-    """How to fix a daemon reason; an unknown one points at doctor."""
+#: The capture reading's key for why the Probe service stopped recording the chat (`not started` only):
+#: `{"at": epoch s, "reason": a STOP_CAUSE_TEXT key, "revives": bool}`, from its ended row (daemon-resume-false-outage
+#: B5). No process id here: that is doctor's detail row alone (R22).
+STOPPED_KEY = "stopped"
+#: `cause.reason` of the service's ended row (`recorders.dormant.StopCause`) in plain words (R22).
+STOP_CAUSE_TEXT = {
+    "window_closed": "the agent window that carried it closed",
+    "chat_ended": "its chat ended",
+    "recorder_stopped": "its recorder stopped",
+    "recorder_failed": "its recorder kept failing",
+    "transcript_replaced": "its transcript file was replaced",
+    "server_refused": "the Probe server refused it",
+}
+
+
+def describe_stop(stopped: object) -> str:
+    """`stopped at 11:51: the agent window that carried it closed`, or "" for a reading that names no known cause."""
+    if not isinstance(stopped, dict) or not _is_epoch(stopped.get("at")):
+        return ""
+    words = STOP_CAUSE_TEXT.get(stopped.get("reason") if isinstance(stopped.get("reason"), str) else "")
+    if words is None:
+        return ""
+    at = stopped["at"]
+    clock = "%H:%M" if time.localtime(at)[:3] == time.localtime()[:3] else "%b %d %H:%M"
+    return f"stopped at {time.strftime(clock, time.localtime(at))}: {words}"
+
+
+def get_capture_words(state: dict | None) -> "tuple[str, str]":
+    """The capture note's reason and fix (`_capture_reason`, "" for none): a `not started` whose recording the service
+    stopped says when and why, and `/probe on` restarts it unless the server or a swapped file ended it for good."""
+    reason = _capture_reason(state)
+    if reason != NOT_STARTED_REASON:
+        return reason, get_capture_fix(reason) if reason else ""
+    stopped = state["capture"].get(STOPPED_KEY) if isinstance(state, dict) else None
+    words = describe_stop(stopped)
+    if not words:
+        return reason, get_capture_fix(reason)
+    return words, get_capture_fix(reason) if stopped.get("revives") is not False else "see probe doctor"
+
+
+def get_daemon_fix(reason: "str | None", session_id: "str | None" = None) -> str:
+    """How to fix a daemon reason; an unknown one points at doctor. `/probe on` for chat `session_id` when that
+    brings it back (`can_probe_on_restart`, B6)."""
+    if session_id and can_probe_on_restart(session_id, reason):
+        return PROBE_ON_RESTART_FIX
     return DAEMON_REASON_FIXES.get(reason or "", "see probe doctor")
 
 
@@ -7017,7 +7139,8 @@ def message(
     if reason == _CHOSEN_OFF_REASON:
         fields.append(NOTE_TRANSCRIPTS_OFF)
     elif reason:
-        fields.append(f"{NOTE_TRANSCRIPT_NOT_RECORDED}: {reason}; fix: {get_capture_fix(reason)}")
+        words, fix = get_capture_words(state)
+        fields.append(f"{NOTE_TRANSCRIPT_NOT_RECORDED}: {words}; fix: {fix}")
     return STATUS_DIVIDER.join(fields)
 
 

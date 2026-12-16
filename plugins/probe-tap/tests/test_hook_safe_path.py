@@ -155,8 +155,9 @@ def test_the_prompts_heal_never_runs_a_file_planted_in_the_session_folder(setup)
 
 
 def test_a_turn_end_never_runs_a_file_planted_in_the_session_folder(setup):
-    """turn-end.sh writes the turn's offset (`python3 -c`) and starts a gone service again
-    (`nohup python3 -m tap service ensure`, in the background)."""
+    """turn-end.sh writes the turn's offset (`python3 -c`), starts a gone service again
+    (`nohup python3 -m tap service ensure`, in the background) and, a direct install, heals the chat as the
+    prompt does (ensure-daemon.sh: `tap owner`, then `tap record`), all through the same safe path."""
     _, _, _, env, tmp = setup
     sid = _sid()
     transcript = tmp / f"{sid}.jsonl"
@@ -171,8 +172,34 @@ def test_a_turn_end_never_runs_a_file_planted_in_the_session_folder(setup):
     assert done.returncode == 0, done.stderr
     calls = _calls(setup, until="service")
     _assert_nothing_planted_ran(setup, done)
-    assert [c["argv"][:2] for c in calls] == [["service", "ensure"]]
+    assert sorted(c["argv"][:2] for c in calls) == [["owner", "--session-id"], ["record", "--session-id"],
+                                                    ["service", "ensure"]]
+    record = next(c["argv"] for c in calls if c["argv"][0] == "record")
+    assert record[record.index("--within") + 1] == "1", "the heal's ask fits Stop's 3 s"
     assert (sessions / f"{sid}.turn").exists(), "the turn's offset was written"
+
+
+def test_a_turn_end_that_heals_stays_inside_stops_three_seconds(setup):
+    """Stop's entry gives the hook 3 s (hooks.json, pinned). A direct install's heal at the turn's end, with a
+    service that is coming and never answers (the stand-in's `record` waits its whole `--within`), still ends
+    inside it, the turn's offset written first."""
+    root, _, _, env, tmp = setup
+    (root / "tap" / "__main__.py").write_text(
+        STAND_IN + "if sys.argv[1:2] == ['record']:\n    import time\n"
+        "    time.sleep(float(sys.argv[sys.argv.index('--within') + 1]))\n")
+    sid = _sid()
+    transcript = tmp / f"{sid}.jsonl"
+    transcript.write_text("{}\n")
+    sessions = Path(env["XDG_STATE_HOME"]) / "probe" / "sessions"
+    sessions.mkdir(parents=True)
+    (sessions / f"{sid}.state").write_text("daemon\n")
+    started = time.monotonic()
+    done = _hook(setup, "turn-end.sh", {"session_id": sid, "transcript_path": str(transcript)})
+    took = time.monotonic() - started
+    assert done.returncode == 0, done.stderr
+    assert any(c["argv"][0] == "record" for c in _calls(setup)), "the heal ran"
+    assert (sessions / f"{sid}.turn").exists()
+    assert took < 3.0, f"the turn end took {took:.2f} s"
 
 
 def test_a_session_end_never_runs_a_file_planted_in_the_session_folder(setup):

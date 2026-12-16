@@ -494,6 +494,9 @@ def _get_capture_reading(session_id: str, agent: "str | None", marker) -> dict:
     reading = _capture_reading(session_id, agent)
     if reading.get("reason") != NOT_STARTED_REASON:
         return reading
+    stopped = _stop_cause(session_id)  # when and why the service stopped recording it (B5)
+    if stopped is not None:
+        reading = {**reading, "stopped": stopped}
     try:
         now = time.time()
         before = (marker._read_marker(session_id) or {}).get("capture") or {}
@@ -564,23 +567,46 @@ def _service_recorders() -> "list | None":
     """The Probe service's `recorders` (`service.status`), through the vendored
     `_service_rpc`; None when no service answers in time (or a hook is told
     not to ask, `PROBE_HOOK_SERVICE=off`). Never raises."""
+    return _read_service_status()[0]
+
+
+def _service_dormant() -> list:
+    """The chats the service stopped recording (`service.status`'s `dormant`), from the same read; [] for none."""
+    return _read_service_status()[1]
+
+
+def _read_service_status() -> tuple:
+    """`(recorders, dormant)` from one `service.status`, kept _RECORDERS_TTL_S. Never raises."""
     with _recorders_lock:
-        cached = _recorders_cache.get("rows")
+        cached = _recorders_cache.get("status")
         if cached is not None and time.monotonic() - cached[0] < _RECORDERS_TTL_S:
             return cached[1]
-        rows = None
+        rows, ended = None, []
         try:
             rpc = _load("_service_rpc").Rpc.connect()
             if rpc is not None:
                 try:
-                    found = rpc.call("service.status", {}, timeout=_RECORDERS_TIMEOUT_S).get("recorders")
+                    status = rpc.call("service.status", {}, timeout=_RECORDERS_TIMEOUT_S)
+                    found = status.get("recorders")
                     rows = [row for row in found if isinstance(row, dict)] if isinstance(found, list) else None
+                    found = status.get("dormant")
+                    ended = [row for row in found if isinstance(row, dict)] if isinstance(found, list) else []
                 finally:
                     rpc.close()
         except Exception:  # noqa: BLE001 - the status line must render: the marker alone
-            rows = None
-        _recorders_cache["rows"] = (time.monotonic(), rows)
-        return rows
+            rows, ended = None, []
+        _recorders_cache["status"] = (time.monotonic(), (rows, ended))
+        return rows, ended
+
+
+def _stop_cause(session_id: str) -> "dict | None":
+    """Why the service stopped recording the chat (its ended row): `{at, reason, revives}` for the line's note
+    (`STOPPED_KEY`), no process id (R22)."""
+    for row in _service_dormant():
+        cause = row.get("cause")
+        if row.get("sid") == session_id and isinstance(cause, dict):
+            return {"at": cause.get("at"), "reason": cause.get("reason"), "revives": row.get("can_revive") is not False}
+    return None
 
 
 def _recorder_reading(session_id: str) -> "str | None":

@@ -122,4 +122,13 @@ if [[ "$HOOK_INPUT" =~ \"session_id\"[[:space:]]*:[[:space:]]*\"([A-Za-z0-9._-]{
         fi
     fi
 fi
+# A direct install (no hook shim): the prompt's heal, after the turn's own work, so a chat whose recording
+# ended mid-turn is recorded again at the turn's end, not only at the next prompt (daemon-resume-false-outage
+# B1; the service's run of Stop heals first itself, `is_heal_first`). Its common path is a file read and
+# `kill -0`. Inside Stop's 3 s (its entry is pinned: hooks.json): the record's ask waits 1 s at most
+# (TAP_RECORD_WITHIN_S), and a heal cut short is tried again by the next one (its retry hold is stamped first).
+# Never detached: its owner lookup walks up from its own process to the agent (session-start.sh).
+if [ -z "${PROBE_HOOK_VIA:-}" ] && [ -x "$TAP_HOOKS_DIR/ensure-daemon.sh" ]; then
+    printf '%s' "$HOOK_INPUT" | TAP_RECORD_WITHIN_S=1 "$TAP_HOOKS_DIR/ensure-daemon.sh" >/dev/null 2>&1 || true
+fi
 exit 0

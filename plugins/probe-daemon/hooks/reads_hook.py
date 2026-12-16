@@ -673,7 +673,7 @@ def _daemon_down_line(sid: str, reason: str) -> "tuple[str, str]":
     (a new waiting run is news; the same outage and count are not)."""
     marker = _hook_harness().load_sibling("_session_marker")
     names = marker.get_waiting_names(sid)
-    return marker.make_daemon_down_line(reason, names), f"{DAEMON_STOPPED}|{reason}|{len(names)}"
+    return marker.make_daemon_down_line(reason, names, session_id=sid), f"{DAEMON_STOPPED}|{reason}|{len(names)}"
 
 
 def _status_paths(sid: str) -> "tuple[Path, Path]":

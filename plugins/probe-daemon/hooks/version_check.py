@@ -1192,7 +1192,7 @@ def _daemon_profile_notice() -> str | None:
             # one whose hand-over nobody took up reads `expired`.)
             # The one owner's line (daemon-files-runs D24): the fix, and this chat's waiting runs.
             sid = os.environ.get(SESSION_ID_ENV) or ""
-            stopped = _session_marker.make_daemon_down_line(reason, _session_marker.get_waiting_names(sid))
+            stopped = _session_marker.make_daemon_down_line(reason, _session_marker.get_waiting_names(sid), session_id=sid)
             return f"{stopped}\nProbe: {tail}. Run `probe doctor`." if tail else stopped
     return f"Probe: {tail}. Run `probe doctor`." if tail else None
 

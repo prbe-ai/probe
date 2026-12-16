@@ -1566,7 +1566,7 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
             return None
         if not names and not should_switch:
             return None
-        return marker.make_daemon_down_agent_text(reason, names, is_auto, should_switch)
+        return marker.make_daemon_down_agent_text(reason, names, is_auto, should_switch, session_id=session_id)
     except Exception:  # noqa: BLE001 -- an older marker, or an unwritable folder: the refusal still says it
         return None
 
