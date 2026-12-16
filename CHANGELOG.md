@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.909.0
+
+- **`probe exec` no longer opens a run for a command that cannot start.** An unquoted multi-word `--name` (`--name
+  Anthem biology ... -- python x.py`) is refused with the quoted fix before anything opens, a program that is not
+  found exits 127 (126 when it is not executable) with no run left behind, and a launch refused at start closes the
+  run it opened as failed. `probe run resume` checks the program before it reopens the run, refuses a misspelt
+  option, and passes the program's own `--` through.
+- **`probe notes show`, `find` and `checkout` read a sub-note by the bare id `notes list` prints.** Writes still
+  take `--note id:<uuid>` or the exact title.
+- **`probe pane versions` and `probe pane revert`: undo a change to a pane.** `pane versions SCOPE SLUG` lists a pane's history (each push, restore and delete, and who made it); `pane revert SCOPE SLUG [--to N]` puts back the version before the last change, a deleted pane included. `pane push` takes the page and recipe as text (`--html-text`, `--recipe-json`) as well as files, and `pane data --recipe-json` checks an unsaved recipe given as text; a push says how to undo it. The SDK gains `list_pane_versions`, `get_pane_version` and `restore_pane_version`. `pane rm` now keeps the pane's history on a server that has it. The `write-pane` skill teaches all of it.
+- **`finish()` no longer waits out a frozen network home.** A job's own Probe service read its config file in the home before it answered each relayed call, so while an NFS home stopped answering, every read through it (the capture check at `finish()`, the console log upload) waited for the whole outage (87-105 s in the cluster smoke). The service now reads that file (the API addresses and, for a sandboxed job, the machine's sign-in) on a thread of its own and loads what its calls need when it starts; a call made under a deadline waits for the service no longer than that deadline; and the capture check at `finish()`, a warning only, gives up after 10 s.
+- **Internal move.** `probe compute disconnect` now lives in its own file; no change for users.
+- **Members register GPUs; a job queue stays with owners and admins.** A member's `probe compute connect --dry-run`
+  lists each `skypilot@` queue under "Not offered" with the reason ("a job queue needs a team owner or admin"), and a
+  member's `--target skypilot@…` stops before any step, opening no browser tab. Each install record names every account
+  whose connect wrote it, and `probe compute disconnect` stops before undoing anything unless each one is yours or
+  you are an owner or admin of its team. An install recorded before this release (or whose account could not be
+  read) that holds a token is an owner's or admin's to disconnect. Disconnect also stops when it cannot read your
+  account (offline or signed out), owners included, and says what to do. A token another person made is said as theirs, never sent to a browser
+  approval. `probe compute enroll-token list` gains a CREATED BY column (the name, or "a former member").
+- **Launcher 0.69.0: `probe-research node` says anyone on the team can make an enrollment token.** Its missing-token
+  error named only owners and admins; members make them too now.
+- **A failed cleanup no longer undoes what it still needs.** When a step of `probe compute connect` fails and its own
+  cleanup fails too, connect now stops there and keeps the rest recorded, so `probe compute disconnect` can finish it,
+  instead of undoing older steps first. Groundwork for pooling several GPU servers in one queue (not switched on yet).
+- **A SkyPilot host pool shows its machine and who holds it.** `probe compute connect` now pairs with probe-node
+  0.1.26, and on a host pool (`--queue-host-gpus`) gives the queue reader a k3s token that may only read nodes, so
+  Probe's machine list shows the host. A pool made by an older CLI gets it on its next `--queue-host-gpus` connect;
+  disconnect removes it. Connect's dry run no longer warns that probe-node 0.1.26 or later skips a node Probe
+  disabled: that chart tolerates Probe's own `probe.ai/disabled` taint.
+
 ## 0.908.0
 
 - **`probe compute disable <machine>` keeps new queue jobs off a machine; `probe compute enable <machine>` lets them
