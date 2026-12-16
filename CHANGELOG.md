@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.927.0
+
+- **The `episodes` MCP tool restarts a refused next page instead of failing.** A next page the server refuses
+  because the run moved on (409, as a live run does while rollouts land) is read once from the first page, with a
+  `restart_note` saying so, instead of failing the agent's call.
+- **Skills: name tasks by their question, one clock per project.** `instrument-code` says to name a task by the question it asks, that a task's `family` is optional, and to send `timestamp` on every run of a project or none; `inspect-rl-runs` defines learning signal (steps where some episodes passed and some failed, or rewards differed).
+
 ## 0.926.0
 
 - **Agents read epochs and the whole-run task list.** The `inspect-rl-runs` skill names `episodes` `view=task_list` (each task over the run, least learning signal or failed first), `view=task_history` (one task by epoch, step or time) and `view=list step="all"` (every episode, newest first), and reads `data_epoch` as "Epoch N+1". The `instrument-code` skill says trainers send `data_epoch` themselves and a custom loop sets `data_epoch` and, for its own clock, `timestamp` on each rollout.
