@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.924.0
+
+- **`probe run list --order -steps` and `--order metric_at.<key>@<step>`.** List the longest-trained runs first, or rank runs by a metric's value at a step; each row shows the value it was ranked by (`order_value`). `--all` with an order only the server ranks now says to drop `--all` instead of failing.
+
 ## 0.923.0
 
 - **Miles rollouts record their training epoch.** Each training rollout now carries `data_epoch`, the pass over the
