@@ -756,6 +756,8 @@ TEAM_NOTE_STALE_CLI = (
 
 #: The last fallback base (`probe.foundation.outbox_root.SHM_DIR`).
 _OUTBOX_SHM_DIR = "/dev/shm"
+#: The disk temp base (`probe.foundation.outbox_root.DISK_TEMP_DIR`), POSIX only.
+_OUTBOX_DISK_TEMP_DIR = "/var/tmp"
 
 
 def _get_home_outbox_root() -> Path:
@@ -796,6 +798,8 @@ def _find_outbox_roots() -> "list[tuple[Path, bool]]":
         bases = [Path(tempfile.gettempdir())]
     except OSError:  # no usable temp dir: the other roots still count
         bases = []
+    if os.name == "posix":
+        bases.append(Path(_OUTBOX_DISK_TEMP_DIR))
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime and os.path.isabs(runtime):
         bases.append(Path(runtime))
