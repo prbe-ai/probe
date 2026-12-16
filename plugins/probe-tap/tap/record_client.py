@@ -11,9 +11,8 @@ newest one it is given), the session's mode, its agent process (`tap owner`'s
 record) and the environment variables a recorder reads (TAP_ENV, never the
 rest of the agent's environment). Exit 0: the service records it (and
 `cfg.hosted_file` names the service's pid: the service writes it before it
-answers, E5; only an older service's answer, which does not say
-`marker`, has this client write it: 0.911.0's said `hosted_marker` and
-wrote none for a recording it started). Anything else (exit 1: no service,
+answers, E5; this client writes it only for an answer whose service did
+not, `_service_wrote_marker`). Anything else (exit 1: no service,
 an older one, refused, PROBE_TAP_HOSTED=0): nothing records it, and the next
 prompt's heal asks again. Bounded: at most TOTAL_S, inside SessionStart's 10 s.
 
@@ -222,8 +221,8 @@ def try_record(args) -> bool:
             time.sleep(0.25)
             answer = _call(Method.SESSION_RECORD, params, deadline=deadline, start=True)
         if isinstance(answer, dict) and answer.get("recording") is True:
-            if answer.get("marker") is not True:
-                _write_hosted(args.session_id, answer.get("pid"))  # an older service writes none itself
+            if not _service_wrote_marker(answer):
+                _write_hosted(args.session_id, answer.get("pid"))
             return True
         if isinstance(answer, dict) and answer.get("reason"):
             _say_refused(args.session_id, str(answer["reason"]))
@@ -231,6 +230,18 @@ def try_record(args) -> bool:
         pass
     return False
 
+
+
+def _service_wrote_marker(answer: dict) -> bool:
+    """Did the service write the chat's `.hosted` before it answered (E5)? Then this client writes none: a write
+    after the answer could bring back a marker the recording's end (`_ended`) removed meanwhile, naming a live
+    service for a chat nobody records (O19). This service says `marker`. 0.911.0 said `hosted_marker` and wrote
+    it for every recording but one it started held off (`started` and `off`: no loop to write it). A service
+    older than both, or this one for a chat it parks for a tap update, says neither and wrote none."""
+    if answer.get("marker") is True:
+        return True
+    is_held_off_start = answer.get("started") is True and answer.get("off") is True
+    return answer.get("hosted_marker") is True and not is_held_off_start
 
 #: Why the Probe service turned a session away, in plain words (its `RECORD_REFUSALS`).
 REFUSALS = {

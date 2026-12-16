@@ -1068,10 +1068,18 @@ def test_a_hosted_codex_wait_that_times_out_never_ends_its_session(tmp_path, mon
 @pytest.mark.parametrize(("answer", "writes"), [
     # This service wrote it before it answered (E5): a write after the answer could outlive a recorder that
     # ended at once (report 1, the late marker).
-    pytest.param({"marker": True, "hosted_marker": True}, False, id="this-service"),
-    # 0.911.0 said `hosted_marker` and wrote none for a recording it started (held off): written here.
-    pytest.param({"hosted_marker": True}, True, id="0.911.0"),
-    pytest.param({}, True, id="older"),
+    pytest.param({"started": True, "marker": True, "hosted_marker": True}, False, id="this-service"),
+    pytest.param({"started": True, "off": True, "marker": True, "hosted_marker": True}, False,
+                 id="this-service-held-off"),
+    # 0.911.0 said `hosted_marker` and wrote it, through the started recording's loop or before it answered.
+    pytest.param({"started": True, "hosted_marker": True}, False, id="0.911.0-start"),
+    pytest.param({"started": False, "hosted_marker": True}, False, id="0.911.0-already-recorded"),
+    pytest.param({"started": False, "off": True, "hosted_marker": True}, False, id="0.911.0-already-held-off"),
+    # ... but not for a recording it started held off (no loop to write it): written here.
+    pytest.param({"started": True, "off": True, "hosted_marker": True}, True, id="0.911.0-held-off-start"),
+    # A service older than both writes none; nor does this one for a chat it parks for a tap update.
+    pytest.param({"started": True}, True, id="older"),
+    pytest.param({"started": False}, True, id="parked-for-a-tap-update"),
 ])
 def test_record_writes_the_marker_only_for_a_service_that_did_not(tmp_path, monkeypatch, answer, writes):
     monkeypatch.setenv(record_client.HOSTED_ENV, "1")
@@ -1082,6 +1090,24 @@ def test_record_writes_the_marker_only_for_a_service_that_did_not(tmp_path, monk
     assert marker.exists() is writes
     if writes:
         assert marker.read_text() == "4321"
+
+
+def test_a_recording_0_911_0_ended_before_its_answer_leaves_no_marker(tmp_path, monkeypatch):
+    """The late marker (O19): 0.911.0 starts the recording, its loop writes `.hosted`, the recording ends at once
+    (server refused, transcript swapped, owner gone) and `_ended` removes it, all before the tap reads the answer.
+    A write here would name the live service for a chat nobody records, and every prompt's heal would trust it."""
+    monkeypatch.setenv(record_client.HOSTED_ENV, "1")
+    marker = tmp_path / "s-1.hosted"
+    monkeypatch.setattr(cfg, "hosted_file", lambda sid: marker)
+
+    def call(method, params, *, deadline, start=False):
+        marker.write_text("4321")  # the recording's loop, as it starts
+        marker.unlink()  # its end (`_ended`), on the service's loop after the answer went
+        return {"recording": True, "started": True, "pid": 4321, "hosted_marker": True}
+
+    monkeypatch.setattr(record_client, "_call", call)
+    assert record_client.try_record(_args(tmp_path)) is True
+    assert not marker.exists()
 
 
 class _Conn:
