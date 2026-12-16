@@ -12,7 +12,8 @@ record) and the environment variables a recorder reads (TAP_ENV, never the
 rest of the agent's environment). Exit 0: the service records it (and
 `cfg.hosted_file` names the service's pid: the service writes it before it
 answers, E5; only an older service's answer, which does not say
-`hosted_marker`, has this client write it). Anything else (exit 1: no service,
+`marker`, has this client write it: 0.911.0's said `hosted_marker` and
+wrote none for a recording it started). Anything else (exit 1: no service,
 an older one, refused, PROBE_TAP_HOSTED=0): nothing records it, and the next
 prompt's heal asks again. Bounded: at most TOTAL_S, inside SessionStart's 10 s.
 
@@ -221,7 +222,7 @@ def try_record(args) -> bool:
             time.sleep(0.25)
             answer = _call(Method.SESSION_RECORD, params, deadline=deadline, start=True)
         if isinstance(answer, dict) and answer.get("recording") is True:
-            if answer.get("hosted_marker") is not True:
+            if answer.get("marker") is not True:
                 _write_hosted(args.session_id, answer.get("pid"))  # an older service writes none itself
             return True
         if isinstance(answer, dict) and answer.get("reason"):

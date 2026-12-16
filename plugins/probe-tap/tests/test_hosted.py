@@ -1065,15 +1065,23 @@ def test_a_hosted_codex_wait_that_times_out_never_ends_its_session(tmp_path, mon
 # -- E3/E5: `tap finish` lets go of one agent process's share; the service owns the marker ----------------------------
 
 
-def test_record_writes_no_marker_when_the_service_wrote_it(tmp_path, monkeypatch):
-    """E5 (report 1, the late marker): the service writes `.hosted` before it answers, and removes it when the
-    recording ends. A client writing it after the answer could outlive a recorder that ended at once."""
+@pytest.mark.parametrize(("answer", "writes"), [
+    # This service wrote it before it answered (E5): a write after the answer could outlive a recorder that
+    # ended at once (report 1, the late marker).
+    pytest.param({"marker": True, "hosted_marker": True}, False, id="this-service"),
+    # 0.911.0 said `hosted_marker` and wrote none for a recording it started (held off): written here.
+    pytest.param({"hosted_marker": True}, True, id="0.911.0"),
+    pytest.param({}, True, id="older"),
+])
+def test_record_writes_the_marker_only_for_a_service_that_did_not(tmp_path, monkeypatch, answer, writes):
     monkeypatch.setenv(record_client.HOSTED_ENV, "1")
-    monkeypatch.setattr(record_client, "_call", lambda *a, **k: {"recording": True, "pid": os.getpid(),
-                                                                  "hosted_marker": True})
+    monkeypatch.setattr(record_client, "_call", lambda *a, **k: {"recording": True, "pid": 4321, **answer})
     monkeypatch.setattr(cfg, "hosted_file", lambda sid: tmp_path / f"{sid}.hosted")
     assert record_client.try_record(_args(tmp_path)) is True
-    assert not (tmp_path / "s-1.hosted").exists()
+    marker = tmp_path / "s-1.hosted"
+    assert marker.exists() is writes
+    if writes:
+        assert marker.read_text() == "4321"
 
 
 class _Conn:
