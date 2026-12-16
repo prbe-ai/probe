@@ -3838,14 +3838,14 @@ def _is_hold_owner_alive(path: Path) -> "bool | None":
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        pid, start = int(data["pid"]), str(data.get("start_time") or "")
+        pid, start = _to_pid(data["pid"]), str(data.get("start_time") or "")
     except FileNotFoundError:
         return False
     except OSError:
         return None
     except (ValueError, TypeError, KeyError, AttributeError):
         return False
-    if pid <= 1 or not start:
+    if pid is None or pid == 1 or not start:
         return False
     alive = _is_process_alive(pid, start)
     # The service writes the hold itself: its pid namespace, beside its lock, says whether this one's view is the truth.
@@ -4242,31 +4242,54 @@ def _is_service_running(session_id: str) -> "bool | None":
         pass  # no watcher folder: no watcher
     except OSError:
         answers.append(None)  # a watcher it can't list may run: can't tell
-    # On Windows `os.kill(pid, 0)` would end the process: a watcher there can't be told.
-    answers += [None if os.name == "nt" else _is_pid_file_alive(path) for path in pid_files]
+    # On Windows `os.kill(pid, 0)` would end the process: a watcher there can't be told. The root's empty lock is
+    # LegacyDoor's flock-only placeholder (a service's door for older clients): it names no process.
+    root_lock = folders[0] / SERVICE_LOCK_NAME if folders else None
+    answers += [None if os.name == "nt" else _is_pid_file_alive(path, empty=False if path == root_lock else None)
+                for path in pid_files]
     return True if True in answers else (None if None in answers else False)
 
 
-def _is_pid_file_alive(path: Path) -> "bool | None":
+def _is_pid_file_alive(path: Path, empty: "bool | None" = None) -> "bool | None":
     """Does the process a pid file names (`<pid>` or `<pid> <start>`, `procid.alive`'s pair) still run? False when the
     file is gone or names no live process (a reused pid included: its start differs); None when that can't be told
-    (the file won't read, the start time won't read, a process this one's pid namespace may hide: `_is_gone_here`)."""
+    (the file won't read, is half-written or corrupt, the start time won't read, a process this one's pid
+    namespace may hide: `_is_gone_here`); `empty` for a zero-byte file (a lock never written to). Never raises:
+    every hook and the status line read it."""
     try:
-        parts = path.read_text(encoding="utf-8").split()
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return False
-    except OSError:
+    except (OSError, ValueError):  # ValueError: not UTF-8
         return None
-    try:
-        pid = int(parts[0])
-    except (ValueError, IndexError):
-        return False  # not a pid file: it names nothing
-    if pid <= 1:
+    if not text:
+        return empty
+    if "\ufffd" in text:
+        return None  # a stand-in for bytes that were not UTF-8 (pi reads those as this character): can't tell
+    parts = text.split()
+    pid = _to_pid(parts[0]) if parts else None
+    if pid is None:
+        return None  # no pid in it (blank, corrupt): neither alive nor gone on a guess
+    if pid == 1:
         return False
     alive = _is_process_alive(pid, parts[1] if len(parts) >= 2 else None)
     # Not this process (no such pid, a zombie, a reused pid) is gone only where this one's pids are the truth: a pid in
     # a sandbox's own namespace may name an unrelated local process while the service runs in another one.
     return _is_gone_here(path, parts) if alive is False else alive
+
+
+#: `pid_t` is 32-bit: no kernel hands out a pid this big, and `os.kill` raises OverflowError on one.
+_PID_LIMIT = 2 ** 31
+
+
+def _to_pid(value: object) -> "int | None":
+    """A pid file's word or a record's `pid` as a process id (1-10 ASCII digits, or a whole JSON number), or None:
+    anything else (a sign, a fraction, a bool, zero, past `pid_t`). pi's `toPid` reads one alike."""
+    if isinstance(value, str):
+        value = int(value) if value.isascii() and value.isdigit() and len(value) <= 10 else None  # int() raises past 4,300
+    elif isinstance(value, float) and value.is_integer():  # JSON's `5.0`: pi's numbers have no int/float split
+        value = int(value)
+    return value if type(value) is int and 0 < value < _PID_LIMIT else None
 
 
 def _is_process_alive(pid: int, start: "str | None") -> "bool | None":
@@ -4317,7 +4340,7 @@ def _read_service_pidns(path: Path, parts: "list[str]") -> "str | None":
         return None
     try:
         words = path.with_name(SERVICE_PIDNS_NAME).read_text(encoding="utf-8").split()
-    except OSError:
+    except (OSError, ValueError):  # ValueError: not UTF-8
         return None
     return words[2] if len(words) == 3 and words[:2] == parts[:2] else None
 

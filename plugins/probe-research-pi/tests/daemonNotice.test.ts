@@ -141,6 +141,9 @@ const OUTAGE_CASES: { cases: OutageCase[] } = JSON.parse(
 const DEAD_PID = 1073741824;
 const CASE_SID = "outage-case";
 
+/** F6's corrupt pid files (`bad_utf8` … `empty`) read as can't tell. */
+type PidLine = "alive" | "reused" | "dead" | "bad_utf8" | "not_a_number" | "huge" | "negative" | "zero" | "empty" | "bad_utf8_start" | "padded" | "bom" | "replacement";
+
 interface OutageCase {
   name: string;
   lease?: { reason?: string; expires_in: number; renewed_ago?: number; pid?: "alive" | "dead" | "huge" };
@@ -148,14 +151,15 @@ interface OutageCase {
   update_hold_released_ago?: number;
   state_ago?: number;
   update_hold_ago?: number;
-  update_hold_owner?: "alive" | "dead" | "reused" | "none" | "unreadable";
+  update_hold_owner?: "alive" | "dead" | "reused" | "none" | "unreadable" | "huge";
   update_hold_name?: "workers.hold" | "update.barrier";
   handover_ask_ago?: number;
-  service_pid?: "alive" | "reused" | "dead";
-  watcher_pid?: "alive" | "reused" | "dead";
+  service_pid?: PidLine;
+  watcher_pid?: PidLine;
   service_root_unreadable?: "not_a_folder" | "denied";
   pid_namespace?: "child" | "unreadable";
   service_pidns?: "own" | "other" | "stale";
+  root_lock?: "empty" | "blank";
   key_held?: boolean;
   /** The `ended_kind` of the chat's ended row in `m1/recorders.json` (B6). */
   kept_down?: string;
@@ -187,7 +191,7 @@ describe("getDaemonOutage", () => {
     const sessions = join(state, "sessions");
     const service = join(state, "service", "m1");
     for (const folder of [sessions, service, join(state, "daemon"), join(root, "watch")]) mkdirSync(folder, { recursive: true });
-    const write = (path: string, text: string, ago?: number) => {
+    const write = (path: string, text: string | Buffer, ago?: number) => {
       writeFileSync(path, text);
       if (ago !== undefined) utimesSync(path, at - ago, at - ago);
     };
@@ -199,7 +203,20 @@ describe("getDaemonOutage", () => {
       alive: `${process.pid} ${hasProc ? startOf() : "1"}`, // no /proc (macOS): a live pid's start reads as unknown
       reused: `${process.pid} 1`,
       dead: `${DEAD_PID} 0`,
+      // F6: as tests/test_companion_pi_parity.py's CORRUPT_PID_LINES.
+      not_a_number: "abc 1",
+      huge: "99999999999999999999 1",
+      negative: "-5 1",
+      zero: "0 1",
+      empty: "",
+      padded: "00000000001 1",
+      bom: `\ufeff${DEAD_PID} 0`,
+      replacement: `${DEAD_PID} 0\uFFFD`,
     };
+    const pidFile = (kind: PidLine) =>
+      kind === "bad_utf8" ? Buffer.from([0xff, 0xfe, 0x20, 0x31, 0x0a])
+        : kind === "bad_utf8_start" ? Buffer.concat([Buffer.from(`${DEAD_PID} `), Buffer.from([0xff, 0x0a])])
+          : `${lines[kind]}\n`;
     write(join(sessions, `${CASE_SID}.state`), "daemon", c.state_ago ?? 0);
     if (c.lease) {
       write(join(sessions, `${CASE_SID}.writer`), JSON.stringify({
@@ -221,11 +238,13 @@ describe("getDaemonOutage", () => {
     }
     if (c.update_hold_released_ago !== undefined) write(join(service, "workers.released"), "", c.update_hold_released_ago);
     if (c.handover_ask_ago !== undefined) write(join(state, "daemon", `${CASE_SID}.handover`), "", c.handover_ask_ago);
-    if (c.service_pid) write(join(service, "service.lock"), `${lines[c.service_pid]}\n`);
+    // `empty`: LegacyDoor's flock-only placeholder at the service root.
+    if (c.root_lock) write(join(state, "service", "service.lock"), { empty: "", blank: "  \n" }[c.root_lock]);
+    if (c.service_pid) write(join(service, "service.lock"), pidFile(c.service_pid));
     // `/proc/self/ns/pid` reads the case's namespace (a sandbox's own /proc: `pid_namespace`), whatever runs the test.
     const namespace = c.pid_namespace === "child" ? "pid:[4026532999]" : "pid:[4026531836]";
     if (c.service_pidns && c.service_pid) {
-      const named = c.service_pidns === "stale" ? `${process.pid} 1` : lines[c.service_pid];
+      const named = c.service_pidns === "stale" ? `${process.pid} 1` : lines[c.service_pid as Exclude<PidLine, "bad_utf8" | "bad_utf8_start">];
       write(join(service, "service.pidns"), `${named} ${c.service_pidns === "other" ? "pid:[4026533111]" : namespace}\n`);
     }
     if (c.kept_down !== undefined || c.recorded) {
@@ -234,7 +253,7 @@ describe("getDaemonOutage", () => {
       mkdirSync(folder, { recursive: true });
       write(join(folder, "recorders.json"), JSON.stringify({ v: 1, dormant, sessions: c.recorded ? [{ sid: CASE_SID }] : [] }));
     }
-    if (c.watcher_pid) write(join(root, "watch", `probe-research-tap-watcher-${CASE_SID}.pid`), `${lines[c.watcher_pid]}\n`);
+    if (c.watcher_pid) write(join(root, "watch", `probe-research-tap-watcher-${CASE_SID}.pid`), pidFile(c.watcher_pid));
     write(join(root, "config.json"), JSON.stringify(c.key_held ? { companion_token: "key" } : {}));
     const env = {
       HOME: root,

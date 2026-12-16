@@ -448,9 +448,9 @@ function isHoldOwnerAlive(deps: OutageDeps, path: string): boolean | null {
     return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? false : null;
   }
   const data = parseJsonObject(text);
-  const pid = data === null ? null : toFinite(data.pid);
+  const pid = data === null ? null : toPid(data.pid);
   const start = data?.start_time ? String(data.start_time) : "";
-  if (pid === null || !Number.isInteger(pid) || pid <= 1 || !start) return false;
+  if (pid === null || pid === 1 || !start) return false;
   const alive = isProcessAlive(deps, pid, start);
   // The service writes the hold itself: its pid namespace, beside its lock, says whether this one's view is the truth.
   return alive === false ? isGoneHere(deps, join(dirname(path), SERVICE_LOCK_NAME), [String(pid), start]) : alive;
@@ -471,6 +471,21 @@ function parseJsonObject(text: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/** `session_marker._to_pid`: a pid file's word or a record's `pid` as a process id (1-10 ASCII digits, or a whole
+ * number under 2 ** 31, past which no kernel hands out one), or null. */
+function toPid(value: unknown): number | null {
+  const pid = typeof value === "string" ? (/^[0-9]{1,10}$/.test(value) ? Number(value) : NaN) : typeof value === "number" ? value : NaN;
+  return Number.isInteger(pid) && pid > 0 && pid < 2 ** 31 ? pid : null;
+}
+
+/** Python's `str.split()`: its whitespace, not JavaScript's `\s` (which takes U+FEFF and leaves U+001C-U+001F and
+ * U+0085), so both read a pid file's words alike. */
+const PYTHON_WHITESPACE = /[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+
+function splitWords(text: string): string[] {
+  return text.split(PYTHON_WHITESPACE).filter((word) => word !== "");
 }
 
 function toFinite(value: unknown): number | null {
@@ -532,17 +547,21 @@ function isWorkerHeld(sessionId: string, deps: OutageDeps, at: number): boolean 
 }
 
 /** `session_marker._is_pid_file_alive`: false when gone (a reused pid included: its start differs), null when it
- * can't be told (a process this one's pid namespace may hide: `isGoneHere`). */
-function isPidFileAlive(deps: OutageDeps, path: string): boolean | null {
-  let parts: string[];
+ * can't be told (a corrupt file, a process this one's pid namespace may hide: `isGoneHere`); `empty` for a zero-byte
+ * file. */
+function isPidFileAlive(deps: OutageDeps, path: string, empty: boolean | null = null): boolean | null {
+  let text: string;
   try {
-    parts = deps.readFileSync(path).trim().split(/\s+/);
+    text = deps.readFileSync(path);
   } catch (err) {
     return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? false : null;
   }
-  const pid = Number(parts[0]);
-  if (!Number.isInteger(pid)) return false;
-  if (pid <= 1) return false;
+  if (text === "") return empty; // a lock never written to
+  if (text.includes("\uFFFD")) return null; // bad UTF-8 (Node's stand-in for it), or the character itself, as Python
+  const parts = splitWords(text);
+  const pid = toPid(parts[0]);
+  if (pid === null) return null; // no pid in it (blank, corrupt): neither alive nor gone on a guess
+  if (pid === 1) return false;
   const alive = isProcessAlive(deps, pid, parts.length >= 2 && parts[1] ? parts[1] : null);
   // Not this process (none, a zombie, a reused pid) is gone only where this one's pids are the truth (`isGoneHere`).
   return alive === false ? isGoneHere(deps, path, parts) : alive;
@@ -591,7 +610,7 @@ function readServicePidns(deps: OutageDeps, path: string, parts: string[]): stri
   if (basename(path) !== SERVICE_LOCK_NAME || parts.length < 2) return null;
   let words: string[];
   try {
-    words = deps.readFileSync(join(dirname(path), SERVICE_PIDNS_NAME)).trim().split(/\s+/);
+    words = splitWords(deps.readFileSync(join(dirname(path), SERVICE_PIDNS_NAME)));
   } catch {
     return null;
   }
@@ -614,8 +633,9 @@ function isServiceRunning(sessionId: string, deps: OutageDeps): boolean | null {
     // No watcher folder: no watcher. One it can't list may hold a running watcher: can't tell.
     if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") answers.push(null);
   }
-  // No pid check on Windows (Python's `os.kill(pid, 0)` would end the process): a watcher there can't be told.
-  answers.push(...files.map((path) => (isWindows ? null : isPidFileAlive(deps, path))));
+  // No pid check on Windows (Python's `os.kill(pid, 0)` would end the process): a watcher there can't be told. The
+  // root's empty lock is LegacyDoor's flock-only placeholder: it names no process.
+  answers.push(...files.map((path, n) => (isWindows ? null : isPidFileAlive(deps, path, folders.length > 0 && n === 0 ? false : null))));
   return answers.includes(true) ? true : answers.includes(null) ? null : false;
 }
 
