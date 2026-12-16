@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.911.0
+
+- **A chat open in two windows keeps recording when one of them closes.** Resuming a chat from a second window (a
+  `claude -r` from a git worktree, say) and then closing, clearing or quitting that window no longer stops Probe
+  recording the chat the first window still runs; it ends only when the last window does. A recording that stops
+  for any reason now lets the next prompt start it again within 30 seconds, instead of showing "stopped" for hours.
+- **An agent asked to disable or enable a machine now shows the change and waits for a yes.** `probe compute
+  disable|enable` without `--yes` tells the agent to show the person the change and run `--yes` only after they say
+  yes to it, and the `compute-setup` skill says the ask itself is not that yes. When `enable` finds someone else's
+  hold (a cordon, a drain), it tells the agent to leave it to its owner. `probe compute --help` lists `disable` and
+  `enable` right after the machine reads.
+
 ## 0.910.0
 
 - No user-facing changes.
