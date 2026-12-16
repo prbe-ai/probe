@@ -39,8 +39,8 @@ into a per-run or per-group score.
   and say in one line that a pane would help. Never add `--directed` to a pane nobody asked for.
 - Run `probe pane list` first. Replace only a pane whose slug you pushed in this chat; every other
   pane is someone else's (when unsure, it is) and stays, and a new pane shows only what it doesn't.
-  A new slug must not be in the list: a push to a taken slug replaces that pane for good. One new
-  pane per question.
+  A new slug must not be in the list: a push to a taken slug replaces that pane (its history keeps
+  the old one, but the page loses it until someone reverts). One new pane per question.
 - Push only when `probe pane data` shows the rows the pane reads, each file by its name on its run.
   A writer's reply, or an ask still looking, is not proof. Then tell the researcher in one line,
   with the `url` the push printed. If the attach or the push fails, report the results in text and
@@ -213,15 +213,22 @@ The scope is the project or experiment slug, or a run as `id:<uuid>`. `--check` 
 lists every problem with its line: fix them all, check again, then push without it. A refused push names the same problems,
 including a browser check's failing width, state and error; a warning means that check could not
 run and the pane was saved unchecked. A new pane goes last unless you give it a place. The answer's
-`url` is the page the pane is on.
+`url` is the page the pane is on. With no files to point at, pass the page and recipe themselves:
+`--html-text '<div>...</div>' --recipe-json '{"runs": "scope", "data": [...]}'` (and
+`probe pane data <scope> --recipe-json '...'` to check the rows first).
 
 Pushing the same slug again replaces the pane (the answer says `replaced`), so a retry is safe. To
 change a pane later, `probe pane get` it into a folder (its HTML and recipe), edit both and push
 them back; a re-push keeps the title unless you give a new one.
 
-`probe pane rm` deletes a pane for good, with no trash: `probe pane get` it into a folder first.
-Run it only when the researcher asks; then pass `--yes`, since an agent cannot answer its prompt.
-Its runs and their data are untouched.
+Every push, revert and delete is a version (the newest 30 are kept). `probe pane versions <scope>
+<slug>` lists them; `probe pane revert <scope> <slug>` puts back the one before the last change
+(`--to N` for another), a deleted pane included, and is itself a version. When you report a pane
+you pushed, say the researcher can undo it with its History icon or `probe pane revert`.
+
+`probe pane rm` deletes a pane; its history stays, so `probe pane revert` brings it back. Run it
+only when the researcher asks; then pass `--yes`, since an agent cannot answer its prompt. Its runs
+and their data are untouched.
 
 Pin rarely: the page's default views are enough for most work. Pin a run, chart or view (`probe pin add`, or
 `probe pane push --pin`) only when a person will look for it first and the page does not show it; unpin it
