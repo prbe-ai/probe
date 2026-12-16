@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.919.0
+
+- **`/probe on` restarts a stuck Probe daemon now.** A chat the Probe service still records, whose daemon worker
+  was waiting out a crash's backoff (up to 30 minutes), starts it again at once; a worker that stopped answering is
+  asked to hand over and is started again. When the daemon is stuck in a way `/probe on` can't end, the fix line
+  says to send its logs instead.
+- **`probe statusline show` names the real reason.** It now says "not authorized" or "the Probe service isn't
+  running" with the matching fix, as the agent's line does, instead of "not running" and `/probe on`; the status
+  line no longer says `daemon not recording` while the daemon hands over to a new process.
+- **"Out of budget" means it.** The Probe daemon says it is out of budget only when it really switched the chat to
+  inline; any other payment or budget error is retried like any failure.
+
 ## 0.918.0
 
 - **A cluster job killed during an outage no longer loses its queued writes with the node.** On a machine whose home
