@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.928.0
+
+- **The episode view's episode carries its data pass and time.** `EpisodeDetail` gains `timestamp` beside
+  `data_epoch` (set by servers with this release), matching the episode's list row.
+
 ## 0.927.0
 
 - **The `episodes` MCP tool restarts a refused next page instead of failing.** A next page the server refuses
