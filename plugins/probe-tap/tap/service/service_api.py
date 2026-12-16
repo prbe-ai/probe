@@ -154,14 +154,26 @@ class Connection:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
-    def _read_message(self) -> dict:
-        while b"\n" not in self._buffer:
-            chunk = self.sock.recv(65536)
-            if not chunk:
-                raise ConnectionResetError("the service closed the connection")
-            self._buffer += chunk
-            if len(self._buffer) > MAX_LINE_BYTES + 1 and b"\n" not in self._buffer:
-                raise ConnectionError("the service sent a line over 1 MiB")
+    def _read_message(self, deadline: float | None = None) -> dict:
+        """The next line's message; each read waits the socket's timeout. `deadline` (monotonic): none waits past it
+        either, however the line comes in (TimeoutError), and the socket's timeout is as it was after."""
+        silence = self.sock.gettimeout()
+        try:
+            while b"\n" not in self._buffer:
+                if deadline is not None:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise TimeoutError("the caller's deadline passed")
+                    self.sock.settimeout(left if silence is None else min(silence, left))
+                chunk = self.sock.recv(65536)
+                if not chunk:
+                    raise ConnectionResetError("the service closed the connection")
+                self._buffer += chunk
+                if len(self._buffer) > MAX_LINE_BYTES + 1 and b"\n" not in self._buffer:
+                    raise ConnectionError("the service sent a line over 1 MiB")
+        finally:
+            if deadline is not None:
+                self.sock.settimeout(silence)
         line, self._buffer = self._buffer.split(b"\n", 1)
         message = json.loads(line.decode("utf-8"))
         if not isinstance(message, dict):
