@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.906.0
+
+- **`probe.integrations.mlflow.autolog()` now does nothing.** The MLflow mirror pilot has ended: the call returns
+  `False` and leaves MLflow untouched, so a job that still calls it trains and logs to MLflow exactly as before.
+
 ## 0.905.0
 
 - **Sub-note id addressing now shows `--note id:<uuid>` in the `edit-notes` skill and on bare-UUID errors.** The `edit-notes` skill explicitly names `--note id:<uuid>` instead of saying "name it by id", and `probe notes` commands that receive a bare sub-note UUID now tell the caller to pass `--note id:<uuid>`.
