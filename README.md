@@ -19,6 +19,20 @@ you the Python SDK. To add only the skill that wires the SDK into training code:
 [Website](https://www.useprobe.ai) · [Docs](https://docs.prbe.ai) ·
 [PyPI](https://pypi.org/project/probe-research/) · [npm](https://www.npmjs.com/package/probe-research)
 
+## Guides
+
+- [Experiment tracking for Claude Code, Codex and Cursor](https://www.useprobe.ai/experiment-tracking-for-coding-agents)
+- [Running ML experiments with coding agents](https://www.useprobe.ai/running-ml-experiments-with-coding-agents)
+- [Experiment tracking for RL and post-training](https://www.useprobe.ai/rl-experiment-tracking)
+- [An MCP server for ML experiment tracking](https://www.useprobe.ai/mcp-server-experiment-tracking)
+- [Run and track a swarm of research agents](https://www.useprobe.ai/research-agent-swarms)
+- [Experiment tracking for forecasting and pricing models](https://www.useprobe.ai/experiment-tracking-for-forecasting-and-pricing-models)
+
+How Probe compares with [Weights & Biases](https://www.useprobe.ai/wandb-alternative),
+[MLflow](https://www.useprobe.ai/compare/mlflow), [Comet](https://www.useprobe.ai/comet-alternative),
+[ClearML](https://www.useprobe.ai/clearml-alternative), [Trackio](https://www.useprobe.ai/compare/trackio)
+and [building your own](https://www.useprobe.ai/compare/build-your-own).
+
 ## MCP server
 
 Your coding agent can read your team's runs, metrics and notes through Probe's hosted MCP
