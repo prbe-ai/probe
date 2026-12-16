@@ -267,6 +267,10 @@ once per task: set `name` and `description` where you set `task_key`, as a datas
 grader can say why an attempt failed, add `"failure_reason"`: one short category, not the message. Add
 `"sampling": {"temperature": ..., "top_p": ..., "max_new_tokens": ...}` (the engine's own names) to compare
 settings across rollouts.
+Add `"data_epoch"`: the 0-based pass over the data its task was drawn in (eval: the pass that trained the weights it
+evaluates); leave it out when unknown, never guess.
+Add `"timestamp"` (timezone-aware, `datetime.now(timezone.utc)`; a naive time is dropped) only to plot by your own
+clock (e.g. the GPU host's): on every rollout of the run, or none.
 
 ```python
 run = probe.init(config=cfg)

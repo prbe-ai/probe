@@ -3,14 +3,16 @@
 MCP: the `episodes` tool, `view=` the read. CLI: a `probe` command, most in its episodes group (`--json` prints the
 server's answer). SDK: a `Client` method. Arguments use the ladder's names everywhere: `run`, `step`, `split`,
 `task`, `episode` (the key), `rollout` (a running rollout's `attempt_id`, from `live`), `branch` (its `sample_id`),
-`turns` (`"a-b"`, `b` excluded). Answers keep the store's field names: a branch's id is `sample_id`, a running
-rollout's is `attempt_id`. A view missing an argument it needs says which.
+`turns` (`"a-b"`, `b` excluded). A view missing an argument it needs says which.
 
 | Read | MCP `episodes` view (arguments) | CLI | SDK |
 |---|---|---|---|
 | A step's episodes (the match count: `matched_count`, set only when filtered or searched) | `list` (`run`; `step` default latest, `split`, `group_by`, `cursor`, `limit`; `filter`, `task`, `search`, `snapshot` as the page's `query` names them) | `probe episodes list RUN --step N` | `list_episodes(run_id, step=, split=, group_by=, filter_id=, task_key=, search=, evidence_snapshot=)` |
+| Every step's episodes, newest first | `list` (`run`, `step="all"`; `split`, `filter`, `task`) | none: MCP or SDK | `list_all_episodes(run_id, split=, filter_id=, task_key=)` |
 | A step's tasks, as the Episodes tab ranks them (the match count: `matching_episodes`) | `step_tasks` (`run`; `step`, `split`, `filter`, `search`, `task_search`, `mixed_only`, `snapshot`) | none: MCP or SDK | `list_episode_tasks(run_id, step=, split=, filter_id=, search=, name_search=, show_mixed_only=, evidence_snapshot=)` |
-| One episode (an outline: each message cut to 300 characters; `text` sets it, 0 whole) | `episode` (`run` + `episode` and `step`, or `run` + `branch`; `text`) | `probe episodes episode RUN EPISODE --step N`, or `RUN --branch BRANCH` (`--text N`) | `get_episode(run_id, episode_key, step=, text=300)`, `get_branch_episode(run_id, branch_id, text=300)` (whole without `text`) |
+| A part's tasks over the whole run, worst first | `task_list` (`run`; `split` train or eval, `sort`, `filter` an outcome, `search`) | none: MCP or SDK | `list_episode_task_totals(run_id, part=, sort=, outcome=, search=)` |
+| One task's rows per step and writing: `data_epoch`, `at` (on `time_source`'s clock), counts | `task_history` (`run`, `task` its `task_list` key, `split`) | none: MCP or SDK | `get_episode_task_history(run_id, task_key, part="train")` (rows only with `part`) |
+| One episode (an outline: each message cut to 300 characters; `text` sets it, 0 whole; `agents`: each rollout's agent) | `episode` (`run` + `episode` and `step`, or `run` + `branch`; `text`) | `probe episodes episode RUN EPISODE --step N`, or `RUN --branch BRANCH` (`--text N`) | `get_episode(run_id, episode_key, step=, text=300)`, `get_branch_episode(run_id, branch_id, text=300)` (whole without `text`) |
 | Branch rows, filtered or searched | `branches` (`run`; `step`, `result`, `reward`, `split`, `where`, `include`, `grep`) | `probe episodes branches RUN --step N --grep TEXT` | `list_branches(run_id, step=, result=, grep=)` |
 | One branch whole | `branch` (`branch`) | `probe episodes branch BRANCH` | `get_branch(branch_id)` |
 | Some turns of a branch | `branch` (`branch`, `turns="a-b"`) | `probe episodes branch BRANCH --turns a-b` | `get_branch_turns(branch_id, start=, end=)` (at most 50; `next_start`) |
