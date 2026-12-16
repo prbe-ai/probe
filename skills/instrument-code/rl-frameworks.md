@@ -1,8 +1,6 @@
 # RL frameworks and Harbor
 
-What to paste for each trainer Probe has an adapter for. Each records the trainer's metrics AND every attempt
-(a rollout, a trajectory) as a **sample**: task and scenario, reward and parts, the weights that made it, the
-step that trained on it, and its result. Read your framework's section, then run CHECK THE CAPTURE on a two-step run before the long one.
+What to paste for each trainer Probe has an adapter for. Read your framework's section, then run CHECK THE CAPTURE on a two-step run before the long one.
 
 | framework | install where it trains | the door |
 |---|---|---|
@@ -43,10 +41,10 @@ step that trained on it, and its result. Read your framework's section, then run
   | TRL | dataset column `task_id` | dataset columns `task_name`, `task_description` | a `scenario` column, or columns named by `track(trainer, scenario=["set", "as_of"])`; `label` / `answer` / `solution` / `ground_truth` is the label |
   | Harbor | Harbor's task id (`local:` / `git:` / `package:`) | Harbor's task name (the task folder or package): name folders in plain words | dataset, its version and hash, the task digest: all automatic |
 
-- **Name every task when you set its `task_id`**, as part of setup: the RL page leads each task row with
-  `task_name` and its Summary shows `task_description` (markdown, what the task tests). A name is 3-8 plain
-  words on what the problem is about, never the key's numbers; siblings never share one. In a dataset grouped
-  by template, name the template plus the instance number, and describe the template once:
+- **Name every task when you set its `task_id`**, as part of setup: the RL page leads each task row with `task_name`
+  and its Summary shows `task_description` (markdown, what the task tests). A name is 3-8 plain words on the question
+  the task asks, never only its dataset, never the key's numbers; siblings never share one. In a dataset grouped by
+  template, name the template plus the instance number, and describe the template once:
 
   ```python
   row["task_id"] = f"p1:{template}:{instance}"                          # p1:58:92
@@ -260,17 +258,16 @@ probe trial add $RUN jobs/<job> --step $N            # a job already run: no mod
 
 ## YOUR OWN LOOP:
 
-No adapter: write the samples with `run.samples`. Each part is checked against the sample contract
-before it queues: a part sending a field its role does not own (a generator part with `consumed_step`) is
-dropped with a warning. A generator part's `prompt`, `label`, `name` and `description` become its task's, sent
-once per task: set `name` and `description` where you set `task_key`, as a dataset sets `task_name`. When the
-grader can say why an attempt failed, add `"failure_reason"`: one short category, not the message. Add
-`"sampling": {"temperature": ..., "top_p": ..., "max_new_tokens": ...}` (the engine's own names) to compare
-settings across rollouts.
-Add `"data_epoch"`: the 0-based pass over the data its task was drawn in (eval: the pass that trained the weights it
-evaluates); leave it out when unknown, never guess.
-Add `"timestamp"` (timezone-aware, `datetime.now(timezone.utc)`; a naive time is dropped) only to plot by your own
-clock (e.g. the GPU host's): on every rollout of the run, or none.
+No adapter: write the samples with `run.samples`. Each part is checked against the sample contract before it queues: a
+part sending a field its role does not own (a generator part with `consumed_step`) is dropped with a warning. A
+generator part's `prompt`, `label`, `name`, `description` and optional `family` (its group of tasks) become its
+task's, sent once per task: set `name` and `description` where you set `task_key`, as a dataset sets `task_name`. When
+the grader can say why an attempt failed, add `"failure_reason"`: one short category, not the message. Add
+`"sampling": {"temperature": ..., "top_p": ..., "max_new_tokens": ...}` (the engine's own names) to compare settings
+across rollouts. Add `"data_epoch"`: the 0-based pass over the data its task was drawn in (eval: the pass that trained
+the weights it evaluates); leave it out when unknown, never guess. Add `"timestamp"` (timezone-aware,
+`datetime.now(timezone.utc)`; a naive time is dropped) only to plot by your own clock (e.g. the GPU host's). One clock
+per project: then on every rollout of every run, else on none.
 
 ```python
 run = probe.init(config=cfg)

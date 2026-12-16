@@ -193,8 +193,8 @@ file): the order (both for one run, check parity, then remove W&B) and the call 
 ## RL TRAINERS AND HARBOR:
 
 Each records the trainer's metrics and every attempt (rollout, trajectory) as a SAMPLE: task, scenario, reward, the
-weights that made it, the step that trained on it, the data pass (epoch) its task was drawn in when the trainer tracks
-one (not Harbor; ART only through `art.utils.iterate_dataset`), and its result. Pass/fail is never guessed: send each
+weights that made it, the step that trained on it, the data pass (epoch) it was drawn in when the trainer tracks one
+(not Harbor; ART: only via `art.utils.iterate_dataset`), and its result. Pass/fail is never guessed: send each
 rollout's own check as `passed` (verl's boolean `acc` and Harbor's test counts already do), or set the run's pass
 mark, the reward a rollout passes at, with `PROBE_PASS_MARK=<mark>` in the job's environment: 1.0 only when the
 grader's success is 1, else the task's own threshold or the researcher's. With neither, rollouts have no pass/fail.

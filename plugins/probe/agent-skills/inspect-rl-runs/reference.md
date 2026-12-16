@@ -24,7 +24,7 @@ server's answer). SDK: a `Client` method. Arguments use the ladder's names every
 | Grouped measures | `stats` (`run`; `by` e.g. `step`, `result`, `error_reason`; `measure` e.g. `mean_reward`, `pass_rate`, `count`, `zero_variance_share`; `pass_rule`, `where`, `split`, `include`) | `probe episodes stats RUN --by step --measure mean_reward --measure pass_rate` | `get_sample_stats(run_id, by=, measure=)` |
 | Did every rollout arrive | `capture` (`run`) | `probe episodes capture RUN` | `get_sample_capture(run_id)` |
 | Running now, slow, hung, failing | `live` (`run`; `state`, `hung_after`) | `probe episodes live RUN` (`--failing`, `--hung`) | `list_live_rollouts(run_id)` |
-| A running rollout's turns so far | `live_turns` (`run`, `rollout`, `after`) | a live watch, not a read: `probe episodes tail RUN ROLLOUT --timeout 60` asks the producer for turns and streams until the rollout ends | `list_live_turns(run_id, rollout_id, after=)` |
+| A running rollout's turns so far | `live_turns` (`run`, `rollout`, `after`) | a live watch: `probe episodes tail RUN ROLLOUT --timeout 60` streams the producer's turns until the rollout ends | `list_live_turns(run_id, rollout_id, after=)` |
 | The run's tasks | `tasks` (`run`; `split`, `where`) | `probe episodes tasks RUN` | `list_sample_tasks(run_id)` |
 | One task | `task` (`run`, `task`) | `probe episodes task RUN TASK` | `get_sample_task(run_id, task_id)` |
 | A task's branches | `task_branches` (`run`, `task`) | `probe episodes task RUN TASK --branches` | `list_task_branches(run_id, task_id)` |
@@ -35,5 +35,5 @@ server's answer). SDK: a `Client` method. Arguments use the ladder's names every
 | Per-rollout metrics | `points` (`run`; `metric`, `split`, `by`; or `branch`) | `probe episodes points RUN --key KEY` | `get_sample_point_series(run_id, key)`, `get_sample_points(branch_id)` |
 | Per-rollout metrics arrived | `points_capture` (`run`) | `probe episodes points RUN --capture` | `get_sample_points_capture(run_id)` |
 | Many branches for code | none: use the CLI or SDK | `probe episodes export RUN --out FILE --step N` writes every page; a file write, so the daemon profile runs it only when the researcher directs it; never `--register-dataset` unasked | `export_branches(run_id, step=)`: one page, follow `next_cursor` to the end |
-| Run metrics (loss, grad norm, KL, entropy, clip fraction, response or sequence length) | the `metrics` tool, `mode="series"` (`run_ids` as run UUIDs, `keys` from the page's `visible_metrics`) | `probe metrics wide RUN --key KEY` | `get_metrics_wide(run_id, key=[...])` |
+| Run metrics (the training curves) | the `metrics` tool, `mode="series"` (`run_ids` as run UUIDs, `keys` from the page's `visible_metrics`) | `probe metrics wide RUN --key KEY` | `get_metrics_wide(run_id, key=[...])` |
 | The run's metric keys (when the page names none) | the `entity` tool, `view="metrics"` (`refs` the run) | `probe run series RUN` | `run_series(run_id)` |
