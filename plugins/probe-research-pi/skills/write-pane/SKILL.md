@@ -1,6 +1,6 @@
 ---
 name: write-pane
-description: Write a pane - a live visual on a project, experiment or run page. Use it unasked whenever a run, experiment or project has important data the built-in charts and tables can't show; never for what they can. When you report such results, put them in a pane too, without asking, since the researcher wants them on the page. Also how to pin a chart or view to the top of a page.
+description: Write a pane - a live visual on a project, experiment or run page - only when a person asks for one (a custom view, a grid of images, a table the built-in charts and tables can't show); never unasked, and never for what the built-in views show. Also how to pin a chart or view to the top of a page.
 ---
 # Write a pane
 
@@ -32,11 +32,9 @@ into a per-run or per-group score.
 
 ## When to write one
 
-- A project's canvas preview (the pane its box on the canvas shows) is `write-preview`'s job.
-- When results land, before you report them: if something important can't be shown by a built-in
-  view, write a pane, unasked. Only while Probe records this chat (the daemon records it, or you
-  took over inline): while Probe is `read` or `off`, or after it refuses a pane command, skip it
-  and say in one line that a pane would help. Never add `--directed` to a pane nobody asked for.
+- Only when a person asks for one. A pane shows on the page for the whole team, so never write one
+  unasked, not even when results land that a built-in view can't show: say in one line that a pane
+  could show them, and write it if they say yes. A project's canvas preview (`about`) is not yours.
 - Run `probe pane list` first. Replace only a pane whose slug you pushed in this chat; every other
   pane is someone else's (when unsure, it is) and stays, and a new pane shows only what it doesn't.
   A new slug must not be in the list: a push to a taken slug replaces that pane (its history keeps
