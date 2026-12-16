@@ -197,6 +197,16 @@ not in the rows read: a typo, or not logged yet (`state` stays `ok`). Take real 
   file's page (`{file: row.id}`). It opens only right after a click in the pane, once per click,
   and only what the pane's data holds; otherwise it rejects (`no_gesture`, `not_in_data`). Catch
   it, or the whole pane shows as failed: `PROBE.open(ref).catch(function () {})`.
+- **Follow the chart.** A page has one step cursor: hovering a chart sets it, a click holds it, and every
+  chart and pane on the page follows. Mark what belongs to a step with `data-probe-step="500"` (plus
+  `data-probe-run="<run id>"`, and `data-probe-axis="metric:<key>"` when the chart's x axis is that
+  logged metric): the frame tints the marked elements nearest the cursor, and hovering or clicking one
+  moves the charts there, with no code. For more, `PROBE.onStep(fn)` gets `{step, axis, runId, isHeld}`, or null when there is
+  none. Highlight the nearest step the pane already holds; never read a file or play audio from it.
+
+  ```js
+  PROBE.onStep(function (cursor) { drawGrid(cursor ? nearestStep(cursor.step) : lastStep); });
+  ```
 
 ## 5. Push it
 
