@@ -208,6 +208,38 @@ not in the rows read: a typo, or not logged yet (`state` stays `ok`). Take real 
   PROBE.onStep(function (cursor) { drawGrid(cursor ? nearestStep(cursor.step) : lastStep); });
   ```
 
+## Audio and steps
+
+- **Eval rows.** `{"id": "ev", "source": "eval_samples", "steps": {"last": 1}, "order": "-wer"}`
+  reads the runs' eval samples (`split="eval"`): one row per test item per checkpoint, `id`,
+  `run_id`, `key`, `task_key`, `step`, `metrics{}`, `extras{}` and `files{"<role>": file row}`
+  (the files the sample logged, by their role: `samples.log(..., files={"audio": path})`).
+  `order` is one metric, best first with a leading `-`; rows without it come last. An extra past
+  the cell cap is its JSON text's start, named in `cut`.
+- **Play a clip.** `PROBE.audio(row)` (a `files` row or `row.files.audio`) resolves to a `blob:`
+  URL of the clip (wav, mp3, flac, ogg, m4a, opus; up to 25 MiB) for an `<audio>` element, the same
+  URL each time for one file (never revoke it). Put
+  `<audio controls>` in the markup without a `src`, set it in script, and play only from a click:
+  the browser blocks sound until someone clicks, and `autoplay` is refused. On a shared page with
+  downloads off it rejects `unavailable`: show the row without its player.
+
+  ```js
+  var el = document.getElementById('clip');
+  document.getElementById('play').addEventListener('click', async function () {
+    try { el.src = await PROBE.audio(row.files.audio); el.play(); } catch (e) { el.replaceWith(e.message); }
+  });
+  ```
+- **Steps.** `files` and `eval_samples` take one of `{"at": [1000, 2000]}`, `{"last": 3}` or
+  `{"every": 5}` (every 5th logged step, the last one kept). They keep only steps the run logged,
+  per run; a file with no step is left out once a filter is set.
+- **Media meta.** A file row carries `meta` (`media`, `caption`, `sample_rate`, `duration_s`, when
+  logged) and `axis_step`: the training step an imported file was logged at.
+- **Ranked runs.** `"runs": {"order": "-metric.eval/wer", "experiment": "<id>"}` reads the first 50
+  runs in the run list's order (`name`, `-created_at`, `metric.<key>`, `config.<path>`, ...), only
+  that experiment's when named.
+- **Open at a step.** `PROBE.open({run: row.run_id, step: row.step})` opens the run's page with
+  every step chart pinned at that step.
+
 ## 5. Push it
 
 Check first, then save:
@@ -287,5 +319,9 @@ file read rejects `too_large`:
 | One image `PROBE.image` reads | 10 MiB |
 | One file `PROBE.text` or `PROBE.json` reads | 1 MiB |
 | One file `PROBE.bytes` reads | 25 MiB |
+| One clip `PROBE.audio` reads | 25 MiB |
+| Eval rows in one entry | 1,000 |
+| Steps a step filter names (`at`) or keeps (`last`) | 200 |
+| Files one page holds at once / reads in a minute | 256 MiB / 512 MiB |
 | Slug | `^[a-z0-9][a-z0-9-]{0,62}$`: lowercase words joined by hyphens |
 | Recipe entry `id` | `^[A-Za-z][A-Za-z0-9_-]{0,63}$` |
