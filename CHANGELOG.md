@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.923.0
+
+- **Miles rollouts record their training epoch.** Each training rollout now carries `data_epoch`, the pass over the
+  dataset its prompt was drawn in (counted per prompt, so a batch that crosses into the next pass is split right,
+  and a resumed run keeps counting); an eval rollout carries the pass training is in when it runs.
+  `run.samples.log` also takes `data_epoch` and an optional `timestamp`; both go only to a Probe server that stores
+  them, and a reread part left with nothing to send is not sent.
+
 ## 0.922.0
 
 - **A task can name its family.** Pass `family` with a sample's task fields (like `name`) to group tasks together; it is sent only to a Probe server that stores it, and comes back on the task read. MCP `episodes` `view=episode` lists each rollout's agent (`agents`).
