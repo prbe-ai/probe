@@ -139,8 +139,9 @@ not in the rows read: a typo, or not logged yet (`state` stays `ok`). Take real 
   fallback palette.
 - The frame reaches no network: no `fetch`, XHR, WebSocket or `import()`, no `eval` or
   `new Function`, no `postMessage`, no cookies. Load a library as one exact-version cdnjs build,
-  `<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>` (not Plotly
-  or Vega: they need `eval`). A module-only library loads by its src,
+  `<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>`; never
+  a chart library (d3, Chart.js, ECharts, Plotly, Vega...): the push refuses it, see Charts below.
+  A module-only library loads by its src,
   `<script type="module" src=".../pdf.min.mjs"></script>`; its global exists from
   `DOMContentLoaded` on.
 - Buttons, `<select>`, and checkboxes and sliders written as markup (`<input type="checkbox">`,
@@ -192,6 +193,23 @@ not in the rows read: a typo, or not logged yet (`state` stays `ok`). Take real 
   `<w:b/>` and `<w:i/>` and each paragraph's `<w:jc>` shows formatting changes. Show it git-style:
   removed lines red, added green, unchanged paragraphs folded. The raw XML diff (`Diff.diffArrays`
   over its lines) is what the model wrote.
+- **Charts.** A pane never draws its own chart. A metric (a value per step or per run) is logged
+  with `probe.log` and the built-in charts draw it. Rows that are not metrics (a value per frame,
+  sentence, prompt or sample) go to `PROBE.chart(el, spec)`: Probe's own chart, with the
+  dashboard's theme, tooltip and run colours, drawn in the frame. `kind` is `line`, `bar` or
+  `scatter`; each series is `{name, run, points: [[x, y], ...]}` (`run`, a run id from the pane's
+  data, colours it as that run; a string `x` is a category; `y` null is a gap; a line or bar
+  takes one `y` per `x`); `x` and `y` take `{name, log}`; `height` is in pixels (default 240). It
+  resolves to `{update(spec), remove()}`; calling it again on the same element redraws it, so a
+  `PROBE.onData` redraw just calls it again. It rejects (`bad_spec`, `too_large`, `unavailable`):
+  catch it.
+
+  ```js
+  PROBE.chart(document.getElementById('pitch'), {
+    kind: 'line', x: {name: 'Frame'}, y: {name: 'Pitch (Hz)'},
+    series: rows.map(function (r) { return {name: r.name, run: r.run_id, points: r.pitch}; })
+  }).catch(function (e) { document.getElementById('pitch').textContent = e.message; });
+  ```
 - **Click-through.** `PROBE.open(ref, {newTab})` opens a run (`{run: id}`: a `runs` row's `id`, any
   other row's `run_id`), a sample's page (`{sample: {run: row.run_id, id: row.id}}`) or a
   file's page (`{file: row.id}`). It opens only right after a click in the pane, once per click,
@@ -323,5 +341,7 @@ file read rejects `too_large`:
 | Eval rows in one entry | 1,000 |
 | Steps a step filter names (`at`) or keeps (`last`) | 200 |
 | Files one page holds at once / reads in a minute | 256 MiB / 512 MiB |
+| Series in one `PROBE.chart` | 50 |
+| Points in one `PROBE.chart` | 20,000 |
 | Slug | `^[a-z0-9][a-z0-9-]{0,62}$`: lowercase words joined by hyphens |
 | Recipe entry `id` | `^[A-Za-z][A-Za-z0-9_-]{0,63}$` |
