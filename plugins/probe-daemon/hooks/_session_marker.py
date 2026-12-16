@@ -3939,6 +3939,21 @@ def is_daemon_starting(session_id: str, daemon: "tuple | None", config: "dict | 
     return _is_worker_on_its_way(session_id)
 
 
+def get_line_outage(session_id: str, state: "str | None" = None, config: "dict | None" = None) -> "str | None":
+    """Why the status line notes a daemon chat's Probe daemon (its `daemon not recording`, and `probe statusline
+    show`'s reason and fix), or None for no note: `get_daemon_outage`'s answer, so a hand-over or a successor starting
+    is no note and the cause is the notices' (`unauthorized`, `service_down`), except that a chat with no worker and
+    no daemon key is `unauthorized` at once (no worker ever can; the notices wait out the start). pi's footer:
+    `getLineOutage`."""
+    daemon = daemon_status(session_id, state)
+    if daemon is None or daemon[0] == DAEMON_LIVE:
+        return None
+    outage = get_daemon_outage(session_id, state)
+    if outage is None and daemon[1] == DAEMON_NOT_STARTED and not companion_key_held(config):
+        return "unauthorized"
+    return outage
+
+
 def lease_path(session_id: str) -> Path:
     return sessions_dir() / (session_id + LEASE_SUFFIX)
 
@@ -4070,8 +4085,18 @@ def can_come_back(session_id: str, reason: "str | None") -> bool:
 def can_probe_on_restart(session_id: str, reason: "str | None") -> bool:
     """Does `/probe on` end outage `reason` (B3, B6)? `not-started`, `expired` or `error` while the Probe service runs
     (`_is_service_running`: known up, never a guess) and its ended row did not end REFUSED or dropped (R18): it
-    records a chat whose recording ended again, and asks for the worker of one it records (its give-up cleared)."""
-    return reason in _REVIVED_REASONS and _is_service_running(session_id) is True and not _is_kept_down(session_id)
+    records a chat whose recording ended again, and restarts the worker of one it records now (`WorkerHost.retry`).
+    Not a recorded chat whose worker may still run, stuck: its lease lapsed while its writer may run (hung), or it
+    was launched past DAEMON_START_GRACE_S ago and wrote none (stuck starting): `/probe on` asks such a worker to hand
+    over, and a daemon-host run stuck mid-call never does (only killing the host, every chat's, would end it)."""
+    if reason not in _REVIVED_REASONS or _is_service_running(session_id) is not True or _is_kept_down(session_id):
+        return False
+    if reason == "expired":
+        return not _is_recorded_now(session_id) or _is_lease_pid_gone(session_id)
+    stamp = read_worker_stamp(session_id)
+    is_stuck_starting = (stamp is not None and stamp["state"] == WORKER_STARTING  # one read: a crash meanwhile is not stuck
+                         and time.time() - stamp["at"] > DAEMON_START_GRACE_S)
+    return reason != DAEMON_NOT_STARTED or not is_stuck_starting or not _is_recorded_now(session_id)
 
 
 def _list_service_folders() -> "list[Path] | None":
@@ -4281,10 +4306,7 @@ def _is_lease_worker_gone(session_id: str, now: "float | None" = None) -> bool:
     """R38: the lease's worker (`pid`) is known gone (`_is_gone_here`) and no next one comes (never over `gave_up` or
     `crash_loop`): none held, none in an update's hand-over grace, none the service restarts (`exited` after the
     lease, within the grace and its longest wait). An odd pid, Windows or a hidden process reads as still there."""
-    lease, at = read_lease(session_id) or {}, time.time() if now is None else now
-    pid, written = lease.get("pid"), lease.get("renewed_at")
-    if os.name == "nt" or type(pid) not in (int, float) or not 1 < pid < 2 ** 31 or pid != int(pid):
-        return False
+    written, at = (read_lease(session_id) or {}).get("renewed_at"), time.time() if now is None else now
     stamp = read_worker_stamp(session_id) or {"state": None, "at": 0.0}
     wait = DAEMON_START_GRACE_S + max(2 * WORKER_CRASH_BACKOFF_S, WORKER_LIBS_RETRY_S)
     restarts = stamp["state"] == WORKER_EXITED and stamp["at"] >= (written if type(written) in (int, float) else 0)
@@ -4292,6 +4314,15 @@ def _is_lease_worker_gone(session_id: str, now: "float | None" = None) -> bool:
             _is_worker_held(session_id, at) or 0 <= at - _update_hold(at)[1] <= DAEMON_HANDOVER_STALE_S
             or (restarts and 0 <= at - stamp["at"] <= wait)):
         return False  # its next worker comes
+    return _is_lease_pid_gone(session_id)
+
+
+def _is_lease_pid_gone(session_id: str) -> bool:
+    """Is the process that wrote the lease (`pid`) known gone (`_is_gone_here`)? An odd pid, Windows or a hidden
+    process reads as still there."""
+    pid = (read_lease(session_id) or {}).get("pid")
+    if os.name == "nt" or type(pid) not in (int, float) or not 1 < pid < 2 ** 31 or pid != int(pid):
+        return False
     alive = _is_process_alive(int(pid), None)
     return alive is False and _is_gone_here(lease_path(session_id), [str(int(pid))]) is False
 

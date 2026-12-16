@@ -37,6 +37,7 @@ import {
   getChatStartingEndMs,
   getStartingEndMs,
   getStartingRedrawMs,
+  HELD_RECHECK_MS,
   HOSTED_FINISH_WAIT_S,
   loadWorkerStamp,
   pruneStaleShutdownSentinels,
@@ -80,6 +81,7 @@ import {
   DaemonReason,
   daemonStatus,
   DaemonStatus,
+  getLineOutage,
   isDaemonStarting,
   readWaitingNames,
   realOutageDeps,
@@ -393,7 +395,10 @@ function getFooter(s: SessionState, sessionId: string, lease?: { status: DaemonS
     if (status === DaemonStatus.Live) {
       daemonLive = true;
     } else if (reason !== DaemonReason.NotStarted) {
-      daemonLive = false;
+      // The notices' reading (`getLineOutage`): a hand-over or a successor still starting is no note, looked at
+      // again every HELD_RECHECK_MS while it lasts.
+      daemonLive = getLineOutage(sessionId, { ...realOutageDeps(process.env), now: () => now }) === null;
+      startingEndMs = daemonLive ? now + HELD_RECHECK_MS : null;
     } else {
       // No lease yet: STARTING exactly when the notices read no outage (`isDaemonStarting`, `is_daemon_starting`:
       // the key held and the service asked within the grace, or with no stamp the chat started within it, or an

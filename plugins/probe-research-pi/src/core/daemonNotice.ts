@@ -615,10 +615,6 @@ const WORKER_LIBS_RETRY_S = 300;
  * none in an update's hand-over grace after its hold, none the service restarts (`exited` after the lease, within the
  * grace and its longest wait). A missing or odd pid, Windows or a process it can't see reads as still there. */
 function isLeaseWorkerGone(sessionId: string, lease: Record<string, unknown> | null, deps: OutageDeps, at: number): boolean {
-  const pid = lease?.pid;
-  if (deps.platform === "win32" || typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1 || pid >= 2 ** 31) {
-    return false;
-  }
   const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
   const isGivenUp = stamp !== null && (stamp.state === WorkerState.GaveUp || stamp.state === WorkerState.CrashLoop);
   const written = typeof lease?.renewed_at === "number" ? lease.renewed_at : 0;
@@ -628,6 +624,16 @@ function isLeaseWorkerGone(sessionId: string, lease: Record<string, unknown> | n
   const sinceHold = at - updateHold(deps, at).ended;
   const isComing = isWorkerHeld(sessionId, deps, at) || (sinceHold >= 0 && sinceHold <= DAEMON_HANDOVER_STALE_S) || restarts;
   if (!isGivenUp && isComing) return false; // its next worker comes
+  return isLeasePidGone(sessionId, lease, deps);
+}
+
+/** `session_marker._is_lease_pid_gone`: the process that wrote the lease (`pid`) is known gone (`isGoneHere`). A
+ * missing or odd pid, Windows or a process it can't see reads as still there. */
+function isLeasePidGone(sessionId: string, lease: Record<string, unknown> | null, deps: OutageDeps): boolean {
+  const pid = lease?.pid;
+  if (deps.platform === "win32" || typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1 || pid >= 2 ** 31) {
+    return false;
+  }
   const path = join(deps.sessionsDir, `${sessionId}${LEASE_SUFFIX}`);
   return isProcessAlive(deps, pid, null) === false && isGoneHere(deps, path, [String(pid)]) === false;
 }
@@ -696,10 +702,21 @@ export function canComeBack(sessionId: string, reason: string | null, deps: Outa
 }
 
 /** `session_marker.can_probe_on_restart`: does `/probe on` end outage `reason` (B3, B6)? `not-started`, `expired` or
- * `error` while the Probe service is known to run and its ended row did not end REFUSED or dropped. */
+ * `error` while the Probe service is known to run and its ended row did not end REFUSED or dropped; not a chat it
+ * records whose worker may still run, stuck: its lease lapsed while its writer may run (hung), or launched past the
+ * start grace with none written (a daemon-host run stuck mid-call never hands over). */
 export function canProbeOnRestart(sessionId: string, reason: string | null, deps: OutageDeps): boolean {
-  return reason !== null && REVIVED_REASONS.includes(reason) && isServiceRunning(sessionId, deps) === true
-    && !isKeptDown(sessionId, deps);
+  if (reason === null || !REVIVED_REASONS.includes(reason) || isServiceRunning(sessionId, deps) !== true
+    || isKeptDown(sessionId, deps)) {
+    return false;
+  }
+  if (reason === DaemonReason.Expired) {
+    return !isRecordedNow(sessionId, deps) || isLeasePidGone(sessionId, readLease(sessionId, deps), deps);
+  }
+  const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
+  const isStuckStarting = stamp !== null && stamp.state === WorkerState.Starting // one read: a crash meanwhile is not stuck
+    && deps.now() - stamp.atMs > DAEMON_START_GRACE_MS;
+  return reason !== DaemonReason.NotStarted || !isStuckStarting || !isRecordedNow(sessionId, deps);
 }
 
 /** `session_marker._read_recorders`: a service folder's `recorders.json`, {} when it won't read. */
@@ -745,6 +762,21 @@ function isWorkerOnItsWay(sessionId: string, deps: OutageDeps, at: number): bool
   const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
   if (stamp !== null && (stamp.state === WorkerState.GaveUp || stamp.state === WorkerState.CrashLoop)) return false;
   return isWorkerHeld(sessionId, deps, at);
+}
+
+/** `session_marker.get_line_outage`: why pi's footer notes the Probe daemon (`daemon not recording`), or null for no
+ * note: `getDaemonOutage`'s answer (a hand-over or a successor starting is no note), except that a chat with no worker
+ * and no daemon key is `unauthorized` at once. For a chat already known to be in the `daemon` state. */
+export function getLineOutage(sessionId: string, deps: OutageDeps): string | null {
+  const at = deps.now() / 1000;
+  const leaseReason = getLeaseReason(sessionId, readLease(sessionId, deps), deps, at);
+  if (leaseReason === null) return null;
+  const outage = getDaemonOutage(sessionId, deps);
+  const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
+  if (outage === null && leaseReason === DaemonReason.NotStarted && !companionKeyHeld(keyDeps)) {
+    return DaemonReason.Unauthorized;
+  }
+  return outage;
 }
 
 /** `session_marker.is_daemon_starting`: a chat with no worker yet is STARTING (no note) when `getDaemonOutage` reads

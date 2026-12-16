@@ -136,6 +136,7 @@ const { pidFile, shutdownSentinelFile, disabledFile, teamNoteDocumentPath, exten
 const { MCP_SERVED_VIA_ADAPTER_MESSAGE } = await import("../src/adapterHandoff.js");
 const { renderFooter, SIGNED_OUT_FOOTER, STATUS_UNAVAILABLE_FOOTER } = await import("../src/core/trackingState.js");
 const { DAEMON_START_GRACE_MS } = await import("../src/core/daemon.js");
+const { DAEMON_HANDOVER_STALE_S } = await import("../src/core/daemonNotice.js");
 const { prepareExtension } = await import("../src/extension.js");
 const { emptySharedState } = await import("../src/shim.js");
 const paths = await import("../src/core/paths.js");
@@ -995,6 +996,28 @@ describe("registerExtension — the footer when pi cannot say, and by the clock"
       { name: "a stamp past its window", stamp: { state: "starting", atMs: EPOCH_MS - DAEMON_START_GRACE_MS - 1 } },
     ])("says `daemon not recording` at once after $name", async ({ stamp }) => {
       const { ctx } = await startDaemonSession("not-starting", stamp);
+      expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", "● on (manual) | daemon not recording");
+    });
+
+    it("says nothing during a hand-over, then `daemon not recording` with no event once no successor took it", async () => {
+      // The notices' reading (`getLineOutage`, `get_line_outage`): a hand-over is no outage, so it is no note either.
+      vi.useFakeTimers();
+      vi.setSystemTime(EPOCH_MS);
+      const sid = uniqueSessionId("handover");
+      const dir = join(process.env.XDG_STATE_HOME!, "probe", "sessions");
+      mkdirSync(dir, { recursive: true });
+      const released = EPOCH_MS / 1000;
+      writeFileSync(join(dir, `${sid}.writer`), JSON.stringify({
+        v: 1, writer: "daemon", pid: 1, expires_at: released + 60, renewed_at: released, reason: "handover",
+      }));
+      writeConfig({ token: "probe_pat_x", companion_token: "probe_companion_x" });
+      answerOnce(sid, { state: "daemon", profile: "daemon", capture: RUNNING });
+      const { api, handlers } = fakeExtensionAPI();
+      await registerExtension(api as never, tmp);
+      const ctx = fakeContext({ sessionId: sid, sessionFile: undefined, hasUI: true });
+      await startSession(handlers, ctx);
+      expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", "● on (manual)");
+      await vi.advanceTimersByTimeAsync(DAEMON_HANDOVER_STALE_S * 1000 + 10_000);
       expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", "● on (manual) | daemon not recording");
     });
 

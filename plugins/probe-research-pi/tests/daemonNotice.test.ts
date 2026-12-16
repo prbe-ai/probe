@@ -11,6 +11,7 @@ import {
   daemonStatus,
   DaemonStatus,
   getDaemonOutage,
+  getLineOutage,
   isDaemonStarting,
   needsPerson,
   canProbeOnRestart,
@@ -268,6 +269,10 @@ describe("getDaemonOutage", () => {
     // or one released `stopped`: D1b).
     const isUnheld = c.lease === undefined || c.lease.reason === "stopped";
     expect(isDaemonStarting(CASE_SID, deps)).toBe(isUnheld && c.expect === null && Boolean(c.key_held));
+    // The footer's note and its cause (`getLineOutage`, `get_line_outage`): the outage, or a keyless chat with no
+    // worker at once.
+    const lineOutage = c.expect ?? (isUnheld && !c.key_held ? "unauthorized" : null);
+    expect(getLineOutage(CASE_SID, deps)).toBe(lineOutage);
     // D7: whether an auto chat switches for this outage.
     if (c.needs_person !== undefined) expect(needsPerson(CASE_SID, c.expect, deps)).toBe(c.needs_person);
     // B6: whether `/probe on` is the fix.
