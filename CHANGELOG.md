@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.907.0
+
+- **The compute skill is about half as long.** `compute-setup` drops from 666 to 360 words with the same steps:
+  the queue reader's chart details now live only in register-gpus.md step 6, and the reads are named by
+  `probe compute --help`. It also says idle emails, renaming a machine, stopping its reports and removing Probe are
+  owner/admin actions in the dashboard.
+- **The stuck-outbox report now sees every queue the Probe service sends.** Since outboxes moved off the home (local disk, each job's own), the service only judged its own one; a queue stuck in another place said nothing.
+
 ## 0.906.0
 
 - **`probe.integrations.mlflow.autolog()` now does nothing.** The MLflow mirror pilot has ended: the call returns
