@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.915.0
+
+- **Queued writes keep going out while a network home is frozen.** The job's delivery service read the config file and the credential records in the home before each pass, so while an NFS home stopped answering it sent nothing, and the rank that logs waited at `finish()` for the whole outage (87 s in the cluster smoke). Those reads, the set-up of a new sender and the delivery-stall report now take the home's bound; while the home does not answer, the drain uses what the files said at the last answer (at most 5 minutes old). With no answer yet, the writes wait: they are never sent as if those files were empty.
+
 ## 0.914.0
 
 - **Probe stops calling a chat crashed when you switch it off or close it.** When a chat's switch moves to
