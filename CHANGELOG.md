@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.908.0
+
+- **`probe compute disable <machine>` keeps new queue jobs off a machine; `probe compute enable <machine>` lets them
+  back.** Jobs already running there keep running. The command shows the exact change and where it runs first;
+  `--yes` makes it, with your own scheduler access: a `probe.ai/disabled` taint on a Kubernetes node (a Probe host
+  pool's k3s is reached over ssh), or a Slurm drain whose reason names you. `enable` lifts only that hold, never a
+  cordon or drain someone else made, and both say so when the machine is already as asked. `probe compute connect`'s
+  machine list now sends each machine's hold, so a reconnect no longer clears it in Probe.
+- **`probe compute disconnect` no longer stops running jobs on a host whose GPUs it queued.** On a SkyPilot server connected with `--queue-host-gpus`, disconnect ran `sky ssh down` (which removes k3s and everything running in it) before it checked for running clusters and managed jobs. It now checks first, and while any run it refuses with nothing removed, naming them and how to take them down. A failed `connect` that reruns `sky ssh up` over a pool that was already up also keeps it while jobs run. Servers connected before this release get the check on their next disconnect, with no reconnect.
+- **Queued writes survive a reboot on a machine whose `/tmp` is in RAM.** With a home on network storage, the SDK
+  queues on the machine's own disk; it now prefers a disk folder a reboot keeps (`/var/tmp`) over a RAM one (a tmpfs
+  `/tmp`, `$XDG_RUNTIME_DIR`, `/dev/shm`), so writes still queued at a reboot after an outage are not lost. RAM is
+  used only when no disk folder takes the queue. Queues left in the old place still drain; `probe outbox status`,
+  the session hook and probe-node's idle check read `/var/tmp` too.
+- **probe-node says who is keeping a machine free.** Its machine list now sends each Kubernetes node's or Slurm
+  node's hold: Probe's own (`probe compute disable`: the `probe.ai/disabled` taint or Probe's drain reason) or
+  anyone else's (a cordon, a taint that keeps pods off, a Slurm drain or down), with who, why and since when.
+  Kubernetes' own condition taints and a GPU pool's standing taints are not holds. A SkyPilot host pool's reader
+  can list its k3s node too. The chart's DaemonSet always tolerates `probe.ai/disabled`, so a disabled machine
+  keeps reporting after its probe-node pod restarts.
+
 ## 0.907.0
 
 - **The compute skill is about half as long.** `compute-setup` drops from 666 to 360 words with the same steps:
