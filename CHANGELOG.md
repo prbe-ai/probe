@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.914.0
+
+- **Probe stops calling a chat crashed when you switch it off or close it.** When a chat's switch moves to
+  `off`, and when it ends cleanly (SessionEnd), the Probe service now tells Probe once, in the background
+  (`POST /v1/sessions/{id}/goodbye`): the chat stops polling for messages then on purpose, and Probe's agents no
+  longer read that as a crash or message a chat that is off or gone. It never blocks or fails a hook.
+- **`probe compute disable <machine> --now` frees a machine now.** On Kubernetes and SkyPilot host pools it also stops
+  the jobs running there: the dry run lists every job with its owner, its Probe run and what becomes of it (back on the
+  queue, back using one of its retries, lost for good, stays) and a set id; `--yes --confirm <set id>` disables the
+  machine and stops exactly that set, one pod at a time through the Eviction API (never `kubectl drain` or `--force`).
+  A job that would be lost is refused unless named with `--stop`; `--timeout` (default 5m) bounds the wait.
+- **`probe compute disable <machine> --now` works on Slurm too.** Each batch job Slurm can start again goes back on
+  the queue with `scontrol requeue` (same job id; Slurm waits about 2 minutes before starting it), read again right
+  before its requeue so only the attempt the person confirmed is stopped. Interactive (`srun`/`salloc`) jobs,
+  `--no-requeue` jobs and jobs past `MaxBatchRequeue` are listed as lost and refused unless named with `--stop` (then
+  `scancel`). The `compute-setup` skill says when an agent may use `--now`.
+- **`probe run get` and `probe compute queue` say when a run waits again.** A run whose job went back on the queue
+  after `probe compute disable --now` reads "Waiting again: its job went back on the queue at <time>" under
+  `probe run get`, and `probe compute queue` lists it marked "(waiting again)".
+
 ## 0.913.0
 
 - **`probe compute disconnect` never leaves a token live that it meant to revoke.** Before it undoes anything, it
