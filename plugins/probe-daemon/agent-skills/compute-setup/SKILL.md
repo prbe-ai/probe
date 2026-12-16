@@ -35,12 +35,15 @@ say Probe can't see that queue, never that it is empty.
 
 Submit through the team's queue as `instrument-code` says. If `sky` can't reach the server, run
 `probe compute queue login`. On SkyPilot use `sky jobs queue`, `sky jobs logs <id>` and `sky jobs cancel <id>`;
-`probe compute queue --mine` lists this session's jobs. SkyPilot lets anyone cancel any job, so cancel only those.
-Never stop, restart or change anyone else's job.
+`probe compute queue --mine` lists this session's jobs. SkyPilot lets anyone cancel any job. Cancel only those;
+stop anyone else's job only through `probe compute disable --now`, when the person asks.
 
 ## Give GPUs back
 
 `probe compute disable <machine>` keeps new queue jobs off a machine; `probe compute enable <machine>` lets them
-back. Use them only when the person asks. Run the command without `--yes` first, show the person its change and wait
-for their yes before `--yes`: their ask is not that yes. `enable` lifts only Probe's own hold; when it names another
-(a cordon, a drain), tell the person and leave it to whoever held it: never `kubectl uncordon` or resume it yourself.
+back. `--now` also stops the jobs running there and puts each one its scheduler starts again back on the queue.
+Use them only when the person asks. Run the command without `--yes` first, show the person its change (for `--now`,
+whose jobs stop and what is lost) and wait for their yes before `--yes`: their ask is not that yes. Pass `--stop`
+only for a job the person named. A stopped job starts again from the start of its code: never promise a checkpoint
+restart. `enable` lifts only Probe's own hold; when it names another (a cordon, a drain), tell the person and leave
+it to whoever held it: never `kubectl uncordon` or resume it yourself.
