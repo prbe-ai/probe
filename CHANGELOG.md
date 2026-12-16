@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.917.0
+
+- **Several GPU servers can share one SkyPilot queue.** `probe compute connect --queue-host-gpus --queue-host <ssh
+  host>` (once for each other server, NVIDIA) pools their GPUs with the server's own. The dry run checks every host
+  and the network between them first; the queue's ssh key never leaves its server, and each other server lets it in
+  only from that server's address, restricted, at pinned host keys. A server that fails to join, or pods that can't
+  reach each other, roll the whole pool back. `probe compute disable` finds a pooled server by its hostname.
+- **A chat that stops recording at once no longer reads as recorded while the 0.911.0 service runs it.** The new plugin wrote its own "recorded" mark after every answer from that service, which could bring the mark back just after the recording ended, so the chat went unrecorded until the service restarted. It now writes the mark only for the one case that service skipped: a chat started with Probe off.
+
 ## 0.916.0
 
 - **A chat whose recording stopped comes back by itself.** When Probe stops recording a chat while its agent window
