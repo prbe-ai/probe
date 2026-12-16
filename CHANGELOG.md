@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.912.0
+
+- **A resumed chat is no longer told its Probe daemon is down while the daemon is still starting.** The Probe
+  service now marks the daemon as starting the moment a daemon chat is recorded or switched on, and a daemon that
+  ended with its last chat counts as not started yet rather than "stopped". An update that reinstalls Probe under a
+  running daemon now hands the chat over instead of leaving it looking stopped.
+- **An auto chat switches to inline only when a person has to act.** A missing key, a full disk, a stopped Probe
+  service, or a daemon that never came up switches the chat so its runs are filed now. A daemon that keeps retrying
+  by itself (its model is not answering, or it is in a crash loop) leaves the chat as it is and says so once runs
+  wait. A daemon waiting on its model counts as retrying only while it and the Probe service still run.
+- **Shorter, correct fixes in the outage line.** The line the agent ends its reply with is at most 260 characters.
+  `service start` is suggested only while the Probe service is down; a daemon that never came up asks you to send
+  its logs with `npx -y probe-research@latest doctor --send`.
+- **The `write-pane` skill writes a pane only when a person asks for one.** It no longer tells agents to push a pane unasked when results land; it offers one in a line instead.
+- **A chat that starts with Probe off reads as recorded again.** The Probe service now writes its marker for that chat too, and a tap talking to the 0.911.0 service writes it itself, so the chat's prompts stop asking the service again each time.
+- **Restore handles withheld snapshot entries without `sha256`.** `probe snapshot-restore` (including `--verify-only`) and `probe run reproduce --materialize` now accept `source: "withheld"` manifest entries under 1 MiB that intentionally omit `sha256`, returning a structured incomplete reconstruction result (`status: "withheld"`, `n_withheld`, `tree_matches: false`) and listing withheld paths in CLI output instead of failing with a malformed-manifest error.
+
 ## 0.911.0
 
 - **A chat open in two windows keeps recording when one of them closes.** Resuming a chat from a second window (a
