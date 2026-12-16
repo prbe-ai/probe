@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.926.0
+
+- **Agents read epochs and the whole-run task list.** The `inspect-rl-runs` skill names `episodes` `view=task_list` (each task over the run, least learning signal or failed first), `view=task_history` (one task by epoch, step or time) and `view=list step="all"` (every episode, newest first), and reads `data_epoch` as "Epoch N+1". The `instrument-code` skill says trainers send `data_epoch` themselves and a custom loop sets `data_epoch` and, for its own clock, `timestamp` on each rollout.
+- **A big file queued during an outage now survives its Slurm job's SIGKILL.** The copy of the job's queue kept in the
+  shared home holds the upload's state (its server upload, the file's path, size and sha256), never its gigabytes.
+  Once Slurm says the job ended, the Probe service that takes the copy checks the file where it sits on shared
+  storage: the same bytes resume the upload and send only the parts the server lacks; a file that changed since is
+  set aside with a message naming the file, the node it was logged on and why. A file on the node's own disk, or
+  replaced since it was logged, stays in the node's queue as before. The file itself is never deleted.
+
 ## 0.925.0
 
 - **`probe.log` takes audio clips and images.** `probe.log({"eval/clip": probe.Audio(wave, sample_rate=22050,
