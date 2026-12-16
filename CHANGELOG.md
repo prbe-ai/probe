@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.921.0
+
+- **Add or remove a GPU server in a pool later.** Run `probe compute connect --queue-host-gpus --queue-host <ssh host>`
+  again on a pool that is up to add a server: the dry run shows only the new server's steps and checks it against
+  every server already in the pool; a failed add takes out only the new server. `probe compute disconnect
+  skypilot@<head> --queue-host <ssh host>` takes one server out while the rest keeps running, refused while a job runs
+  there. A server that no longer answers, or changed since it joined, is taken out without touching it, and the command
+  says what is left on it. Two connects can no longer claim the same server, and a teardown stops before removing a
+  k3s that is no longer the pool's.
+- **`probe session status` says why the Probe daemon is down, and the fix.** Its `daemon` block now carries
+  `cause`, `words` and `fix`: the same reason and fix the status line and the agent's line give (say, "not
+  authorized" with the command that approves a new key). While the daemon hands over to a new process it reads
+  `starting`, not `degraded`. The lease's own `reason` stays as it was.
+
 ## 0.920.0
 
 - **Run-scoped `--from-manifest` and sub-note help.** `probe artifact add RUN --from-manifest FILE` now accepts the positional `RUN` as the default anchor for manifest rows (matching ordinary `artifact add` and `--project`/`--experiment`/`--workspace`/`--shared`), and `probe notes show --help` plus `probe artifact add --help` include concise examples for project sub-notes and run-scoped manifest imports.
