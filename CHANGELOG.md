@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.920.0
+
+- **Run-scoped `--from-manifest` and sub-note help.** `probe artifact add RUN --from-manifest FILE` now accepts the positional `RUN` as the default anchor for manifest rows (matching ordinary `artifact add` and `--project`/`--experiment`/`--workspace`/`--shared`), and `probe notes show --help` plus `probe artifact add --help` include concise examples for project sub-notes and run-scoped manifest imports.
+
 ## 0.919.0
 
 - **`/probe on` restarts a stuck Probe daemon now.** A chat the Probe service still records, whose daemon worker
