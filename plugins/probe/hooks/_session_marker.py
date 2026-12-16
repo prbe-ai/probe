@@ -2743,6 +2743,10 @@ COMPUTE_CHANGES = frozenset(
     {"compute connect", "compute disconnect", "compute enroll-token create", "compute enroll-token revoke"})
 #: ...and the change whose `--dry-run`, or no `--target`, only detects targets and prints each plan.
 COMPUTE_DRY_RUNS = frozenset({"compute connect"})
+#: Keeping queue jobs off a machine and letting them back (compute-release-gpus T5): the person's call, so with
+#: `--directed`; without `--yes` each only shows its change. RESEARCHER in the command rules, never the daemon's.
+COMPUTE_HOLDS = frozenset({"compute disable", "compute enable"})
+YES_FLAGS = frozenset({"--yes", "-y"})
 DRY_RUN_FLAG = "--dry-run"
 COMPUTE_TARGET_FLAG = "--target"
 #: `compute connect`'s own flags that take no value but are not `NO_VALUE_OPTIONS` (one takes a value elsewhere).
@@ -2758,8 +2762,8 @@ COMPUTE_DIRECTED_DENY = (
 
 def compute_command(args: "list[str]") -> "tuple[str | None, bool]":
     """`(key, changes)` for `probe compute` setup these args (after `probe`) run: the `COMPUTE_READS`,
-    `COMPUTE_LOCAL` or `COMPUTE_CHANGES` key, and whether it changes anything (a connect with a plain
-    `--dry-run`, or naming no `--target`, does not).
+    `COMPUTE_LOCAL`, `COMPUTE_CHANGES` or `COMPUTE_HOLDS` key, and whether it changes anything (a connect with a
+    plain `--dry-run`, or naming no `--target`, does not; a hold without `--yes` does not).
     `(None, False)` for anything else. A `--dry-run` counts only as a flag click reads as one: before any
     `--`, not the value of the option before it, and with no word the shell still expands before it."""
     own = [arg for arg in args if arg != DIRECTED_FLAG]
@@ -2769,7 +2773,21 @@ def compute_command(args: "list[str]") -> "tuple[str | None, bool]":
             return (key, False)
         if key in COMPUTE_CHANGES:
             return (key, not (key in COMPUTE_DRY_RUNS and (_plain_dry_run(own) or _names_no_target(own))))
+        if key in COMPUTE_HOLDS:
+            return (key, _carries_yes(own))
     return (None, False)
+
+
+def _carries_yes(args: "list[str]") -> bool:
+    """Does this `compute disable|enable` carry `--yes` (its only change)? A word the shell still expands might."""
+    for arg in args:
+        if arg == "--":
+            return False
+        if not _SHELL_EXPANSION_CHARS.isdisjoint(arg) or not _GLOB_CHARS.isdisjoint(arg):
+            return True
+        if arg in YES_FLAGS or (arg.startswith("-") and not arg.startswith("--") and "y" in arg):
+            return True
+    return False
 
 
 def _names_no_target(args: "list[str]") -> bool:

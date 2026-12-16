@@ -1,6 +1,6 @@
 ---
 name: compute-setup
-description: Registers a team's GPUs with Probe and reads them - clusters, machines, GPUs, jobs, the job queue and idle GPUs. Use when you rent or set up a GPU machine or cluster, when someone asks to register or connect GPUs, a cluster, Kubernetes, SLURM, SSH hosts or cloud machines, asks how the team's GPUs, machines or jobs are doing, or wants a job queue.
+description: Registers a team's GPUs with Probe and reads them - clusters, machines, GPUs, jobs, the job queue and idle GPUs. Use when you rent or set up a GPU machine or cluster, when someone asks to register or connect GPUs, a cluster, Kubernetes, SLURM, SSH hosts or cloud machines, asks how the team's GPUs, machines or jobs are doing, wants a job queue, or wants GPUs given back or kept free of new jobs.
 ---
 # Compute
 
@@ -37,3 +37,8 @@ Submit through the team's queue as `instrument-code` says. If `sky` can't reach 
 `probe compute queue login`. On SkyPilot use `sky jobs queue`, `sky jobs logs <id>` and `sky jobs cancel <id>`;
 `probe compute queue --mine` lists this session's jobs. SkyPilot lets anyone cancel any job, so cancel only those.
 Never stop, restart or change anyone else's job.
+
+## Give GPUs back
+
+`probe compute disable <machine>` keeps new queue jobs off a machine; `probe compute enable <machine>` lets them
+back. Use them only when the person asks.
