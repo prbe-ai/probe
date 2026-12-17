@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -97,6 +98,23 @@ describe("daemonNotice", () => {
     writeKey();
     expect(daemonNotice(SID, true, deps())).toBeNull();
     expect(daemonNotice(SID, true, deps())).toContain("the daemon is not running");
+  });
+
+  it("reads this machine's one key as the daemon's key once the older daemon key is gone", () => {
+    const write = (context: Record<string, unknown>) => {
+      mkdirSync(join(tmp, "config", "probe"), { recursive: true });
+      writeFileSync(join(tmp, "config", "probe", "config.json"),
+        JSON.stringify({ current_context: "default", contexts: { default: context } }));
+    };
+    const token = "probe_pat_machine";
+    // sha256("probe_pat_machine")[:16], as `sdk/settings/machine_key.py` marks it.
+    const fingerprint = createHash("sha256").update(token).digest("hex").slice(0, 16);
+    write({ token, token_kind: "machine", token_sha256: fingerprint });
+    expect(companionKeyHeld(deps())).toBe(true);
+    write({ token, token_kind: "machine", token_sha256: "0000000000000000" });  // a stale mark is no machine key
+    expect(companionKeyHeld(deps())).toBe(false);
+    write({ token });  // a sign-in key is not the daemon's
+    expect(companionKeyHeld(deps())).toBe(false);
   });
 
   it("says at once that a daemon with no key cannot start", () => {

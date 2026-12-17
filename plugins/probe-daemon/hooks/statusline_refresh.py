@@ -737,7 +737,7 @@ def _capture_token(source: str, config: "dict | None" = None) -> str:
     try:
         if config is None:
             config = _load("_telemetry_core").read_cli_config()
-        return _load("_capture_token").load_capture_token(_harness(source).capture, config)
+        return _load("_capture_token").load_capture_token(_harness(source).capture, config, source=source)
     except Exception:  # noqa: BLE001 - the status line must render
         return ""
 
