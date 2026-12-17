@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.934.0
+
+- **Background Claude Code chats keep recording, and `/probe on` brings a stopped one back.** A `claude --bg` job runs its chat in a binary named by its version (`~/.local/share/claude/versions/2.1.x` from the native installer, `~/.claude/remote/ccd-cli/…` from the Claude app), which Probe did not recognise: its hooks were refused, the chat was tied to a wrapper process that exits, and recording stopped with nothing able to restart it. Probe now recognises Claude Code by the folder its program runs from, so the session process carries the chat and its next message or `/probe on` records it again. A `/probe on` or `probe session state on` that still cannot record the chat now says why in one line, and the service's hourly "refused a claude_code event" log line names the processes it saw.
+- **The transcript uploader (tap 0.10.109) reaches existing installs:** its own `pair`/`revoke` act only on its own key file, plus the tap changes merged since 0.10.108.
+
 ## 0.933.0
 
 - **AMD servers pool into one SkyPilot queue.** `probe compute connect --queue-host-gpus --queue-host <ssh host>` now
