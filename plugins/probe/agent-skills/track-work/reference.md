@@ -268,8 +268,11 @@ Amend, never re-add:
 - `paper update` leaves omitted fields alone; an empty value clears any field
   but title and source (a cleared relevance is rewritten by Probe).
 - `paper tag` adds, removes or replaces concepts.
-- `paper list` reads newest first; filtering by several tags requires ALL of
-  them. `paper edges` reads the via chain and the relates-to links.
+- `paper add` refuses a source this project already records and names that
+  paper; `--again` records a second reading.
+- `paper list` reads newest first as `{items, next_cursor}`; `--source` finds
+  one source, `--all` reads every page, and filtering by several tags requires
+  ALL of them. `paper edges` reads the via chain and the relates-to links.
 - Adding counts as project activity; editing and removing do not.
 
 ## 6. NOTES

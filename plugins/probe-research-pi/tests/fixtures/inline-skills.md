@@ -89,7 +89,7 @@ Create them first (an experiment only when runs share one question), each with a
 
 ## Papers
 
-When the researcher names or links a paper they read, want to try or cite for the ML work, or you read one for it, record it that turn, before you answer, with `probe paper add` on the project it serves (fields: reference §5); there are no research projects. Run `probe paper list` first (no dedupe); amend with `probe paper update`.
+When the researcher names or links a paper they read, want to try or cite for the ML work, or you read one for it, record it that turn, before you answer, with `probe paper add` on the project it serves (fields: reference §5); there are no research projects. A source the project already records is refused, naming that paper; amend it with `probe paper update`.
 - Relevance: why it matters to this project, one plain line of at most 15 words.
 - Summary: the idea, in your words. Tags: concepts, never authors.
 - How you got to it: the paper you followed, or none. Answer now, not after a compaction.
