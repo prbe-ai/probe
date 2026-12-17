@@ -252,24 +252,33 @@ The frame already draws plain markup the way the dashboard does, in light and da
   (the files the sample logged, by their role: `samples.log(..., files={"audio": path})`).
   `order` is one metric, best first with a leading `-`; rows without it come last. An extra past
   the cell cap is its JSON text's start, named in `cut`.
-- **Play a clip.** `PROBE.audio(row)` (a `files` row or `row.files.audio`) resolves to a `blob:`
-  URL of the clip (wav, mp3, flac, ogg, m4a, opus; up to 25 MiB) for an `<audio>` element, the same
-  URL each time for one file (never revoke it). Put
-  `<audio controls>` in the markup without a `src`, set it in script, and play only from a click:
-  the browser blocks sound until someone clicks, and `autoplay` is refused. On a shared page with
-  downloads off it rejects `unavailable`: show the row without its player.
+- **Play a clip: Probe's audio view.** Never draw a clip yourself (no `<audio>` or waveform of your
+  own): `PROBE.audio(el, row, {view})` mounts Probe's view in `el`, the one the Files tab shows.
+  `row` is a `files` row, an `eval_samples` row (its `files.audio`) or `[rowA, rowB]` for A/B on
+  one playhead (`labels: ['step 0', 'step 5k']`). `view: 'full'` (default) has play, time and a
+  Spectrogram toggle; `view: 'strip'` is one row's 24-40 px wave (`--pav-strip-height`) that plays
+  where it is pressed. Words in the file's `meta.words` (`probe.Audio(..., words=[{word, start,
+  end, wrong}])`) print under the moment they are said, misheard ones red; `subtitles: false` when
+  your row prints the words itself. It returns `{play(seconds), stop(), getPosition(), destroy()}`
+  (`play` resolves `false` when the browser refused it: no click yet) and takes
+  `onPlayingChange(isPlaying)` and `onEnded()`: enough for "Play in order" and an A/B flip across
+  rows. Mounting into the same element again replaces its view. Clips up to 25 MiB (wav, mp3,
+  flac, ogg, m4a, opus); nothing plays until a click; a clip it cannot read says why in place (on a
+  shared page with downloads off, none plays). A press on the player never reaches your row: open
+  the run from the run name only.
 
   ```js
-  var el = document.getElementById('clip');
-  document.getElementById('play').addEventListener('click', async function () {
-    try { el.src = await PROBE.audio(row.files.audio); el.play(); } catch (e) { el.replaceWith(e.message); }
+  PROBE.eval_samples('ev').rows.forEach(function (row) {
+    var strip = document.createElement('div');
+    document.getElementById('rows').appendChild(strip);
+    PROBE.audio(strip, row, { view: 'strip' });
   });
   ```
 - **Steps.** `files` and `eval_samples` take one of `{"at": [1000, 2000]}`, `{"last": 3}` or
   `{"every": 5}` (every 5th logged step, the last one kept). They keep only steps the run logged,
   per run; a file with no step is left out once a filter is set.
-- **Media meta.** A file row carries `meta` (`media`, `caption`, `sample_rate`, `duration_s`, when
-  logged) and `axis_step`: the training step an imported file was logged at.
+- **Media meta.** A file row carries `meta` (`media`, `caption`, `sample_rate`, `duration_s`,
+  `words`, when logged) and `axis_step`: the training step an imported file was logged at.
 - **Ranked runs.** `"runs": {"order": "-metric.eval/wer", "experiment": "<id>"}` reads the first 50
   runs in the run list's order (`name`, `-created_at`, `metric.<key>`, `config.<path>`, ...), only
   that experiment's when named.
