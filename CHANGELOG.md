@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.942.0
+
+- **`probe pane preview checkout` no longer skips a project for its pane count.** The server now caps what a page shows at 2 and never counts the daemon's automatic preview, so the push itself answers `too_many_panes` when a preview would show on a full page; the CLI's own copy of the old 8-pane cap is gone.
+- **The `write-pane` skill states the caps the server now holds.** "Keep it small" gives the numbers: a table of at most 10 rows, at most 25 words outside the visual, at most 2 panes a page, and the result at the top (a tall pane shows folded). The Limits table in `reference.md` gains panes a page shows (2), visuals in one pane (1), words outside the visual (25) and title words (8), each held equal to `pane_api.json` by `test_write_pane_caps.py`.
+- **A pod killed in its first minute still names its run.** `probe.init()` now sends where the run's process runs
+  (its pod uid, namespace and name) with the run's create or resume, not only on the first lease beat about a minute
+  later, so a pod OOMKilled while the model loads ends its run `failed` with exit 137 instead of waiting for the
+  reaper. No extra request: the keys ride the call `probe.init()` already makes.
+
 ## 0.941.0
 
 `probe exec --help` now explicitly states that plain `probe exec` exports only `PROBE_RUN_ID`/`PROBE_RUN_EPOCH` (not `PROBE_TOKEN`), and contrasts `--job-token` (for blocking cross-machine/pod launchers such as `kubectl exec`, `ssh`, or `modal run`) with `--detached-launcher` and `--launcher` (for submit-and-return launchers, which both leave the run open and export `PROBE_TOKEN`).
