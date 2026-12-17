@@ -1743,18 +1743,7 @@ def _local_tap():
 
 
 # ---------------------------------------------------------------------------
-# Auto-update: on for the machine's managed CLI unless a person turned it off,
-# opt-in (the wizard) for any other install (`version_policy.autoupdate_state`).
-#
-# The upgrade is spawned DETACHED and this hook returns immediately. The hook is
-# synchronous by contract -- its systemMessage cannot come from a background
-# process -- and the update allows itself 300s, so applying inline would let
-# a Claude Code session hang for up to five minutes before you could type.
-# Nothing is lost by deferring: a plugin update only takes effect on restart
-# anyway, so a background upgrade lands for the NEXT session either way.
-#
-# `probe wizard --action update --yes` records its own outcome, which is the only
-# way a detached run can report failure. `probe doctor` prints it.
+# The Probe service applies background updates. A session asks once and never waits for installation.
 # ---------------------------------------------------------------------------
 
 
@@ -1782,23 +1771,18 @@ def _managed_cli(probe_bin: str) -> bool:
         return False
 
 
-def _spawn_autoupdate(probe_bin: str) -> None:
-    """Ask the Probe service for an update check (`update.check_now`, trigger `session`): its
-    updater applies one on a quiet machine. Nothing is spawned here (service-only plan, task 14).
-    Never raises into the hook."""
+def _spawn_autoupdate(probe_bin: str) -> bool:
+    """Ask for the session check. Only describe automatic updates when the service confirms them."""
     enabled, _default = version_policy.autoupdate_state(_autoupdate_settings(), managed=_managed_cli(probe_bin))
     if not enabled:
-        return
+        return False
     try:
-        import importlib.util  # noqa: PLC0415
-
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_service_call.py")
-        spec = importlib.util.spec_from_file_location("_probe_hooks._service_call", path)
-        _service_call = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(_service_call)
-        _service_call.call("update.check_now", {"trigger": "session"})
-    except Exception:  # noqa: BLE001 - fail-open: a missed check never blocks a session
-        pass
+        service = _hook_harness().load_sibling("_service_call")
+        reply = service.call("update.check_now", {"trigger": "session"})
+        # A recent check also means updates are on. None of these outcomes promises an install time.
+        return isinstance(reply, dict) and reply.get("outcome") in ("started", "running", "scheduled", "recent")
+    except Exception:  # noqa: BLE001 - a missed check never blocks a session
+        return False
 
 
 #: A cached manifest older than this means fetches have been FAILING, not merely
@@ -1992,7 +1976,7 @@ def main() -> None:
     # agent's instructions. The person asks their agent; the agent runs the
     # in-chat update itself (fixes-1107b: never the wizard or a terminal).
     if has_update_cmd:
-        run_line = "To update, ask your agent to update Probe."
+        run_line = "Ask your agent to update Probe."
         tell = _session_marker.UPDATE_HINT
     else:
         run_line = f"Run: {cmds}"
@@ -2071,6 +2055,7 @@ def main() -> None:
     picked_up, agent = _picked_up(manifest, local)
     after = PICKED_UP if picked_up else RESTART_TO_APPLY.format(agent=agent)
     then = f" (no restart: {PICKED_UP})" if picked_up else f", then restart {agent}"
+    auto_updates = _spawn_autoupdate(os.environ.get("PROBE_BIN") or "probe")
     if urgent:
         lines.append(f"{run_line} ({after})")
         if isinstance(advisory, str) and advisory.strip():
@@ -2079,6 +2064,8 @@ def main() -> None:
             # It stays OUT of additionalContext for that same reason -- that
             # channel is read as instructions.
             lines.append(f"Note: {_clip_advisory(' '.join(advisory.split()))}")
+    elif has_update_cmd and auto_updates:
+        lines.append("Probe updates automatically in the background. You can also ask your agent to update it.")
     else:
         lines.append(run_line)
     sys_msg = "\n".join(lines)
@@ -2103,17 +2090,7 @@ def main() -> None:
             "Do not nag; only act if they ask."
         )
 
-    # An update exists. Where automatic updates are on (`_spawn_autoupdate`: on
-    # for the managed CLI unless turned off, opt-in elsewhere), apply it in the
-    # background; the nudge below still renders this session, because the update lands after
-    # it (open sessions then pick it up at their next prompt, where `_picked_up`).
-    _spawn_autoupdate(os.environ.get("PROBE_BIN") or "probe")
-
-    # PreCompact applies and says nothing. See the module docstring: the payload
-    # below is SessionStart's output contract, and a nudge delivered mid-compaction
-    # interrupts work the user did not start to repeat a message they already saw
-    # when the session opened. The spawn above is the whole reason PreCompact is
-    # wired up, and it has already happened by this line.
+    # PreCompact requests the same update check but must stay silent.
     if os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT:
         _final({"continue": True})
 
