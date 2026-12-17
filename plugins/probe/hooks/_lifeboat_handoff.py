@@ -114,6 +114,8 @@ and only while it is the very file judged, never from under a newer holder. Acce
 stalled past STALE_HOLDER_S (as a local one would be stopped), or a waiter stalled inside a takedown past
 LEASE_BREAK_S, can be overtaken; two Macs (no boot id) with one pid and start second share a lease.
 An older copy (HANDOFF_VERSION 7 or below) never reads the lease: it takes the flock alone, as before.
+Since HANDOFF_VERSION 9 "since this boot began" is read from the kernel's boot clock (`CLOCK_BOOTTIME`),
+not `/proc/uptime`, which Sysbox and LXCFS containers fill with their own, shorter uptime. Files are as in v8.
 
 Versions: releases are plain X.Y.Z[.N]; anything else is never newer, and a
 generation folder's name (`0.2.0+g2`) is no release: an env's version is read
@@ -151,7 +153,7 @@ try:
 except ImportError:  # Windows: no side-by-side installs there (`installs.usable`)
     fcntl = None  # type: ignore[assignment]
 
-HANDOFF_VERSION = 8
+HANDOFF_VERSION = 9
 
 DIST = "probe-research"
 #: The compiled CLI `[all]` pins (`probe-research-cli==X`, the split release 0.370.0 on).
@@ -1724,10 +1726,11 @@ def _get_machine_id() -> str:
 
 
 def _get_uptime_s() -> float | None:
-    """How long this host has been up (`/proc/uptime`): no wall clock in it."""
+    """How long this host has been up (the kernel's boot clock): no wall clock in it."""
+    # Not /proc/uptime: Sysbox and LXCFS show a container's own uptime there, shorter than the host's.
     try:
-        return float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0])
-    except (OSError, ValueError, IndexError):
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    except (AttributeError, OSError):  # AttributeError: no CLOCK_BOOTTIME (macOS)
         return None
 
 
