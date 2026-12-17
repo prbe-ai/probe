@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.929.0
+
+- **`probe dataset add` `--project`/`--step` dependency.** Grouped `--from`, `--step`, and `--project` under a dedicated `Data step (optional, replaces --run)` help panel, noted in `--help` that datasets are team-wide and `--step`/`--project` require `--from`, and updated the refusal error to name only the passed flag(s) with guidance to omit `--project` or add `--from`.
+- **Eval rows finish as sent.** `run.samples.log` eval rows (`split="eval"`) carrying only `metrics`, `files=` or `extras` count as finished samples in their step's seal; no dummy `response`, grade, end or seal is needed.
+- **Panes follow the dashboard's look, light and dark.** `probe pane push` (and `--check`) names any colours a pane sets itself, since such a pane stays light in dark mode; the `write-pane` skill gains a short "Look" section (theme colours only, the dashboard's fonts, no borders, cards or row lines, plain markup for controls).
+- **MCP answers cut for size keep whole rows.** A list too long for `token_budget` now sends as many whole rows as fit, says which (`rows_sent`), and its `next_cursor` reads on from the next row. Before, a cut could end mid-row and drop fields such as an episode's task name.
+- **Pooled GPU servers link to their own probe-node.** probe-node lists each host of a Probe host pool under the
+  host's hostname (its `probe.ai/machine` label) instead of its k3s node name `probe-pool-<alias>`, so Probe pairs the
+  listed machine with the probe-node running on it. `sudo probe-node uninstall` (or an uninstall from the dashboard)
+  no longer takes apart a pool of several hosts from one of them: on the pool's head while other hosts are in it, and
+  on any of those hosts, it leaves k3s as it is and says to run `probe compute disconnect skypilot@<head>` (with
+  `--queue-host <host>` for one host) from the computer that connected the pool. It also
+  removes a one-host NVIDIA pool whose marker lists NVIDIA's containerd drop-in or helm's home folders (it refused
+  those before), taking a shared folder only while it is empty.
+- **The Probe service uses ~0.2 MB less memory.** Its outbox look no longer loads the SDK's client code to list the outbox folders jobs left behind.
+
 ## 0.928.0
 
 - **The episode view's episode carries its data pass and time.** `EpisodeDetail` gains `timestamp` beside
