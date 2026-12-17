@@ -239,6 +239,8 @@ The frame already draws plain markup the way the dashboard does, in light and da
   logged metric): the frame tints the marked elements nearest the cursor, and hovering or clicking one
   moves the charts there, with no code. For more, `PROBE.onStep(fn)` gets `{step, axis, runId, isHeld}`, or null when there is
   none. Highlight the nearest step the pane already holds; never read a file or play audio from it.
+  A click on anything with no step mark lets go of the page's held step, so a pane that shows one
+  step's rows marks its body (or each row) with that step: pressing play then keeps those rows.
 
   ```js
   PROBE.onStep(function (cursor) { drawGrid(cursor ? nearestStep(cursor.step) : lastStep); });
