@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.938.0
+
+- **One key per computer.** Signing in now gives this computer one machine key for the CLI, the daemon, search
+  and uploads, plus a read-only key only when Codex, Kimi, Cursor or Antigravity needs its own copy. A
+  computer signed in before moves onto it by itself after an update: the service switches the key in place,
+  restarts so the daemon uses it, then lets the old daemon and read-only keys go, and deletes an old upload key
+  only once the server has retired it. `probe doctor` gains a Key row saying which
+  key this computer signs in with.
+- **Signing out or uninstalling a copy of another computer's key says so.** The key stays live on its own
+  computer; only this copy goes, with where to cancel it.
+- **`probe capture off` opens in plain words:** "Session capture is off for Claude Code on this computer."
+- **`probe status` and `probe doctor` check the key the agent actually uploads with.** Where that is the machine key,
+  transcripts read "key refused" until the agent is turned on for this computer (`probe capture on`), as the server
+  refuses its uploads until then. Past-chat imports upload with the machine key too.
+  The status line checks the same key, so a refused old upload key no longer shows "not recorded" once the agent
+  uploads with the machine key.
+
 ## 0.937.0
 
 - **A pane check that runs out of time says where.** `probe pane push` (and `--check`) prints each browser check
