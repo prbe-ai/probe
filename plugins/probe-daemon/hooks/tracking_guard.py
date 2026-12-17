@@ -1233,14 +1233,15 @@ def _state(session_id: str, cwd: "str | None" = None) -> str:
     return state
 
 
-def _capture_switched(session_id: str) -> None:
+def _capture_switched(session_id: str) -> "str | None":
     """The switch moved: the Probe service, which records the session, looks
     at it now (`_service_call.capture_switched`). Probe off means the session
     is NOT captured: turned off, it is held before its agent writes another
     line; turned on again, it is recorded from this moment, and what was
     written while off is never sent. This route runs in the service, so it is
     there to ask (service-only plan: nothing here starts one). Never raises,
-    prints nothing."""
+    prints nothing: the line saying why the chat is still not recorded
+    (`_session_marker.get_revive_line`), else None."""
     try:
         import importlib.util  # noqa: PLC0415
 
@@ -1248,9 +1249,12 @@ def _capture_switched(session_id: str) -> None:
         spec = importlib.util.spec_from_file_location("_probe_hooks._service_call", path)
         _service_call = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_service_call)
-        _service_call.capture_switched(session_id)
+        answer = _service_call.capture_switched(session_id)
     except Exception:  # noqa: BLE001 - the service's own look comes within a moment while it runs
-        pass
+        return None
+    # A warm host may hold an older `_session_marker` without the table.
+    get_line = getattr(_session_marker, "get_revive_line", None)
+    return get_line(answer) if get_line is not None else None
 
 
 def _apply_direction(
@@ -1259,14 +1263,16 @@ def _apply_direction(
     shape: str,
     slug: str,
     cwd: "str | None" = None,
-) -> "str | None":
+) -> "tuple[str | None, str | None]":
     """See `_move`; then the Probe service looks at the switch (`_capture_switched`). The move's own notice tells the
-    agent where the switch stands, so the researcher's state line (`claim_manual_line`) is not owed for it."""
+    agent where the switch stands, so the researcher's state line (`claim_manual_line`) is not owed for it.
+    `(landed, told)`: `told` is why the chat is still not recorded (`_capture_switched`), else None."""
     landed = _move(direction, session_id, shape, slug, cwd)
+    told = None
     if landed is not None and landed != REFUSED_DAEMON:
-        _capture_switched(session_id)
+        told = _capture_switched(session_id)
         _session_marker.claim_manual_line(session_id)
-    return landed
+    return landed, (None if landed == _session_marker.STATE_OFF else told)
 
 
 def _move(
@@ -1434,12 +1440,12 @@ def _gate_refused(payload: dict, matched: str) -> bool:
     )
 
 
-def _emit_context(hook_event: str, text: str) -> None:
-    sys.stdout.write(
-        json.dumps(
-            {"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": text}}
-        )
-    )
+def _emit_context(hook_event: str, text: str, system: "str | None" = None) -> None:
+    """`text` for the agent; `system`, when given, shown to the person too (`systemMessage`)."""
+    answer = {"hookSpecificOutput": {"hookEventName": hook_event, "additionalContext": text}}
+    if system:
+        answer["systemMessage"] = system
+    sys.stdout.write(json.dumps(answer))
 
 
 def _notified_path(session_id: str):
@@ -1675,7 +1681,7 @@ def _hook_harness():
 
 
 def _announce_inline_once(hook_event: str, session_id: str, lead: "str | None" = None, *,
-                          cwd: "str | None" = None, rules: bool = False) -> None:
+                          cwd: "str | None" = None, rules: bool = False, system: "str | None" = None) -> None:
     """Manual or trusted confirmed-quota inline is active and the
     agent has not been told about this stretch: tell it now, once, where this
     harness lets it land (`_inline_reaches_model`). Marked told only then.
@@ -1683,7 +1689,8 @@ def _announce_inline_once(hook_event: str, session_id: str, lead: "str | None" =
     next part of the skills it records by, whole (`_skills_reach_model`,
     `session_marker.next_inline_skills_part`, notes parity N1). `lead`: a line
     said first in the same answer (auto mode's, `_make_auto_line`). `rules`:
-    Probe's rules and the team note this chat is owed go last (`_rules_parts`)."""
+    Probe's rules and the team note this chat is owed go last (`_rules_parts`). `system`: shown to the person
+    too (`_emit_context`)."""
     since = _session_marker.inline_notice_due(session_id)
     told = since is not None and _inline_reaches_model(hook_event)
     if since is not None and not told:
@@ -1697,7 +1704,7 @@ def _announce_inline_once(hook_event: str, session_id: str, lead: "str | None" =
     if rules:
         parts += _rules_parts(hook_event, session_id, parts, cwd)
     if parts:
-        _emit_context(hook_event, "\n\n".join(parts))
+        _emit_context(hook_event, "\n\n".join(parts), system=system)
     if told:
         _session_marker.mark_inline_shown(session_id, since)
 
@@ -1803,11 +1810,13 @@ def _skills_reach_model(hook_event: str) -> bool:
     return _inline_reaches_model(hook_event) or (hook_event == "PostToolUse" and os.environ.get(QUIET_ENV) != "1")
 
 
-def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, session_id: str = "") -> None:
+def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, session_id: str = "",
+              told: "str | None" = None) -> None:
     """Tell the model where the switch landed. Silent when nothing resolved.
     `daemon`: the lean plugin, whose sessions the daemon records and reads for:
     a move to on or read carries Probe's rules and the team note the chat is
-    owed, a move to off sets them aside (`_rules_parts`)."""
+    owed, a move to off sets them aside (`_rules_parts`). `told`: why the chat
+    is still not recorded, shown to the person too (`systemMessage`)."""
     if landed == REFUSED_DAEMON:
         notice = _session_marker.DAEMON_SWITCH_REFUSAL
     elif landed == INLINE:
@@ -1815,8 +1824,9 @@ def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, se
         marker = _session_marker.inline_marker(session_id) or {}
         stays = (marker.get("reason") == _session_marker.BUDGET_INLINE_REASON
                  and _session_marker.inline_notice_due(session_id) is None)
-        _announce_inline_once(hook_event, session_id, _session_marker.ALLOWANCE_SPENT_INLINE if stays else None,
-                              rules=daemon)
+        lead = "\n\n".join(text for text in (_session_marker.ALLOWANCE_SPENT_INLINE if stays else None, told)
+                             if text) or None
+        _announce_inline_once(hook_event, session_id, lead, rules=daemon, system=told)
         return
     else:
         notices = DAEMON_PROFILE_FLIP_NOTICE if daemon else FLIP_NOTICE
@@ -1824,10 +1834,12 @@ def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, se
         if notice is FLIP_NOTICE["daemon"]:
             notice = _daemon_flip_notice()
     parts = [notice] if notice else []
+    if told:
+        parts.append(told)
     if daemon and landed and landed != REFUSED_DAEMON:
         parts += _rules_parts(hook_event, session_id, parts)
     if parts:
-        _emit_context(hook_event, "\n\n".join(parts))
+        _emit_context(hook_event, "\n\n".join(parts), system=told)
 
 
 # ---------------------------------------------------------------------------
@@ -2885,8 +2897,8 @@ def main() -> None:
             elif direction == AUTO:
                 _hand_back("UserPromptSubmit", session_id)
             elif direction is not None:
-                landed = _apply_direction(direction, session_id, shape, slug, _payload_cwd(payload))
-                _announce("UserPromptSubmit", landed, daemon=True, session_id=session_id)
+                landed, told = _apply_direction(direction, session_id, shape, slug, _payload_cwd(payload))
+                _announce("UserPromptSubmit", landed, daemon=True, session_id=session_id, told=told)
             else:
                 lead = None if _is_hand_back_block(payload.get("prompt"), shape, slug) else _make_auto_line(
                     payload, session_id)
@@ -2894,7 +2906,7 @@ def main() -> None:
                 lead = "\n\n".join(text for text in (lead, down) if text) or None
                 _announce_inline_once("UserPromptSubmit", session_id, lead=lead, cwd=_payload_cwd(payload), rules=True)
         elif hook_event == "PostToolUse":
-            landed = None
+            landed = told = None
             # A helper agent's Skill call is never the switch: its words are the main agent's.
             if payload.get("tool_name") in ("Skill", "SlashCommand") and not _from_helper_agent(payload):
                 direction, slug = _tool_direction(payload.get("tool_name"), payload.get("tool_input"))
@@ -2904,9 +2916,9 @@ def main() -> None:
                     _emit_context("PostToolUse", refused)
                     return
                 if direction is not None:
-                    landed = _apply_direction(direction, session_id, SHAPE_TOOL, slug, _payload_cwd(payload))
+                    landed, told = _apply_direction(direction, session_id, SHAPE_TOOL, slug, _payload_cwd(payload))
             if landed:
-                _announce("PostToolUse", landed, daemon=True, session_id=session_id)
+                _announce("PostToolUse", landed, daemon=True, session_id=session_id, told=told)
             elif not _from_helper_agent(payload):
                 # A subagent's context is not the agent's: what lands there
                 # (the notice, a part of the skills, the rules) would be marked sent unheard.
@@ -2934,10 +2946,10 @@ def main() -> None:
             if any(said):
                 _emit_context("UserPromptSubmit", "\n\n".join(text for text in said if text))
             return
-        landed = _apply_direction(
+        landed, told = _apply_direction(
             direction, session_id, shape, slug, _payload_cwd(payload)
         )
-        _announce("UserPromptSubmit", landed, session_id=session_id)
+        _announce("UserPromptSubmit", landed, session_id=session_id, told=told)
         return
     if hook_event == "PreToolUse":
         _deny(payload, session_id)
@@ -2954,10 +2966,10 @@ def main() -> None:
             # PreToolUse refuses it; a harness that ran the call anyway moves nothing (T3).
             _emit_context("PostToolUse", refused)
             return
-        landed = _apply_direction(
+        landed, told = _apply_direction(
             direction, session_id, SHAPE_TOOL, slug, _payload_cwd(payload)
         )
-        _announce("PostToolUse", landed)
+        _announce("PostToolUse", landed, told=told)
         return
     if tool_name != "Bash":
         # Where prompt context is dropped (pi), the owed previews line lands here (F7, `take_owed_rules`).

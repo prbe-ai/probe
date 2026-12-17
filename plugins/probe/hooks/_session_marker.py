@@ -1115,6 +1115,25 @@ DAEMON_SWITCH_REFUSAL = (
     f"on / read / off: {DAEMON_HINT}. Nothing changed."
 )
 
+#: Why a move to on or read left the chat unrecorded, by the Probe service's revive outcome (`session.recording`'s
+#: `revive`, the service's `Revive`): the one line `/probe on` and `probe session state` show (report 3, 12-16).
+REVIVE_REFUSAL_LINES = {
+    "no_owner": ("Probe: this chat is not being recorded - Probe found no running agent program for it. "
+                 "Send another message to try again."),
+    "other_owner": "Probe: this chat is recorded from its other open window, not this one.",
+    "ended_after": "Probe: this chat had already ended, so nothing records it. Resume it to record it again.",
+    "kept_down": "Probe: Probe's server stopped recording this chat, so it stays unrecorded.",
+    "refused": "Probe: the Probe service would not record this chat. Send another message to try again.",
+    "failed": "Probe: recording this chat could not restart. Send another message to try again.",
+}
+
+
+def get_revive_line(answer: object) -> "str | None":
+    """The line for a `session.recording` answer that left the chat unrecorded (REVIVE_REFUSAL_LINES), or None."""
+    if not isinstance(answer, dict) or answer.get("recording") is True:
+        return None
+    return REVIVE_REFUSAL_LINES.get(answer.get("revive"))
+
 #: WHAT A PERSON READS: five states, no others (Richard 2026-11-06: "on
 #: (inline/daemon), off, read (inline/daemon)"). Who reads and records is part of
 #: the name: the daemon where it does (`is_daemon_mode`), else the agent itself.
