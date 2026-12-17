@@ -30,7 +30,8 @@ What to paste for each trainer Probe has an adapter for. Read your framework's s
   every samples read can filter on it. With no `task_id`, the task key is a hash of the
   prompt. Miles: put `task_id` in the prompt file's metadata. A sample is running before your agent function
   returns, so a `task_id` that only the agent function sets leaves its running row on that hash (Probe's Harbor
-  agent, `probe.connectors.miles.harbor_agent.run`, is handled: it names `local:<instance_id>`).
+  agent, `probe.connectors.miles.harbor_agent.run`, or your function that calls it, is handled: it names
+  `local:<instance_id>`).
 
   | framework | task key | task name and description | scenario |
   |---|---|---|---|
