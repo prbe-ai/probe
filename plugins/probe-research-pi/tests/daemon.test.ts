@@ -140,10 +140,17 @@ describe("finishHostedSession", () => {
     return { deps: { ...deps, finish }, files: deps.files, calls };
   }
 
-  it("does nothing for a session the service does not record", async () => {
-    const { deps, calls } = finishDeps({ hostedServicePid: () => 9001 });
-    expect(await finishHostedSession("not-hosted", { waitS: 3 }, deps)).toBe(HostedFinish.NotHosted);
-    expect(calls).toEqual([]);
+  it.each([3, 0])("with no marker (its recording ended), tells the service this pi let go, no wait (F5b, wait %s)", async (waitS) => {
+    const { deps, calls } = finishDeps({ hostedServicePid: () => null });
+    expect(await finishHostedSession("not-hosted", { waitS }, deps)).toBe(HostedFinish.NotHosted);
+    expect(calls).toEqual([{ sessionId: "not-hosted", waitS: 0 }]);
+  });
+
+  it("holds a quit with no marker no longer than the grace, whatever the service does", async () => {
+    const { deps } = finishDeps({}, () => new Promise(() => {}));
+    const started = Date.now();
+    expect(await finishHostedSession("not-hosted-wedged", { waitS: 3 }, deps)).toBe(HostedFinish.NotHosted);
+    expect(Date.now() - started).toBeLessThan(HOSTED_FINISH_GRACE_MS + 500);
   });
 
   it("on a quit, asks the service to finish it with the wait, then drops the marker: pi spawns no `tap finish`", async () => {
@@ -163,11 +170,11 @@ describe("finishHostedSession", () => {
     expect(files.has(hostedFile("wedged"))).toBe(false);
   });
 
-  it("on a session switch, asks no finish (the sentinel ends the recorder) and drops the marker", async () => {
+  it("on a session switch, lets go of the old session with no wait (as /clear) and drops the marker", async () => {
     const { deps, files, calls } = finishDeps({ hostedServicePid: () => 9001 });
     files.set(hostedFile("switch"), "9001");
-    expect(await finishHostedSession("switch", { waitS: 0 }, deps)).toBe(HostedFinish.MarkerDropped);
-    expect(calls).toEqual([]);
+    expect(await finishHostedSession("switch", { waitS: 0 }, deps)).toBe(HostedFinish.Finished);
+    expect(calls).toEqual([{ sessionId: "switch", waitS: 0 }]);
     expect(files.has(hostedFile("switch"))).toBe(false);
   });
 

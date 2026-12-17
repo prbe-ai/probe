@@ -121,7 +121,8 @@ def session_state(session_id: str) -> str | None:
     return raw.strip().lower() or None
 
 
-#: `read-only` as `<sid>.state` stores it.
+#: `daemon` and `read-only` as `<sid>.state` stores them.
+STATE_DAEMON = "daemon"
 STATE_READ_ONLY = "read-only"
 
 

@@ -1326,7 +1326,8 @@ export function prepareExtension(env: ImplEnv): Candidate {
     typedSwitchTurns.delete(sessionId);
     // A session the Probe service records (its `.hosted` marker): on a quit the
     // service finishes it now, waited on for a few seconds; then the marker goes,
-    // so a resume of this session is recorded again (daemon.ts, audit #10).
+    // so a resume of this session is recorded again (daemon.ts, audit #10). A
+    // switch, or no marker, still tells a running service this pi let go (F5b).
     try {
       await finishHostedSession(
         sessionId,

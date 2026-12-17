@@ -1127,7 +1127,8 @@ class _Conn:
 
 def _finish_args(sid="s-1", **kw):
     return argparse.Namespace(session_id=sid, wait=0.0, reason=kw.get("reason", "exit"),
-                              from_pid=kw.get("from_pid", os.getpid()))
+                              from_pid=kw.get("from_pid", os.getpid()),
+                              own_window_only=kw.get("own_window_only", False))
 
 
 def _finish(tmp_path, monkeypatch, answer, **kw):
@@ -1201,6 +1202,76 @@ def test_finish_whose_hook_left_before_the_walk_releases_nothing(tmp_path, monke
     monkeypatch.setattr(cfg, "shutdown_sentinel", lambda sid: tmp_path / f"{sid}.shutdown")
     assert record_client.finish(_finish_args(from_pid=gone.pid)) == 1
     assert not (tmp_path / "s-1.shutdown").exists()
+
+
+def test_finish_whose_walk_finds_no_agent_never_names_the_chats_latest_window(tmp_path, monkeypatch):
+    """The hook still runs but its agent already exited (reparented: the walk finds none). `.owner`, the latest
+    SessionStart's, may be another window, alive or gone since: a release in its name could hide its crash, so
+    nothing is asked; this window's own exit lets go of the chat (F5b)."""
+    monkeypatch.setattr(record_client.session_owner, "find_owner", lambda start: None)
+    monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: pytest.fail("read `.owner`"))
+    monkeypatch.delenv(record_client.session_owner.VERIFIED_PID_ENV, raising=False)
+    monkeypatch.setattr(record_client, "_ask_finish", lambda *a: pytest.fail("asked the service"))
+    assert record_client.finish(_finish_args(own_window_only=True)) == 1
+
+
+def test_finish_of_a_dropped_chat_whose_verified_process_is_gone_never_names_the_chats_latest_window(monkeypatch):
+    """A proxied SessionEnd (the service verified its agent) of a chat nothing records: the verified agent is
+    gone (or not above the hook) while the hook still runs. `.owner` may be another window: nothing is asked."""
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    monkeypatch.setattr(record_client.session_owner, "find_verified_owner", lambda start, verified: None)
+    monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: pytest.fail("read `.owner`"))
+    monkeypatch.setenv(record_client.session_owner.VERIFIED_PID_ENV, str(gone.pid))
+    monkeypatch.setattr(record_client, "_ask_finish", lambda *a: pytest.fail("asked the service"))
+    assert record_client.finish(_finish_args(own_window_only=True)) == 1
+
+
+def test_finish_of_a_dropped_chat_with_no_hook_pid_never_names_the_chats_latest_window(monkeypatch):
+    """No `--from-pid` to walk from: with `--own-window-only` the `.owner` fallback is never taken either."""
+    monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: pytest.fail("read `.owner`"))
+    monkeypatch.delenv(record_client.session_owner.VERIFIED_PID_ENV, raising=False)
+    assert record_client._finishing_owner(_finish_args(from_pid=None, own_window_only=True)) is record_client._UNKNOWN
+
+
+def test_finish_of_a_dropped_chat_whose_verified_pid_runs_off_the_walk_names_nothing(monkeypatch):
+    """The verified pid runs but is not above the hook: it may since be another process (a reused pid, even
+    another window of the chat). A dropped chat names nothing then, never it nor `.owner`."""
+    window = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        monkeypatch.setattr(record_client.session_owner, "find_verified_owner", lambda start, verified: None)
+        monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: pytest.fail("read `.owner`"))
+        monkeypatch.setenv(record_client.session_owner.VERIFIED_PID_ENV, str(window.pid))
+        assert record_client._finishing_owner(_finish_args(own_window_only=True)) is record_client._UNKNOWN
+    finally:
+        window.kill()
+        window.wait()
+
+
+def test_finish_of_a_dropped_chat_whose_hook_left_before_the_walk_names_nothing(monkeypatch):
+    """The hook left before the walk while the verified pid runs: for a dropped chat that pid alone may since be
+    another window's (reused), so nothing is asked, unlike a recorded chat's `/clear`."""
+    gone = subprocess.Popen(["true"])
+    gone.wait()
+    window = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        monkeypatch.setattr(record_client.session_owner, "_read", lambda sid: pytest.fail("read `.owner`"))
+        monkeypatch.setenv(record_client.session_owner.VERIFIED_PID_ENV, str(window.pid))
+        args = _finish_args(from_pid=gone.pid, reason="clear", own_window_only=True)
+        assert record_client._finishing_owner(args) is record_client._UNKNOWN
+    finally:
+        window.kill()
+        window.wait()
+
+
+def test_finish_of_a_recorded_chat_whose_walk_finds_no_agent_releases_the_chats_owner(tmp_path, monkeypatch):
+    """A recorded chat (the hook passes no `--own-window-only`): with no agent above the hook, the chat's `.owner`
+    lets go, as before F5b, so the service finalizes the recording on this SessionEnd."""
+    monkeypatch.setattr(record_client.session_owner, "find_owner", lambda start: None)
+    monkeypatch.setattr(record_client.session_owner, "_read",
+                        lambda sid: record_client.session_owner.Owner(4242, "7.0", "claude"))
+    monkeypatch.delenv(record_client.session_owner.VERIFIED_PID_ENV, raising=False)
+    assert record_client._finishing_owner(_finish_args()) == {"pid": 4242, "start_time": "7.0"}
 
 
 def test_finish_whose_verified_caller_is_gone_releases_nothing(tmp_path, monkeypatch):

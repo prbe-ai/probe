@@ -105,6 +105,7 @@ def test_with_the_service_recording_it_the_hook_sends_this_process_and_touches_n
     assert int(_arg(call, "--from-pid")) > 1, "the service cannot tell which agent process let go"
     # The exit waits for the finish; /clear and /resume keep the agent running and wait for the answer only.
     assert (_arg(call, "--wait") == "0") is (reason in ("clear", "resume"))
+    assert "--own-window-only" not in call, "a recorded chat's end must finalize even when the walk finds no agent"
     assert not _watcher(sid, ".shutdown").exists(), "one process's SessionEnd ended the chat for every other"
     assert _watcher(sid, ".hosted").read_text() == str(service), "the service's marker is the service's (E5)"
 
@@ -117,23 +118,53 @@ def test_a_frozen_hook_shim_names_its_caller(plugin, sid, service):
 
 
 @pytest.mark.parametrize("marker", [None, "dead", "0", "garbage"])
-def test_with_no_live_service_the_hook_touches_the_sentinel_itself(plugin, sid, marker):
+@pytest.mark.parametrize("reason", ["prompt_input_exit", "clear"])
+def test_with_no_live_service_the_hook_touches_the_sentinel_and_still_lets_go(plugin, sid, marker, reason):
+    """No `.hosted` names a live recorder (a chat whose recording ended: the service removed it): the sentinel, as
+    before, and this window still lets go of the chat, so the service can tell its clean close from a crash (F5b).
+    Nothing to wait for: the service has no last pass to make."""
     if marker == "dead":
         proc = subprocess.Popen(["true"])
         proc.wait()
         marker = str(proc.pid)
     if marker is not None:
         _watcher(sid, ".hosted").write_text(marker)
-    assert _session_end(plugin, sid, "other") == [], "nothing answers: no client to start"
+    calls = _session_end(plugin, sid, reason)
+    assert [c[0] for c in calls] == ["finish"]
+    assert _arg(calls[0], "--reason") == reason and _arg(calls[0], "--wait") == "0"
+    assert int(_arg(calls[0], "--from-pid")) > 1, "the service cannot tell which agent process let go"
+    assert "--own-window-only" in calls[0], "a dropped chat's `.owner` may be another window: never release it"
     assert _watcher(sid, ".shutdown").exists(), "an older wrapper of this chat never hears it ended"
     assert not _watcher(sid, ".hosted").exists()
+
+
+def test_with_no_service_running_the_hook_starts_none_and_ends_inside_the_exit_budget(plugin, sid):
+    """The real tap's `finish`, no service on this machine: it asks none into being, and the hook ends inside
+    Claude Code's default 1.5 s SessionEnd budget."""
+    root, env, tmp = plugin
+    shutil.rmtree(root / "tap")
+    shutil.copytree(HOOKS.parent / "tap", root / "tap", ignore=shutil.ignore_patterns("__pycache__"))
+    started = time.monotonic()
+    _session_end(plugin, sid, "prompt_input_exit")
+    assert time.monotonic() - started < 1.5
+    assert _watcher(sid, ".shutdown").exists()
+    time.sleep(1.0)  # the client, had it gone on alone, would have asked for a service by now
+    started_files = [p for p in Path(env["HOME"]).rglob("*") if p.name in ("service.lock", "start.lock", "service.sock")]
+    assert started_files == [], "a SessionEnd started a Probe service"
+
+
+def test_with_no_live_service_and_no_budget_the_hook_asks_nothing(plugin, sid):
+    """Claude Code's exit budget at 400 ms or less leaves no time to wait: no client is left running alone."""
+    assert _session_end(plugin, sid, "prompt_input_exit", CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS="400") == []
+    assert _watcher(sid, ".shutdown").exists()
 
 
 def test_a_marker_that_is_a_link_is_never_read(plugin, sid, service, tmp_path):
     target = tmp_path / "elsewhere"
     target.write_text(str(service))
     _watcher(sid, ".hosted").symlink_to(target)
-    assert _session_end(plugin, sid, "other") == []
+    calls = _session_end(plugin, sid, "other")
+    assert [_arg(c, "--wait") for c in calls] == ["0"], "read as no live recorder: nothing to wait for"
     assert _watcher(sid, ".shutdown").exists()
 
 

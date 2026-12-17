@@ -63,12 +63,13 @@ from pathlib import Path
 
 from tap import companion_lease as lease
 from tap import companion_ledger as ledger_mod
-from tap import companion_worker as worker
 from tap import config as cfg
 
 log = logging.getLogger("tap.companion.supervisor")
 
 RESPAWNS_PER_MINUTE = 5
+#: The worker's exit when respawning cannot help (`probe.daemon.worker.EXIT_DO_NOT_RESPAWN`).
+EXIT_DO_NOT_RESPAWN = 3
 #: The worker's exit after a crash (`probe.daemon.worker.EXIT_CRASHED`).
 EXIT_CRASHED = 4
 #: The worker left because of the switch -- unreadable for a minute, or not `daemon`
@@ -222,7 +223,7 @@ class Supervisor:
         # Daemon v2 has no shadow mode: it runs in `daemon`, and in `read only
         # (daemon)` for its reader alone (the worker records nothing there). Never
         # in `off`, or while manual/confirmed-quota inline hands work to the agent.
-        return state == worker.STATE_DAEMON or lease.reads_only(self.session_id, state)
+        return state == lease.STATE_DAEMON or lease.reads_only(self.session_id, state)
 
     def _open_socket(self) -> None:
         """Listen for SDK messages (a UNIX datagram socket): nothing to accept, nothing
@@ -278,7 +279,7 @@ class Supervisor:
 
         with threadenv.install().session(env):
             state = lease.session_state(self.session_id)
-            is_wanted = state == worker.STATE_DAEMON or lease.reads_only(self.session_id, state)
+            is_wanted = state == lease.STATE_DAEMON or lease.reads_only(self.session_id, state)
             return state, is_wanted and not _is_fenced_session(env)
 
     def _delegate(self) -> bool:
@@ -359,7 +360,7 @@ class Supervisor:
     def poll(self) -> None:
         """Called every tick. Never raises: capture must not die for the daemon."""
         try:
-            if lease.session_state(self.session_id) == worker.STATE_DAEMON:
+            if lease.session_state(self.session_id) == lease.STATE_DAEMON:
                 self._open_socket()
             self._drain_socket()
         except Exception:  # noqa: BLE001
@@ -379,7 +380,7 @@ class Supervisor:
                 # than the code; no AI libraries on a CLI older than
                 # EXIT_RETRY_LIBS). 2: the CLI has no `daemon worker`
                 # (too old). Either way: stop until the switch moves; the agent records.
-                if code in (worker.EXIT_DO_NOT_RESPAWN, 2):
+                if code in (EXIT_DO_NOT_RESPAWN, 2):
                     self.gave_up_in = lease.session_state(self.session_id)
                     self._mark_given_up()
                 elif code == EXIT_RESPAWN_LATER:

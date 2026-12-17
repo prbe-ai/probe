@@ -23,7 +23,6 @@ def _print_help() -> int:
     print("  status   print local state")
     print("  revoke   revoke device + wipe local state")
     print("  redaction-notice  print (and clear) what was redacted last session")
-    print("  companion  the Probe daemon worker (started by the session's recorder in the daemon state)")
     print("  service  the machine-wide Probe service: ensure | register | end | status (pi)")
     print("  record | recording | finish  the Probe service records this session (SessionStart / prompt / SessionEnd)")
     return 0
@@ -49,9 +48,9 @@ def main(argv: list[str] | None = None) -> int:
 
         return hook_env_main(rest)
     if cmd == "companion":
-        from tap.companion_worker import main as companion_main
-
-        return companion_main(rest)
+        # Retired: since #1970 (2026-09-26) every supervisor starts `probe daemon worker` instead.
+        print("`tap companion` is retired: the Probe daemon runs as `probe daemon worker`", file=sys.stderr)
+        return 2
     if cmd == "service":
         from tap import __version__
         from tap.service.client import main as service_main

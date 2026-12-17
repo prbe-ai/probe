@@ -14,7 +14,10 @@
 #
 # No live service named by the session's `.hosted` marker (none records it; an older
 # tap's wrapper): the hook touches the shutdown sentinel itself, which ends whatever
-# records it, as before. `tap finish` does the same when no service answers it.
+# records it, as before. `tap finish` does the same when no service answers it. It
+# still runs then, asking only a service already running (it never starts one), at
+# most ~1s: a chat whose recording ended keeps no `.hosted`, and only this window's
+# own SessionEnd tells its clean close from a crash (F5b).
 #
 # ONE ENTRY: this script with `--wait`, under 20s in hooks.json (Claude Code). Codex has no
 # entry since tap 0.10.80: it reaches this script through the frozen probe-hooks shim.
@@ -222,11 +225,17 @@ if [ -f "$HOSTED_FILE" ] && [ ! -L "$HOSTED_FILE" ] && [ -O "$HOSTED_FILE" ] && 
     case "$HOSTED_PID" in '' | *[!0-9]*) HOSTED_PID="" ;; esac
     { [ -n "$HOSTED_PID" ] && [ "$HOSTED_PID" -gt 1 ] && kill -0 "$HOSTED_PID" 2>/dev/null; } || HOSTED_PID=""
 fi
+HOSTED=1
 if [ -z "$HOSTED_PID" ]; then
-    # Nothing live records it here: the sentinel ends whatever does (an older wrapper).
+    # Nothing live records it here: the sentinel ends whatever does (an older wrapper). A
+    # running service may still know the chat (its recording ended): `tap finish` below
+    # tells it this window let go, waited on at most ~1s, so its last clean close says
+    # goodbye and a crash, with no SessionEnd, does not (F5b).
     touch "$SHUTDOWN_FILE"
     rm -f "$HOSTED_FILE" 2>/dev/null || true
-    exit 0
+    # No budget to wait in (the entry without `--wait`, or none left): nothing is asked, as before.
+    [ -n "$DEADLINE" ] || exit 0
+    HOSTED=0
 fi
 TAP_ROOT="${TAP_ROOT:-$(cd "$TAP_HOOKS_DIR/.." && pwd)}"
 # On the interpreter session-start.sh ran the tap on (hooks/tap-python.sh):
@@ -250,21 +259,29 @@ fi
 OWNER_FROM="$$"
 case "${PROBE_HOOK_PARENT_PID:-}" in '' | *[!0-9]*) ;; *) OWNER_FROM="$PROBE_HOOK_PARENT_PID" ;; esac
 FINISH_WAIT_S=0
-[ "$WAITS" = 1 ] && FINISH_WAIT_S="$WAIT_S"
+[ "$WAITS" = 1 ] && [ "$HOSTED" = 1 ] && FINISH_WAIT_S="$WAIT_S"
+# Nothing records it here: only this window may let go (never the chat's latest `.owner`, maybe another window).
+OWN_ONLY=""
+[ "$HOSTED" = 1 ] || OWN_ONLY="--own-window-only"
 PROBE_TAP_SOURCE="$SOURCE" PYTHONPATH="$TAP_ROOT" nohup "$PY" -m tap finish --session-id "$SESSION_ID" \
-    --wait "$FINISH_WAIT_S" --reason "${REASON:-end}" --from-pid "$OWNER_FROM" </dev/null >/dev/null 2>&1 &
+    --wait "$FINISH_WAIT_S" --reason "${REASON:-end}" --from-pid "$OWNER_FROM" $OWN_ONLY </dev/null >/dev/null 2>&1 &
 FINISH=$!
-if [ "$WAITS" = 1 ]; then
+if [ "$WAITS" = 1 ] && [ "$HOSTED" = 1 ]; then
     wait_while kill -0 "$FINISH"
     stop_helper "$FINISH" KILL
 elif [ -n "$DEADLINE" ]; then
     # `clear`, `resume`: a moment for the client to find this agent process above the hook (its walk
     # starts here) and send; then it goes on alone, bounded by its own call timeout, and /clear never waits.
+    # An exit with nothing recorded: up to ~1s for the service's answer (it has no last pass to wait on).
     polls=6
+    [ "$WAITS" = 1 ] && polls=20
     while [ "$polls" -gt 0 ] && kill -0 "$FINISH" 2>/dev/null && kill -0 "$DEADLINE" 2>/dev/null; do
         sleep 0.05
         polls=$((polls - 1))
     done
+    # Nothing recorded, so nothing of the chat's is lost by stopping it: none is left behind (a container's
+    # PID 1 may never reap it). A goodbye it had not sent yet stays unsaid: the server reads a crash, as before.
+    [ "$HOSTED" = 1 ] || stop_helper "$FINISH" KILL
 fi
 # Not waited on (the entry without `--wait`, or no budget left): it goes on alone.
 FINISH=""

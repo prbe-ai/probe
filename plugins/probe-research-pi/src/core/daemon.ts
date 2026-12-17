@@ -174,9 +174,9 @@ export const HOSTED_FINISH_GRACE_MS = 1_000;
 
 /** What `finishHostedSession` did. */
 export const HostedFinish = {
-  /** No `.hosted` marker: the session was not the service's. */
+  /** No `.hosted` marker (its recording ended, or none): a running service was told this window let go (F5b). */
   NotHosted: "not-hosted",
-  /** The marker went; the service was not asked to finish it (a switch, a dead service). */
+  /** The marker went; the service was not asked to finish it (its service is gone). */
   MarkerDropped: "marker-dropped",
   /** The service was asked to finish it (bounded), then the marker went. */
   Finished: "finished",
@@ -201,10 +201,17 @@ export interface FinishParams {
  *  - then remove the marker, as session-end.sh does. This is what lets a resume
  *    record again (audit #10).
  *
- * A session switch (`waitS` 0) asks for no finish, as session-end.sh skips it on
- * `clear` and `resume`: the sentinel ends the recorder, and a wait would hold
- * pi's switch. Never throws; every failure ends in the marker removed. The bound
- * holds whatever the service does: at `waitS` + HOSTED_FINISH_GRACE_MS pi stops waiting.
+ * A session switch (`waitS` 0) asks with no wait, as session-end.sh does on
+ * `clear` and `resume`: this pi lets go of the old session while it runs on, and
+ * a wait would hold pi's switch. Never throws; every failure ends in the marker
+ * removed. The bound holds whatever the service does: at `waitS` +
+ * HOSTED_FINISH_GRACE_MS pi stops waiting.
+ *
+ * With no marker (a session whose recording ended: the service removed it), pi
+ * still tells a running service, with no wait, that it lets go of the session:
+ * the service names this pi process as the caller, and only the last window's
+ * own finish says the chat ended cleanly, never its exit alone (F5b). `finish`
+ * never starts a service.
  */
 export async function finishHostedSession(
   sessionId: string,
@@ -214,24 +221,15 @@ export async function finishHostedSession(
   },
 ): Promise<HostedFinishValue> {
   const marker = hostedFile(sessionId);
-  if (!deps.existsSync(marker)) return HostedFinish.NotHosted;
-  let outcome: HostedFinishValue = HostedFinish.MarkerDropped;
   const { waitS } = params;
+  if (!deps.existsSync(marker)) {
+    await askFinish(sessionId, 0, deps);
+    return HostedFinish.NotHosted;
+  }
+  let outcome: HostedFinishValue = HostedFinish.MarkerDropped;
   const hosted = deps.hostedServicePid ?? ((sid: string) => hostedServicePid(sid, { log: deps.log }));
-  if (waitS > 0 && hosted(sessionId) !== null) {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      await Promise.race([
-        deps.finish(sessionId, waitS),
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, waitS * 1000 + HOSTED_FINISH_GRACE_MS);
-        }),
-      ]);
-    } catch (err) {
-      deps.log(`session.finish did not run for ${sessionId}: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-    }
+  if (hosted(sessionId) !== null) {
+    await askFinish(sessionId, waitS, deps);
     outcome = HostedFinish.Finished;
   }
   try {
@@ -240,6 +238,27 @@ export async function finishHostedSession(
     // Not ours to remove (another user's file in the shared /tmp), or gone.
   }
   return outcome;
+}
+
+/** `session.finish {sid, wait}`, waited on at most `waitS` + HOSTED_FINISH_GRACE_MS. Never throws. */
+async function askFinish(
+  sessionId: string,
+  waitS: number,
+  deps: Pick<DaemonDeps, "log"> & { finish: (sessionId: string, waitS: number) => Promise<unknown> },
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      deps.finish(sessionId, waitS),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitS * 1000 + HOSTED_FINISH_GRACE_MS);
+      }),
+    ]);
+  } catch (err) {
+    deps.log(`session.finish did not run for ${sessionId}: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 /**

@@ -3,8 +3,8 @@ up, how it backs off a crashing worker, the SDK socket it drains, that it never
 starts a second worker while one holds the session lock, and that hosted by a
 service that supervises workers itself it hands its worker over and spawns none.
 
-`test_companion.py` covers spawning only in `daemon` and exit 3; this covers the
-rest.
+It spawns `probe daemon worker`: the tap's own worker loop (`tap companion`) is
+retired.
 """
 
 from __future__ import annotations
@@ -175,7 +175,7 @@ def test_a_worker_that_left_over_an_unreadable_switch_starts_again_once_it_reads
     # The worker exits EXIT_DO_NOT_RESPAWN after its switch file was unreadable for a
     # minute (`probe.daemon.worker.SWITCH_UNREADABLE_EXIT_S`): no respawn while it
     # stays unreadable, one as soon as it reads `daemon` again.
-    sup, spawned, _ = _sup(tmp_path, monkeypatch, [supervisor_mod.worker.EXIT_DO_NOT_RESPAWN, None])
+    sup, spawned, _ = _sup(tmp_path, monkeypatch, [supervisor_mod.EXIT_DO_NOT_RESPAWN, None])
     _set_state("daemon")
     sup.poll()
     (lease.sessions_dir() / f"{SID}.state").unlink()
@@ -410,3 +410,113 @@ def test_a_service_that_says_no_leaves_the_worker_here(tmp_path, monkeypatch, an
     assert len(link.specs) == 1, "asked once"
     sup.stop()
     assert link.released == 0
+
+
+def test_supervisor_spawns_only_in_the_daemon_state(tmp_path, monkeypatch):
+    spawned = []
+
+    class FakePopen:
+        def __init__(self, argv, **kw):
+            spawned.append(argv)
+            self.pid = 4242
+            self.returncode = None
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(supervisor_mod.subprocess, "Popen", FakePopen)
+    sup = supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    _set_state("full")
+    sup.poll()
+    assert not spawned
+    _set_state("daemon")
+    sup.poll()
+    sup.poll()
+    # Daemon v2: the researcher's CLI runs the worker (`probe daemon worker`).
+    assert len(spawned) == 1 and spawned[0][1:3] == ["daemon", "worker"]
+    assert spawned[0][spawned[0].index("--session-id") + 1] == SID
+
+
+def test_shadow_never_runs_outside_on(tmp_path, monkeypatch):
+    # Daemon v2 has no shadow mode: even with the old setting on, only `daemon` runs it.
+    monkeypatch.setenv("PROBE_COMPANION_SHADOW", "1")
+    sup = supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    for state, wanted in (("full", False), ("read-only", False), ("off", False), ("daemon", True)):
+        _set_state(state)
+        assert sup.wanted() is wanted, state
+
+
+def test_read_only_in_a_daemon_profile_session_keeps_the_worker_for_its_reader(tmp_path):
+    # `read only (daemon)` (Richard 2026-09-29): the reader keeps reading, the
+    # writer records nothing. Only the lean plugin's sessions are marked.
+    sup = supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    _set_state("full")
+    (lease.sessions_dir() / f"{SID}.profile").write_text("daemon")
+    for state, wanted in (("full", False), ("read-only", True), ("off", False), ("daemon", True)):
+        _set_state(state)
+        assert sup.wanted() is wanted, state
+
+
+def test_no_worker_while_probe_is_inline(tmp_path):
+    # `/probe inline` (Richard 2026-10-06): `full` plus the `<sid>.inline` marker in
+    # a daemon-profile session stops the daemon the way `off` does, from any
+    # state it was typed from; the next move back to `daemon` wants one again.
+    sup = supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    _set_state("full")
+    (lease.sessions_dir() / f"{SID}.profile").write_text("daemon")
+    for typed_from in ("daemon", "read-only", "off"):
+        (lease.sessions_dir() / f"{SID}.inline").write_text(json.dumps({"from": typed_from, "since": 1.0}))
+        assert sup.wanted() is False, typed_from
+    _set_state("daemon")
+    assert sup.wanted() is True
+
+
+def test_every_worker_is_told_the_supervisor_follows_inline(tmp_path, monkeypatch):
+    # So a worker leaving for `/probe inline` exits 0 here, not EXIT_DO_NOT_RESPAWN
+    # (whose hold a quick switch back would pin): `probe.daemon.worker.inline_exit_code`.
+    envs = []
+
+    class Spawn:
+        def __init__(self, argv, **kw):
+            envs.append(kw["env"])
+            self.pid, self.returncode = 1, None
+
+        def poll(self):
+            return None
+
+    monkeypatch.setattr(supervisor_mod.subprocess, "Popen", Spawn)
+    sup = supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    _set_state("daemon")
+    sup.poll()
+    assert envs and envs[0][supervisor_mod.FOLLOWS_INLINE_ENV] == "1"
+
+
+def test_the_supervisor_honours_do_not_respawn(tmp_path, monkeypatch):
+    spawned = []
+
+    class Exits:
+        def __init__(self, argv, **kw):
+            spawned.append(kw.get("start_new_session"))
+            self.pid, self.returncode = 1, supervisor_mod.EXIT_DO_NOT_RESPAWN
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(supervisor_mod.subprocess, "Popen", Exits)
+    sup = supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    _set_state("daemon")
+    for _ in range(4):
+        sup.poll()
+    assert spawned == [True]  # its own process group, and never again in this state
+    _set_state("full")
+    sup.poll()
+    _set_state("daemon")
+    sup.poll()
+    assert len(spawned) == 2  # the switch moved: try again
+
+
+def test_the_retired_companion_command_names_the_daemon_worker(capsys):
+    from tap.__main__ import main
+
+    assert main(["tap", "companion", "--session-id", SID]) == 2
+    assert "probe daemon worker" in capsys.readouterr().err

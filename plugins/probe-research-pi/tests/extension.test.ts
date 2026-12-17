@@ -1236,13 +1236,13 @@ describe("registerExtension — session_shutdown", () => {
       });
     });
 
-    it("on a switch to another session: the marker goes, and nothing waits on a finish", async () => {
+    it("on a switch to another session: the marker goes, and this pi lets go of it with no wait (as /clear, F5b)", async () => {
       await withService(async (pid) => {
         const { handlers, ctx, sessionId, hosted } = await startHosted("hosted-switch", pid);
         try {
           await handlers.get("session_shutdown")!({ reason: "new" }, ctx);
 
-          expect(finishCalls()).toHaveLength(0);
+          expect(finishCalls()).toEqual([{ method: "session.finish", params: { sid: sessionId, wait: 0 } }]);
           expect(existsSync(hosted)).toBe(false);
         } finally {
           rmSync(hosted, { force: true });
@@ -1267,8 +1267,11 @@ describe("registerExtension — session_shutdown", () => {
         const sessionId = uniqueSessionId(`no-marker-${reason}`);
         const ctx = fakeContext({ sessionId, sessionFile: `/tmp/${sessionId}.jsonl` });
         execFileSyncMock.mockClear();
+        serviceCalls.length = 0;
         await handlers.get("session_shutdown")!({ reason }, ctx);
         expect(execFileSyncMock).not.toHaveBeenCalled();
+        // Its recording ended (no marker): the service still hears this pi let go, with no wait (F5b).
+        expect(finishCalls()).toEqual([{ method: "session.finish", params: { sid: sessionId, wait: 0 } }]);
         rmSync(shutdownSentinelFile(sessionId), { force: true });
       }
     });

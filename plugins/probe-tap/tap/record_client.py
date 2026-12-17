@@ -2,7 +2,7 @@
 
     python -m tap record  --session-id S --cwd C (--transcript T | --transcript-dir D | --no-transcript) [--plugin-root R]
     python -m tap recording --session-id S
-    python -m tap finish  --session-id S [--wait SECONDS] [--reason R] [--from-pid PID]
+    python -m tap finish  --session-id S [--wait SECONDS] [--reason R] [--from-pid PID] [--own-window-only]
 
 `record` (SessionStart, and `tap start`): ensures the service, then
 `session.record` with what `tap watch` would have been started with -- the
@@ -293,8 +293,14 @@ def _is_running(pid: int) -> bool:
 
 def _finishing_owner(args) -> dict | None:
     """The agent process this SessionEnd comes from: the one the service verified (it runs the hook), else
-    the nearest agent above `--from-pid`, else the chat's `.owner` record (the latest SessionStart's)."""
+    the nearest agent above `--from-pid`, else the chat's `.owner` record (the latest SessionStart's). With
+    `--own-window-only` (the hook of a chat nothing records here) never `.owner`: it may name another window."""
     start = getattr(args, "from_pid", None)
+    # A dropped chat's goodbye rides on this release (F5b): `.owner` is the latest SessionStart's, maybe another
+    # window, whose crash a release in its name could hide, and a verified pid alone may since be another
+    # process's. With no agent found above the hook it asks nothing: its own exit tells (a missed goodbye, never
+    # a hidden crash). A recorded chat keeps both fallbacks: its end finalizes the recording.
+    own_only = getattr(args, "own_window_only", False)
     found = None
     if isinstance(start, int) and start > 1:
         verified = os.environ.get(session_owner.VERIFIED_PID_ENV, "").strip()
@@ -303,9 +309,11 @@ def _finishing_owner(args) -> dict | None:
         if found is None and not _is_running(start):
             # The hook left before the walk (`/clear` gives it ~0.3 s): the verified process itself, else
             # nothing (`.owner` may name another window).
-            found = session_owner.find_verified_process(verified) if verified else None
+            found = session_owner.find_verified_process(verified) if verified and not own_only else None
             if found is None:
                 return _UNKNOWN
+    if found is None and own_only:
+        return _UNKNOWN
     found = found or session_owner._read(args.session_id)
     return {"pid": found.pid, "start_time": found.start} if found is not None else None
 
@@ -370,6 +378,7 @@ def main(command: str, argv: list[str]) -> int:
         parser.add_argument("--wait", type=float, default=0.0)
         parser.add_argument("--reason", default=None)
         parser.add_argument("--from-pid", type=int, default=None)
+        parser.add_argument("--own-window-only", action="store_true")
     try:
         args = parser.parse_args(argv)
     except SystemExit:

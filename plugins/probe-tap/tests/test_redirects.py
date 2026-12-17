@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from tap import companion_api, httpclient, outbox
+from tap import httpclient, outbox
 from tap.storage import Storage
 
 KEY = "tap_key_never_leaves"
@@ -97,20 +97,6 @@ def test_get_json_retries_a_redirect(servers) -> None:
     _assert_refused(first, second)
     first.redirect_to = None
     assert httpclient.parse_json(httpclient.get_json(first.url + "/v1/killswitch", bearer=KEY, timeout=5)) == {"ok": True}
-
-
-def test_companion_request_retries_a_redirect(servers) -> None:
-    """Retryable, never Rejected: a write behind a passing redirect is tried again, not failed for good."""
-    first, second = servers
-    api = companion_api.Api(first.url, KEY)
-    with pytest.raises(companion_api.Retryable) as caught:
-        api.request("POST", companion_api.GATEWAY_PATH, {"messages": []})
-    assert caught.value.status == 302 and caught.value.detail is None
-    with pytest.raises(companion_api.Retryable):
-        api.get("/v1/runs/r1")
-    _assert_refused(first, second, sent=2)
-    first.redirect_to = None
-    assert api.get("/v1/runs/r1") == {"ok": True}
 
 
 def test_the_outbox_keeps_a_redirected_batch_and_says_so_once(servers, tmp_path, monkeypatch, caplog) -> None:
