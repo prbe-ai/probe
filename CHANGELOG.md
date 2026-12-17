@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.941.0
+
+`probe exec --help` now explicitly states that plain `probe exec` exports only `PROBE_RUN_ID`/`PROBE_RUN_EPOCH` (not `PROBE_TOKEN`), and contrasts `--job-token` (for blocking cross-machine/pod launchers such as `kubectl exec`, `ssh`, or `modal run`) with `--detached-launcher` and `--launcher` (for submit-and-return launchers, which both leave the run open and export `PROBE_TOKEN`).
+
 ## 0.940.0
 
 - **`probe exec RUN` refuses a run its command could not join, before it starts anything.** A completed, failed or
