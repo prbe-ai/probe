@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.933.0
+
+- **AMD servers pool into one SkyPilot queue.** `probe compute connect --queue-host-gpus --queue-host <ssh host>` now
+  takes AMD hosts too: the head runs k3s' one server, each other host joins as an agent with its own short-lived,
+  CA-pinned token that is never shown or saved, and takes no jobs until every check passed. Adding a host later,
+  `probe compute disconnect skypilot@<head> --queue-host <host>` and a whole-pool disconnect work as for NVIDIA.
+- **A pool's head no longer keeps a root kubectl cache.** Probe's root kubectl on pool hosts now caches inside k3s'
+  own data, so a disconnect leaves no `/root/.kube/cache` behind.
+- **A disconnect refused while jobs run leaves the queue connected.** It says only why, and the queue still counts as
+  installed; before, it said "uninstall stopped" and marked the record as part-done.
+- **No job starts on an AMD queue's head while its disconnect runs.** The whole-queue disconnect now keeps new jobs off
+  the head too before its jobs check, as it did for the other hosts; one that stops part-way names the hosts it took out
+  and the ones still kept from new jobs, and connecting again lets them all take jobs. A check that could not reach the
+  head no longer marks the queue as part-removed.
+- **An AMD queue trusts nothing a worker writes on its own node.** The ssh host Probe notes on each worker's k3s node
+  is read back only as a plain ssh host name that your own ssh config names, and is quoted wherever a command shows
+  it; a worker whose note is missing or odd is refused with the command that takes it out.
+- **A worker whose connect stopped before it took jobs is checked again.** Connecting again runs the pod network check
+  and probe-node setup on it before it takes jobs, and taking it out stops its k3s agent instead of only deleting its
+  node.
+
 ## 0.932.0
 
 - **Turning capture off only cancels this machine's own upload key.** `probe capture off`, the wizard's
