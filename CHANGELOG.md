@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.930.0
+
+- **Rollouts Probe could not record no longer stay on their step forever.** TRL rollouts whose record failed (or that fell outside TRL's log buffer), and those of a SkyRL generator with no agent loop, now end as dropped instead of ungraded, so the Episodes list can close them.
+- **An update never moves the CLI backward.** An update run by an older Probe process (one left running from
+  before an update) compared the newest release with its own version, so with a newer CLI already active it
+  could switch the machine back to an older one. It now compares with whichever is newer, the running CLI or
+  the active one.
+- **A chat Probe had stopped recording no longer looks crashed after you close it.** When its last window closes,
+  or you `/clear` or `/resume` away from it, Probe is told the chat ended, once. A window that crashes still shows
+  as a crash, even when another window of the same chat closed normally just before.
+
+`probe exec` now refuses combining a positional existing `RUN` before `--` with new-run creation flags (`--project`, `--name`, `--slug`, etc.) as a usage error instead of misparsing `RUN` as the executable name, and `probe exec --help` clarifies that `RUN` cannot be combined with new-run options.
+- **Connecting a GPU pool again refuses when Probe can't read who is in it.** Before, `probe compute connect --queue-host-gpus` with no `--queue-host` on a pool whose member list could not be read planned it as a one-host queue. A one-host AMD queue now also waits until AMD's node labeller has labelled the machine, and fails naming the host if it never does, instead of finishing with a machine Probe's machine list can't show.
+- **Probe's skills come back current at every Claude Code session start again.** Since Claude Code's hooks
+  moved to the Probe service, the copies in `~/.claude/skills` were refreshed only by `probe update` and
+  the wizard: a plugin updated any other way, or a skill folder deleted, stayed old or missing. The
+  session start and the Skill-call check now copy from the plugin Claude Code has installed.
+
 ## 0.929.0
 
 - **`probe dataset add` `--project`/`--step` dependency.** Grouped `--from`, `--step`, and `--project` under a dedicated `Data step (optional, replaces --run)` help panel, noted in `--help` that datasets are team-wide and `--step`/`--project` require `--from`, and updated the refusal error to name only the passed flag(s) with guidance to omit `--project` or add `--from`.
