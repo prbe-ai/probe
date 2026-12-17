@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.939.0
+
+- **`probe ask` no longer refuses a chat you turned on.** A daemon-profile chat stored as `full` with no open inline
+  stretch (an agent-profile chat resumed under the lean plugin, an older client's switch, or a switch a prune kept
+  without its marker) is healed the first time the CLI or a hook reads it: your last move decides, so an `on` is
+  the daemon's, and only an inline stretch of yours that closed after the switch was last written opens again.
+  `probe ask`, `probe session status`, the guard hooks and the service now read the same mode. The session-start
+  hook heals a resumed chat, and pruning keeps a chat's switch files together with its `.state` (report 2d636b4c).
+- **`probe session status --session <id>` shows a named chat's healed mode.** Run from a plain terminal, it read a
+  closed daemon-profile chat as `on (inline)` with a recovery step it no longer needed. `probe session status`,
+  `probe session state` (showing) and `probe statusline show` now heal the chat they name first, as the chat's own
+  commands do; the Probe daemon's own reads still change nothing. pi's start heals a resumed chat before its `on`
+  follows the profile, so an inline stretch the researcher left closed is never dropped.
+- **`probe episodes` tables say how many rows they show, and how to get the rest.** `tasks --part` opens with
+  `train tasks: 50 shown of 64, …` (was `64 of 64` above a 50-row page; with `--search` or `--outcome`,
+  `5 shown of 12 matching (64 in all)`), and `list` counts its rows against the step's when the server sends that
+  count. The next-page hint now ends the output on stdout, where an agent reads it, in plain words:
+  `rows 51-64 not shown yet: run the same command with --cursor <c>` on a first page whose total is known, else
+  `more rows after these 50: run the same command with --cursor <c>` (`list`, `branches`, `tasks`,
+  `task --branches`). It was `more: --cursor <c>` on stderr. `--json` is unchanged.
+- **The other CLI lists that put their next-page hint on stderr now end stdout with it, in the same words.** `probe episodes commands` ends
+  with `more rows after these 3: run the same command with --after <seq>` (was `more: --after <seq>` on stderr; an
+  empty page with more after it says `no commands on this page`, then the hint, where it said `no commands`).
+  `probe episodes branch --turns` ends with `more turns: run the same command with --turns 50-` (was
+  `more: --turns 50-`). `probe source list`, `dataset list` and `checkpoint list` end with
+  `more rows after these 50: run the same command with --cursor <c>` (was `more: --cursor <c>` on stderr).
+  `--json` is unchanged.
+- **Inside Sysbox and LXCFS containers, an update no longer misjudges whether this machine's install lock
+  was left from before a reboot.** Those containers show their own uptime in `/proc/uptime`, shorter than
+  the host's. The update hand-off (now version 9) reads the kernel's boot clock instead, as process ages
+  already do.
+- **The write-pane skill is short and puts size first.** It opens with "Keep it small" (one question, one visual, a short title and caption, the result only, one or two panes a page) and drops from 3,683 to 790 words; row fields, media, steps, `PROBE.chart`, `PROBE.audio`, document recipes and the Limits table move to `write-pane/reference.md`, read when a pane needs them. The daemon's skills-folder hint now covers the `reference.md` a skill ships, as it does its `SKILL.md`.
+
 ## 0.938.0
 
 - **One key per computer.** Signing in now gives this computer one machine key for the CLI, the daemon, search
