@@ -115,6 +115,7 @@ Every run needs an owner that keeps it alive:
 Close:
 - `probe run check RUN` and report it (exit 2: add what's missing or say why); put what `probe run reproduce RUN` lists under `completeness.missing`.
 - `probe run end` with the process's status (completed, failed, crashed, canceled or untracked), not the result's. A result not to trust: tag the run `invalid` (`probe run tag`) and note what to believe instead.
+- Killed from outside (a pod OOMKilled, a scheduler time limit), nothing inside could say why: record what you saw (`kubectl describe pod`, `sacct`) with `--exit-code` and `--reason` on `probe run end`, or on `probe run set` once it ended: `--exit-code 137 --reason OOMKilled`.
 - When the work answers an experiment's question (a winner or a dead end), set its conclusion with `probe experiment set`: the answer in one short, plain sentence. Change it when later work changes the answer. Set the experiment's tables and charts (`overview-visuals`): `probe visuals options`, then `probe visuals set`.
     - A dead end (its approach dropped, or shown not to pan out): also mark it a dead end, saying why in plain words; clear the mark when work on it resumes. It still ranks.
 - A better experiment to use than the pick? Set it as the project's best, with a reason (`probe project set`), and tell the researcher in one line.
