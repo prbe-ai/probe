@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.931.0
+
+- **The CLI reads the run-wide task list and one task's history.** `probe episodes tasks RUN --part train|eval` lists
+  each task over the whole run as MCP `episodes view=task_list` does: train by least learning signal (SIGNAL: steps
+  where its episodes disagreed, of the steps it ran at), eval last validation failed first, with `--sort`,
+  `--direction`, `--search`, `--outcome` and the last step's `data_epoch`. `probe episodes task-history RUN KEY
+  --part train|eval` prints one task's rows by step and writing (`view=task_history`). `--json` prints the same rows
+  as MCP. The `inspect-rl-runs` skill names both.
+- **The hosted MCP passes on a caller's key limit.** A request's `X-Probe-Key-Limit` (`daemon` or `read`) now goes, as it came, on every API call the hosted MCP makes for it, so a machine key a caller limited to reads stays limited there. A value it cannot pass on safely is sent as one the API refuses, never dropped.
+
 ## 0.930.0
 
 - **Rollouts Probe could not record no longer stay on their step forever.** TRL rollouts whose record failed (or that fell outside TRL's log buffer), and those of a SkyRL generator with no agent loop, now end as dropped instead of ungraded, so the Episodes list can close them.
