@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.932.0
+
+- **Turning capture off only cancels this machine's own upload key.** `probe capture off`, the wizard's
+  `--no-capture` and `probe uninstall` name this machine when they cancel the key, and say what the server did:
+  cancelled, nothing to cancel, or "belongs to another machine" (a copied config: this machine still stops, the
+  other keeps recording). With no machine id they send no cancel. `capture off` also cancels the CLI's own key when
+  it clears it beside a tap pairing. `PROBE_CONFIG_PATH` set to the default config no longer moves the machine id,
+  in the CLI or the npm launcher. The Claude Code tap's `pair` and `revoke` only cancel the tap's own pairing.
+- **Launcher 0.70.0: `npx probe-research` picks the same machine id as the CLI when `PROBE_CONFIG_PATH` names the
+  default config**, so a sign-in it starts binds its key to the machine the CLI later names.
+
 ## 0.931.0
 
 - **The CLI reads the run-wide task list and one task's history.** `probe episodes tasks RUN --part train|eval` lists
