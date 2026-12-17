@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.936.0
+
+- No user-facing changes.
+
 ## 0.935.0
 
 - **A Miles + Harbor try that aborts keeps its task.** When Miles aborted a try before the Harbor agent returned (no
