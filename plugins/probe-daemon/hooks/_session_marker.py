@@ -8870,13 +8870,13 @@ def _process_age(start: str) -> "float | None":
     clock ticks after boot; else `ps`'s UTC `lstart`), or None."""
     try:
         if start.isdigit():
-            with open("/proc/uptime", encoding="ascii") as fh:
-                uptime = float(fh.read().split()[0])
-            return uptime - int(start) / os.sysconf("SC_CLK_TCK")
+            # The kernel's boot clock, not /proc/uptime: Sysbox and LXCFS show a container's own uptime there,
+            # while /proc/<pid>/stat start times count from the host's boot (ages came out negative).
+            return time.clock_gettime(time.CLOCK_BOOTTIME) - int(start) / os.sysconf("SC_CLK_TCK")
         import calendar  # noqa: PLC0415
 
         return time.time() - calendar.timegm(time.strptime(start, "%a-%b-%d-%H:%M:%S-%Y"))
-    except (OSError, ValueError, IndexError, OverflowError):
+    except (AttributeError, OSError, ValueError, IndexError, OverflowError):  # AttributeError: no CLOCK_BOOTTIME
         return None
 
 
