@@ -65,6 +65,7 @@ class MessageCode(_StrEnum):
     DATA_REFUSED = "data_refused"
     INGEST_BACKLOG = "ingest_backlog"
     CREDENTIAL_ENDED = "credential_ended"
+    CREDENTIAL_WRONG_MACHINE = "credential_wrong_machine"
     UPDATE_RECOMMENDED = "update_recommended"
     MAINTENANCE = "maintenance"
     INCIDENT = "incident"

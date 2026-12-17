@@ -44,7 +44,7 @@ shell, `probe span add` prints the span id; `probe artifact add` can attach a fi
   {"id": "results", "source": "files", "name": "*.jsonl"}]}
 ```
 
-`"runs": "scope"` is the runs in view: an experiment's, a project's newest 50, or the runs someone
+`runs` is `"scope"` or a list of run ids. `"runs": "scope"` is the runs in view: an experiment's, a project's newest 50, or the runs someone
 picked to compare. A pane about one run goes on that run (`id:<run-id>`) and reads that run alone.
 `files` filters by `prefix`, `name` glob, `span` type and `kind` (an artifact kind such as
 `evaluation`; there is no `image` kind, so match images by `name`, `*.png`). Each source's rows:
@@ -253,6 +253,8 @@ is read on each run's page over that run alone. A pane that compares runs stays 
 
 ## From a script or notebook
 
+`probe pane push` takes `--html-text '…'` / `--recipe-json '…'` with no files.
+
 ```python
 client = probe.Client()
 client.save_pane("vision-evals", "before-after", html, recipe, title="Before / after")
@@ -266,7 +268,10 @@ file read rejects `too_large`:
 
 | Limit | Value |
 |---|---|
-| Panes in one project or experiment | 8 |
+| Panes a page shows (a run's: its own and its `each_run` ones) | 2 |
+| Visuals in one pane | 1 |
+| Words outside the visual (text in the markup, not the data) | 25 |
+| Words in a pane's title | 8 |
 | A pane's HTML | 300,000 characters |
 | A pane's title | 200 characters |
 | Entries in one recipe | 16 |

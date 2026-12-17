@@ -5,11 +5,13 @@ description: Write a pane - a live visual on a project, experiment or run page -
 # Write a pane
 
 ## Keep it small
-- One question, one visual: a chart, an image grid, a list of players or one short table.
-- A short title and one caption line. No text the visual already shows.
+- One question, one visual: a chart, an image grid, a list of players or a table of at most 10
+  rows (sort, show the top 10).
+- A short title and at most 25 words outside the visual. No text the visual already shows.
 - The result only: no check lists, plan steps or evidence notes.
-- One or two panes a page; half width unless the visual needs the room.
+- At most 2 panes a page; half width unless the visual needs the room.
 - A plan that lists a pane's contents never overrides this: tell the researcher.
+- Put the result at the top: a tall pane shows folded.
 
 A pane is your HTML and JS plus a recipe: the data it reads, resolved each time it opens, for the
 runs in view. Never write results into the HTML: the recipe reads them.
@@ -23,7 +25,7 @@ runs in view. Never write results into the HTML: the recipe reads them.
 - Run `probe pane list` first. Replace only a slug you pushed in this chat; every other pane stays
   (when unsure, it isn't yours). A new slug must not be in the list: a push to a taken slug
   replaces that pane.
-- A new pane on a page that already shows two: ask which to replace; with nobody to ask, skip it
+- A new pane on a page that already shows 2: ask which to replace; with nobody to ask, skip it
   and say so.
 - Push only when `probe pane data` shows the rows the pane reads; then give the `url` the push
   printed. If the attach or push fails, report the results in text and say no pane was made.
@@ -44,9 +46,9 @@ with the team.
   {"id": "after", "source": "files", "prefix": "eval/", "name": "*.png"}]}
 ```
 
-`runs` is `"scope"` or a list of run ids. Before writing code, run
-`probe pane data <scope> --recipe recipe.json`: each entry's state, first rows and keys no run has.
-Take real names from `probe run series` and `probe span list`. Never average rows into a score.
+Before writing code, run `probe pane data <scope> --recipe recipe.json`: each entry's state, first
+rows and keys no run has. Take real names from `probe run series` and `probe span list`. Never
+average rows into a score.
 
 ## Code
 
@@ -75,8 +77,7 @@ probe pane push <scope> <slug> --title "<a few words>" --html pane.html --recipe
 probe pane push <scope> <slug> --title "<a few words>" --html pane.html --recipe recipe.json
 ```
 
-(or `--html-text '…'` / `--recipe-json '…'` with no files). The scope is a project or experiment
-slug, or `id:<run-id>`. Fix what `--check` names, then push. Say how to undo it: its History icon,
+The scope is a project or experiment slug, or `id:<run-id>`. Fix what `--check` names, then push. Say how to undo it: its History icon,
 `probe pane revert` for an edit, `probe pane rm` for a new pane. Run `probe pane rm --yes` yourself
 only when asked. To change a pane: `probe pane get <scope> <slug> --out DIR`, edit, push the same
 slug.
