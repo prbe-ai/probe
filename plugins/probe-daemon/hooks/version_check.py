@@ -436,6 +436,10 @@ def _seed_tracking_signal() -> None:
         # default is both wasted ancestor I/O and a risk of live-reloading a
         # config edit into a session that already decided.
         if _session_marker.session_state(session_id) is not None:
+            # A resumed chat keeps its switch; one this mark just closed (an agent-profile `full`) heals (D15).
+            repair = getattr(_session_marker, "repair_switch", None)  # a warm host's older copy lacks it
+            if repair is not None and _daemon_profile():
+                repair(session_id)
             return
         cwd = os.environ.get(SESSION_CWD_ENV) or None
         state, source = _session_marker.resolve_state_default(cwd, environ=_launch_environ())

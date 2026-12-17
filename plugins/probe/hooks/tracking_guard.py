@@ -2877,8 +2877,8 @@ def main() -> None:
         # write is written here, or `on` would store `full` and nothing records.
         if _session_marker.session_profile(session_id) is None:
             _session_marker.mark_session_profile(session_id, _session_marker.RECORDER_DAEMON)
-        # A switch an older client left with no source gets today's `explicit`, as the CLI does (anthrogen
-        # T15); never an inline marker. A warm host may hold an older `_session_marker` without it.
+        # A switch an older client left with no source gets today's `explicit`, and a closed `full` heals, as the
+        # CLI does (anthrogen T15, D15). A warm host may hold an older `_session_marker` without it.
         repair = getattr(_session_marker, "repair_switch", None)
         if repair is not None:
             repair(session_id)
