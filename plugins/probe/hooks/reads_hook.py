@@ -121,7 +121,8 @@ KIND_FAILED = "failed"
 KIND_ALERT = "alert"
 TEXT_MESSAGE = "[Probe] relevant info from daemon:\n{message}"
 TEXT_ANSWER = '[Probe] Answer to your ask {id}:\n{message}'
-TEXT_NOTHING = '[Probe] Answer to your ask {id}: nothing in the team\'s records.'
+TEXT_NOTHING = ("[Probe] Answer to your ask {id}: nothing found in the team's searchable records (this chat's own "
+                "runs and projects are left out; its writes are in its logbook).")
 TEXT_FAILED = '[Probe] Your ask {id} failed: {reason}. No answer is coming for it.'
 #: A partial answer (`partial` on a MESSAGE with `ask`) and the endings after one (S1).
 TEXT_PARTIAL = ('[Probe] Partial answer to your ask {id} - the daemon is still looking; the full '

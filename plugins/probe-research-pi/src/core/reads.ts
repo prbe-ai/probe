@@ -89,7 +89,7 @@ export const BANNER_SUFFIX = ".banner";
 const BANNER_ID = /^[A-Za-z0-9_]{1,64}$/;
 export const TEXT_MESSAGE = "[Probe] relevant info from daemon:\n{message}";
 export const TEXT_ANSWER = "[Probe] Answer to your ask {id}:\n{message}";
-export const TEXT_NOTHING = "[Probe] Answer to your ask {id}: nothing in the team's records.";
+export const TEXT_NOTHING = "[Probe] Answer to your ask {id}: nothing found in the team's searchable records (this chat's own runs and projects are left out; its writes are in its logbook).";
 export const TEXT_FAILED = "[Probe] Your ask {id} failed: {reason}. No answer is coming for it.";
 /** A partial answer (`partial` on a message with `ask`) and the endings after one (S1). */
 export const TEXT_PARTIAL = "[Probe] Partial answer to your ask {id} - the daemon is still looking; the full answer follows:\n{message}";

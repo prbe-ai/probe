@@ -35,6 +35,7 @@ CONTRACT — this is a hook, so it inherits the house rules:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
@@ -384,7 +385,7 @@ def _watcher_prefix(source: str) -> str:
     return _harness(source).capture.watcher_prefix
 
 
-def _capture_reading(session_id: str, agent: str | None = None) -> dict:
+def _capture_reading(session_id: str, agent: str | None = None, config: "dict | None" = None) -> dict:
     """Is a transcript daemon live for this session, and if not, why? Stdlib only.
 
     COMPUTED HERE, IN THE DETACHED CHILD, AND NEVER IN THE RENDERER.
@@ -420,12 +421,11 @@ def _capture_reading(session_id: str, agent: str | None = None) -> dict:
     only the pid file put `not started` on every session the service recorded.
 
     `halted` is read here too, from the tap's own state db (`last_401_at`, the
-    latch `tap/outbox.py` sets on a 401): a recorder the service keeps retrying
-    after a 401 leaves a live service behind its marker, so without this the
-    segment would say capture is fine while nothing uploads. The rejected
-    token's fingerprint is not compared (that needs the tap's credential
-    resolution): a re-paired machine clears the latch at its recorder's next
-    start, seconds later under the service.
+    latch the service's `keylatch` sets on a 401): a recorder the service keeps
+    retrying after a 401 leaves a live service behind its marker, so without
+    this the segment would say capture is fine while nothing uploads. Only a
+    stamp for the key in use now counts (`_halted`): a new key leaves the old
+    key's stamp behind until something clears it.
 
     A pid file whose pid is gone is stale, not an answer, as there: its
     wrapper gave up or was killed, and the session may have moved to the
@@ -466,7 +466,7 @@ def _capture_reading(session_id: str, agent: str | None = None) -> dict:
     marker = os.path.join(plugin_dir, ".disabled")
     if os.path.exists(marker):
         return {"running": False, "reason": AWAITING_REASON if _awaiting_install(marker) else TURNED_OFF_REASON}
-    if _halted(plugin_dir):
+    if _halted(source, plugin_dir, config):
         return {"running": False, "reason": "halted"}
 
     stem = os.path.join(_watcher_dir(), _watcher_prefix(source) + "-watcher-" + session_id)
@@ -485,13 +485,13 @@ def _capture_reading(session_id: str, agent: str | None = None) -> dict:
     return {"running": False, "reason": reading}
 
 
-def _get_capture_reading(session_id: str, agent: "str | None", marker) -> dict:
+def _get_capture_reading(session_id: str, agent: "str | None", marker, config: "dict | None" = None) -> dict:
     """`_capture_reading`, a `not started` carrying when Probe stops counting as still taking the chat
     (`starting_until`: its switch moved, or the service started, moments ago), so the line shows no
     note until then (`_session_marker.get_starting_until`, Richard 2026-11-21). The run of `not started`
     readings keeps when it began (`not_started_since`, from the last marker), so the grace ends at most
     CAPTURE_SERVICE_GRACE_S after it whatever re-dates the files."""
-    reading = _capture_reading(session_id, agent)
+    reading = _capture_reading(session_id, agent, config)
     if reading.get("reason") != NOT_STARTED_REASON:
         return reading
     stopped = _stop_cause(session_id)  # when and why the service stopped recording it (B5)
@@ -691,10 +691,19 @@ def _is_the_service(pid: int | None) -> bool:
     return True
 
 
-def _halted(plugin_dir: str) -> bool:
-    """Is the tap in its 401 latch (`last_401_at` in its state db's meta)?
-    Read-only, and never waiting on a writer: a missing, locked or older db is
-    not a halt."""
+def _halted(source: str, plugin_dir: str, config: "dict | None" = None) -> bool:
+    """Is the tap in its 401 latch for the key it uploads with now?
+
+    As `capture_state._halted`: a `last_401_at` stamp whose fingerprint is the
+    current key's, or carries none (an older tap). A stamp another key left is
+    not a halt: `probe capture on` mints a new key and nothing on that path
+    reached the tap's state db, so the line said "not recorded" while capture
+    ran. A key this process cannot see (one only in the recorder's
+    environment, which the service's `fetch-all` child does not get) cannot be
+    compared, so the stamp counts, where the CLI, which sees its own
+    environment, says no key is no halt. `config` is the CLI config's active
+    context when the caller read it already (`refresh`). Read-only, never
+    waiting on a writer: a missing, locked or older db is not a halt."""
     import sqlite3  # noqa: PLC0415 - only a session with a tap state db pays for it
     from pathlib import Path  # noqa: PLC0415
 
@@ -706,12 +715,31 @@ def _halted(plugin_dir: str) -> bool:
     except sqlite3.Error:
         return False
     try:
-        row = conn.execute("SELECT v FROM meta WHERE k = 'last_401_at'").fetchone()
+        rows = dict(conn.execute("SELECT k, v FROM meta WHERE k IN ('last_401_at', 'last_401_token_sha256')"))
     except sqlite3.Error:
         return False
     finally:
         conn.close()
-    return bool(row and row[0])
+    if not rows.get("last_401_at"):
+        return False
+    token = _capture_token(source, config)
+    if not token:
+        return True
+    rejected = rows.get("last_401_token_sha256")
+    return not rejected or rejected == hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _capture_token(source: str, config: "dict | None" = None) -> str:
+    """The key `source`'s tap uploads with (`_capture_token.load_capture_token`), or "".
+    Never loads `_telemetry_core` when given `config`: `fetch_all`'s threads only
+    read the modules it loaded, and loading that one again replaces the harness
+    registry another thread is reading."""
+    try:
+        if config is None:
+            config = _load("_telemetry_core").read_cli_config()
+        return _load("_capture_token").load_capture_token(_harness(source).capture, config)
+    except Exception:  # noqa: BLE001 - the status line must render
+        return ""
 
 
 def refresh(session_id: str, agent: str | None = None, *, core=None, marker=None) -> None:
@@ -734,7 +762,7 @@ def refresh(session_id: str, agent: str | None = None, *, core=None, marker=None
         # the segment read a green "tracking" while nothing reached the server
         # (`probe session status` and `probe doctor` said so; release gate C8).
         state = dict(marker._read_marker(session_id) or marker.from_session_work({}))
-        state["capture"] = _get_capture_reading(session_id, agent, marker)
+        state["capture"] = _get_capture_reading(session_id, agent, marker, config)
         marker.write(session_id, state)
         return
     state = marker.from_session_work(work)
@@ -747,7 +775,7 @@ def refresh(session_id: str, agent: str | None = None, *, core=None, marker=None
     # goes in with the identity it qualifies; with no answer (above) it is
     # written alone, beside the last good read's project or none, since "not
     # capturing session transcript" is worth saying even with no project named.
-    state["capture"] = _get_capture_reading(session_id, agent, marker)
+    state["capture"] = _get_capture_reading(session_id, agent, marker, config)
     marker.write(session_id, state)
 
 
