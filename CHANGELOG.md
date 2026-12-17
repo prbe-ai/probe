@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.937.0
+
+- **A pane check that runs out of time says where.** `probe pane push` (and `--check`) prints each browser check
+  state and its time when the check did not pass, naming the state the cap cut and the ones never started.
+- **A keyed team's pasted session images download through the SDK.** `Client.download_session_media(session_id,
+  sha256)` returns the image's bytes from the address `get_session_media` gives such a team.
+- **A leftover run token no longer reopens a run whose own script crashed before its first metric.** A job holding only a run's `PROBE_TOKEN` now asks the server whether the run already ran (`token_alone` on the reopen), which also sees the lease of the `probe.init()` that opened the run, so a run that died in setup stops the job with the same "the token is left over" message instead of being reopened and closed `completed`. A retry carrying `PROBE_RUN_ID`, and a launcher's run whose job never started, join as before.
+- **One key per machine, read side.** Where the sign-in key is marked as this machine's key, the daemon, the local MCP server, the Claude Code MCP headers helper, pi's MCP bridge and every agent's transcript uploader use it, each limiting itself per request (`X-Probe-Key-Limit: daemon` or `read`). An agent's paired key gives way only when the server says it is the same team's, and never for an agent switched off here. Machines with the older per-purpose keys keep working unchanged.
+- The daemon guard test knows `probe paper list --source` is a text filter, not a local file (main green after #7402).
+
 ## 0.936.0
 
 - No user-facing changes.
