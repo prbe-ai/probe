@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.935.0
+
+- **A Miles + Harbor try that aborts keeps its task.** When Miles aborted a try before the Harbor agent returned (no
+  model call recorded), its sample was filed under a hash of its prompt instead of its task, so the run listed one
+  extra task with a single unscored try. Its live row and its finished sample now both name `local:<instance_id>`,
+  as its group's other tries do, and a job's own agent function that calls Probe's
+  (`probe.connectors.miles.harbor_agent.run`) counts as that agent too.
+- **Turning session transcripts off no longer cancels a key.** `probe capture off` and the wizard's
+  `--no-capture` store "off" for this machine and agent on the server, which then refuses that agent's uploads;
+  the key stays, so `probe capture on` (and the wizard's capture row) stores "on" again with no new key. An off
+  from a copy of another machine's sign-in changes nothing on the server and says so. On a server without the
+  setting, off cancels the key as before; sign-out and uninstall still cancel it.
+- **An import starts from a shell with many environment variables.** A shell past 200 variables or an 8 KiB value
+  (Lmod, conda, CI runners) had every import fail with "The Probe service did not start the import worker".
+- **A second quick change is no longer missed on a coarse clock.** The service's settings keeper and the daemon's
+  folder check now see a change saved inside the same timestamp tick as the last one (a fast VM, a 1-2 s NFS, HFS+
+  or FAT clock).
+- **A run left unfinished no longer warns "unclosed file".** Its run lock closes when the run is collected.
+- **Probe explains when updates happen automatically.** The routine notice now makes it clear that you can let Probe update in the background or ask your agent to run the update.
+- **write-pane: mark a one-step pane's rows with their step.** A click on anything with no step mark lets go of the page's held step, so a pane that shows one step's rows marks its body (or each row) with that step, and pressing play keeps those rows (ElevenLabs N14).
+- **A slow upload no longer loses a sample's files.** `run.samples.log(files=...)` (and a rollout's attached files)
+  waited at most 30 s per upload, then sent the row without the file, marked only by `extras.attach_failed`: a run
+  logging 64 eval images at once lost 5. A late file is now queued in the outbox and named on its row
+  (`files_to_link`); the server links it once stored, and holds the row until then, across a process exit too. A file
+  that can never be stored (gone, refused) is warned by name, counted on the row and in the run's losses. Needs a
+  server that declares `samples_files_to_link`; an older one gets the row without those files, with a warning.
+- **Agents get the episode rows a question needs.** The MCP `episodes` tool's `list` rows now carry only what an
+  answer uses (episode, task, split, state, grade, reward, reason, duration, tokens, turns), so a default-budget reply
+  holds about twice as many (8 of a run's failed episodes where it held 4); `view=episode` reads one whole.
+  `step_tasks` puts each task's scored steps on its own row, so its page arrives as whole rows instead of fragments.
+- **A cut reply says what is left.** `rows_sent` names the rows still to come, and the tool text tells agents to pass
+  `next_cursor` back until they hold every row the question needs.
+- **`probe episodes list` and `failures` name the split they read.** `list` reads every split unless `--split` is
+  given and says so in its header and its `--json` (`split`); `failures` reads train by default and now says "train".
+- **`probe exec` and `probe snapshot` resolve relative `--venv` and `--config-file` against `--cwd`.** When `--cwd DIR` is passed, relative `--venv` and `--config-file` paths now resolve from `DIR` (matching `--outputs`, `--input`, `--output`, and the command), validate `--cwd` first, and include the resolved path in `--venv` errors.
+- **The daemon's reader answers "did this chat record X?" from what this chat wrote, never from team search alone.** It finds the records this chat wrote to in the writer's logbook, opens each by id (its own runs included, which team search leaves out) and answers from their content; it never calls a record absent. An ask with nothing found now reads "nothing found in the team's searchable records (this chat's own runs and projects are left out; its writes are in its logbook)", in the hook, pi and `probe ask --wait`, instead of "nothing in the team's records". The reader's job text changes, so each live reader conversation starts fresh once after the update.
+- **A Miles run's per-sample agent processes no longer each open their own log.** With `--custom-agent-function-mode subproc` (Miles' default), every sample's agent function runs in a fresh child python that joined the run with a log of its own: one `probe/run.<pid>.log` file per sample and a live-log slot each, which filled the run's 64 slots within minutes. The child now joins quietly (no log, no hardware monitor), recognised by Miles' own bootstrap command in every Miles with `subproc`; its output was already in the rollout process's log.
+- **Plan files may open with a `# Title`.** `probe plan save` reads `Status:` from the first line after an optional `# <title>` and `Project:` from anywhere before the first `##` heading; a header refusal ends with the expected header. A `Status:` inside an HTML comment is not the plan's. A plan file outside git, or in a repo with no remote, is sent with a `local:<hash of its path>` repo, so two folders' `PLAN.md` are two files to the server; a repo with no `origin` sends its first remote.
+- **`probe paper add` no longer records the same paper twice.** A source this project already records is refused with the paper's id (`probe paper update <id>` amends it; `--again` records a second reading); under `--json` the error carries it as `existing_id` (as does any refusal that names an existing record). An add queued while Probe was down that finds the paper already there counts as delivered, not failed. Needs the server from this release.
+- **`probe paper list` reads every page.** `--all` walks every page, `--cursor` continues from a page, `--source <url>` finds one source, and `--limit` stops at 50. Its output is now `{"items": [...], "next_cursor": ...}` like `run list` and `experiment list` (was a bare list).
+- **`probe run edits` shows a run's renames and description changes, and `probe run revert` undoes them.** The CLI and SDK (`client.list_edits`, `client.edits.list`) ask for the server's `set_display` rows (`?include=display`): each holds the new and old name or description and who composed it, and reverting one puts the old text back with its source (a title Probe generated comes back as Probe's). `set_display` is not an op of `probe run edit`: rename with `probe run set RUN --name ...`. The generated vocabulary gains `EditOp.SET_DISPLAY`, `EditActorKind.PROBE`, `DisplayText` (text, source, and `is_generated`: whether a model wrote it), `SetDisplayArgs` and `RunEdit.display_before`.
+- **A leftover run token no longer reopens a crashed run.** A job holding only a run's `PROBE_TOKEN`, with no `PROBE_RUN_ID` from its launcher, still joins a run nobody attached yet, but stops on a run whose earlier attempt already ran: it says the token is left over, or that a retry needs the `PROBE_RUN_ID` `probe exec --job-token` exported. A job that does reopen an ended run says so in its one line: `probe: reopened run <slug> (crashed 3 h 44 min ago) as a new attempt via PROBE_RUN_ID`. A script's `probe.init(name=...)` renames its joined run on the run's first attempt only (decided by the server). The `instrument-code` skill now has a team launcher forward all three (`PROBE_TOKEN`, `PROBE_RUN_ID`, `PROBE_RUN_EPOCH`) per submit, never from a shared secret, env file or profile.
+- **`probe compute queue login` and `logout` take `--json`.** Each prints one JSON value: the sign-in mode, cluster
+  and address (`login`), or the tunnel it removed (`logout`), with what happened under `notes`. Under `--json`, a
+  sign-in that would open a browser (OIDC) or ask for a token on the terminal is a usage error instead of a wait.
+- **`probe compute` installs SkyPilot's client on a Python it supports.** When no `sky` is on the computer, Probe installed SkyPilot 0.14.3 with `uv tool install` and let uv pick the Python; on a new Mac that is Homebrew's newest (3.15), where some of SkyPilot's dependencies have no ready-made build and the install needs a compiler. It now asks for the Python Probe runs on when SkyPilot supports it (3.10 to 3.13), else 3.13, and the command it tells you to run by hand says the same.
+- **Inside Sysbox and LXCFS containers, Probe no longer reads a process's age as negative.** Those containers show
+  their own uptime in `/proc/uptime`, while a process's start time counts from the host's boot. Probe now reads the
+  kernel's boot clock instead, so a Kimi session started before Probe's hooks is recognised as such.
+- **`probe run resume` guidance for stale running runs.** When `probe run resume` refuses an open (`running` or `paused`) run before downloading checkpoints or minting a run token, it now reports whether the writer is still alive (with its last heartbeat when stale) and prints the explicit close-then-resume commands (`probe run end <run> --status failed` or `--status crashed`, then the matching `probe run resume` command), or advises waiting when the run is already closing while its last data is stored.
+- **A checkpoint rewritten in the same instant is recorded as a second input.** A run that read a file, then read it
+  again after it was replaced at the same size within one timestamp tick, recorded only the first version. A read
+  within 2 s of the file's last change is now its own version; an unchanged file still gives one input.
+- **The status line stops saying "session transcript not recorded" after a new capture key.** When a key was revoked and `probe capture on` saved a new one, the old key's 401 stamp stayed in the tap's state db: the Probe service clears a stamp only after a success with the SAME key, and only `tap pair` cleared it on a new key. Uploads worked and `probe session status` said capture was running, but the status line read the stamp without checking which key it was for, so it said "not recorded" for good. Now every CLI path that saves a capture key (sign-in, `probe capture on`, `probe login --ingest-token`, a staff capture repair) clears a stamp left by any other key, and the status line counts a stamp only when it is for the key the tap uploads with now, as `probe session status` and `tap status` already did.
+
 ## 0.934.0
 
 - **Background Claude Code chats keep recording, and `/probe on` brings a stopped one back.** A `claude --bg` job runs its chat in a binary named by its version (`~/.local/share/claude/versions/2.1.x` from the native installer, `~/.claude/remote/ccd-cli/…` from the Claude app), which Probe did not recognise: its hooks were refused, the chat was tied to a wrapper process that exits, and recording stopped with nothing able to restart it. Probe now recognises Claude Code by the folder its program runs from, so the session process carries the chat and its next message or `/probe on` records it again. A `/probe on` or `probe session state on` that still cannot record the chat now says why in one line, and the service's hourly "refused a claude_code event" log line names the processes it saw.
