@@ -1925,7 +1925,7 @@ DAEMON_PROFILE_RUN_READS = frozenset(
      # lets that hint reach a daemon-profile agent instead of a refusal.
      "trial list", "trial get",
      "snapshot-show", "episodes capture", "episodes stats", "episodes branches", "episodes branch", "episodes logs",
-     "episodes tokens", "episodes tasks", "episodes task", "episodes weights", "episodes compare", "checkpoint best",
+     "episodes tokens", "episodes tasks", "episodes task", "episodes task-history", "episodes weights", "episodes compare", "checkpoint best",
      "episodes live", "episodes tail", "episodes commands", "episodes points", "episodes list", "episodes episode",
      "episodes hardware", "episodes failures", "episodes verdict",
      "samples capture", "samples stats", "samples list", "samples show", "samples logs",

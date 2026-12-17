@@ -50,7 +50,8 @@ counts (means skip them, so a run whose rollouts stop being graded can look like
 curves (loss, grad norm, KL, entropy, clip fraction, response or sequence length): run metrics, named as the page's
 `visible_metrics` names them (else the run's metric keys), read as series. Say the trend with numbers.
 Per task: `task_list` (train: least learning signal first, steps where some episodes passed and some failed, or
-rewards differed; eval: failed first), then `task_history` for one task by epoch, step or time.
+rewards differed; eval: failed first), then `task_history` for one task by epoch, step or time (CLI: `probe episodes
+tasks RUN --part train`, `task-history RUN KEY`).
 
 **Is it reward hacking?** Run at least two checks and report the count for each:
 - reward rises while grader checks or tests do not;
