@@ -140,14 +140,16 @@ def need_path(params: dict, key: str) -> str:
     return _need_path(params, key)
 
 
-def need_env(params: dict, key: str = "env") -> dict:
+def need_env(params: dict, key: str = "env", *, max_vars: int = MAX_HOOK_ENV,
+             max_value: int = MAX_HOOK_ENV_VALUE) -> dict:
     """A process environment the caller hands over (`hooks.run`'s session
-    environment, `import.start`'s CLI environment): an object of at most
-    MAX_HOOK_ENV strings, each at most MAX_HOOK_ENV_VALUE long; `{}` when left out."""
+    environment, `import.start`'s CLI environment, which passes MAX_IMPORT_ENV
+    and MAX_IMPORT_ENV_VALUE): an object of at most `max_vars` strings, each at
+    most `max_value` long; `{}` when left out."""
     env = params.get(key, {})
     if (
         not isinstance(env, dict)
-        or len(env) > MAX_HOOK_ENV
+        or len(env) > max_vars
         or not all(
             isinstance(k, str)
             and k
@@ -155,14 +157,14 @@ def need_env(params: dict, key: str = "env") -> dict:
             and "=" not in k
             and "\0" not in k
             and isinstance(v, str)
-            and len(v) <= MAX_HOOK_ENV_VALUE
+            and len(v) <= max_value
             and "\0" not in v
             for k, v in env.items()
         )
     ):
         raise invalid_params(
-            f"{key} must be an object of at most {MAX_HOOK_ENV} variables, each a string of at most "
-            f"{MAX_HOOK_ENV_VALUE} characters"
+            f"{key} must be an object of at most {max_vars} variables, each a string of at most "
+            f"{max_value} characters"
         )
     return dict(env)
 

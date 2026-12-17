@@ -154,6 +154,12 @@ MAX_STATUSLINE_PAYLOAD = 256 * 1024
 #: as a recorder's (`recorders.MAX_ENV`).
 MAX_HOOK_ENV = 200
 MAX_HOOK_ENV_VALUE = 8192
+#: `import.start`'s `env`: the CLI's WHOLE environment, which the import worker runs with (its credentials, its
+#: agents', its trackers' keys). Never a hook's bound: a shell with Lmod, conda or CI variables passes 200, and an
+#: import whose start is refused fails. As many variables, and values as long, as exec itself takes (Linux's
+#: MAX_ARG_STRLEN, 128 KiB); the request's one wire line (`wire.MAX_LINE_BYTES`) bounds the total.
+MAX_IMPORT_ENV = 4096
+MAX_IMPORT_ENV_VALUE = 128 * 1024
 MAX_HOOK_PATH = 4096
 #: `hooks.queue`: one queued event, as JSON, is at most this big (its payload
 #: and environment included: `hooks/dispatch.py` MAX_QUEUED_BYTES), and its id

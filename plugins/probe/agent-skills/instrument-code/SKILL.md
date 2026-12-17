@@ -237,17 +237,20 @@ package. A multi-node task's nodes share one run, each writing as its node rank.
 first line says `probe: this job records to Probe run <id>`, or why not (`sky jobs logs <id>`; `sky logs
 <cluster>` after `sky launch`).
 
-With them set (the token alone is enough), `probe.init(config=args)` joins the launcher's run. A `project` /
+With them set, `probe.init(config=args)` joins the launcher's run. The token alone joins a run nobody attached
+yet; a retry of a run that already ran (a requeue after a crash) reopens it only with `PROBE_RUN_ID` beside the
+token, and its line says `probe: reopened run <slug> (crashed ... ago) as a new attempt`. A `project` /
 `experiment` naming that run's own home (or `probe.FROM_ENV`) is accepted; a different one raises; a different
-`slug` and `question` are ignored with a warning; `name` applies unless the run's name is kept (`probe exec --name`,
-when it opens the run, keeps it: the only door for an RL adapter's run). If the launcher only submitted the job, `probe exec` opened the run
+`slug` and `question` are ignored with a warning; `name` applies on the run's first attempt only, unless the run's
+name is kept (`probe exec --name`, when it opens the run, keeps it: the only door for an RL adapter's run). If the launcher only submitted the job, `probe exec` opened the run
 AWAITING ATTACH and this call takes ownership.
 
 THE TEAM'S OWN LAUNCHER: when jobs start through a team tool (a submit command, a queue, a shared entrypoint or
 image), wire Probe into that shared code and commit it to the team's repo; your own job's files record only
 your jobs. The launcher wraps each submit in `probe exec` as a detached launcher, naming the project (a
-teammate's shell has no session project), and forwards `PROBE_TOKEN` (and `PROBE_RUN_ID` / `PROBE_RUN_EPOCH`)
-into the job spec like other cloud secrets. A job whose runs share one question also names its experiment,
+teammate's shell has no session project), and forwards all three (`PROBE_TOKEN`, `PROBE_RUN_ID`,
+`PROBE_RUN_EPOCH`) from that submit's `probe exec --job-token` into that one job's spec. Never keep a run's token in
+a shared secret, an env file or a profile: the next job would write into that old run. A job whose runs share one question also names its experiment,
 taken from that submit (never fixed in the launcher) and already existing (`probe exec` never creates one); an experiment named only in the script never
 applies. One run per job: ranks of one job share it; an array or several seeds need one each. The launcher
 first runs `probe whoami`; where that fails it submits the plain way with `PROBE_MODE=disabled` and says so in
