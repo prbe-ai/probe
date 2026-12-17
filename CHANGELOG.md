@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.940.0
+
+- **`probe exec RUN` refuses a run its command could not join, before it starts anything.** A completed, failed or
+  canceled RUN (or a crashed one past the window a requeued job takes it back in) used to start the command and then
+  fail to attach. Now nothing starts, and the message names both ways on with the same `--cwd`, `--venv`, launcher,
+  capture and `--base-url` words: `probe run resume RUN --checkpoint none -- <cmd>` (the same run) and
+  `probe exec --project P --parent RUN --relation resume -- <cmd>` (a new linked run). A crashed run its requeued job
+  takes back is still wrapped. Under `--json` the error's `code` is `run_ended`.
+- **A run in Kubernetes names its pod.** The writer beat now sends the pod's namespace and name, and finds the pod's uid
+  even when the container's cgroup hides it (cgroup v2 with its own cgroup namespace, containerd's default), so Probe can
+  tell which run a pod Kubernetes killed (OOMKilled, exit 137) was running.
+- **A job that joins its launcher's run now records hardware.** `probe.init()` under `probe exec` (or any
+  `PROBE_RUN_ID`) starts the hardware collector, once per machine however many processes join; `hw=False` and
+  `PROBE_HW=0` still turn it off, and `probe.init(hw=True)` on a join is no longer reported as ignored. A
+  `--detached-launcher` no longer samples the machine it was launched from, and on Linux and macOS a collector that
+  exits frees its machine for the next process.
+- **Memory readings tell the truth about a memory limit.** Two new series beside `hw/mem/quota_used_percent`:
+  `hw/mem/quota_working_set_percent` (memory in use without the page cache the kernel can drop, which is what the
+  out-of-memory killer weighs) and `hw/mem/oom_kills` (processes the kernel killed for memory). They are read from
+  the nearest memory-limited cgroup above the job (a pod, a Slurm job, a systemd scope) and sent only when there is a
+  limit.
+- **Record how a run ended when nothing inside it could say.** `probe run end RUN --status failed --exit-code 137 --reason OOMKilled`, or `probe run set RUN --exit-code 137 --reason OOMKilled` on a run that already ended, keeps what `kubectl describe pod` (or `sacct`) showed. `probe run get` then reads "Your run was killed for running out of memory." with the exit code and the reason. A server that cannot keep them refuses before anything is sent (`run end` does not close the run then).
+- **`probe exec` marks whether its launcher ran the job or only submitted it.** The launcher's `process` span carries `role: submitter` under `--detached-launcher` and `role: job` otherwise, so Probe never reports a submit command's exit code as the run's.
+
 ## 0.939.0
 
 - **`probe ask` no longer refuses a chat you turned on.** A daemon-profile chat stored as `full` with no open inline
