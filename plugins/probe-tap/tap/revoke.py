@@ -1,5 +1,8 @@
 """`python -m tap revoke` — revoke this device server-side, then wipe local state.
 
+Only this plugin's own pairing (`.token`): a key read from the CLI config or an env var is refused
+with no server call (D8: a copied config must not cancel another machine's key).
+
 The token is kept until the server answers 2xx (C7): wiped on a failed revoke, it would stay valid on
 the server with nothing here able to revoke it again. Offline, it says so and exits 1; run it again
 later, or revoke the device in the dashboard. The server's revoke is idempotent (an already-revoked
@@ -29,7 +32,12 @@ _META_KEYS_TO_WIPE = (
 
 
 def run() -> int:
-    token = cfg.load_token()
+    # Only this tap's own pairing: a key it reads from the CLI config or an env var
+    # is not its own, and a copied config would cancel another machine's key (D8).
+    token = cfg.load_own_token()
+    origin = None if token else cfg.get_unowned_token_origin()
+    if origin:
+        return _not_own(_name_foreign_key(origin))
 
     if token:
         try:
@@ -57,6 +65,18 @@ def run() -> int:
 
     print("Revoked. Local credentials and state cleared.")
     return 0
+
+
+def _name_foreign_key(origin: str) -> str:
+    if origin != "cli":
+        return f"This key comes from ${origin}, not a pairing of this plugin; revoke it in the dashboard."
+    return "This key belongs to the Probe CLI; run `probe capture off`."
+
+
+def _not_own(why: str) -> int:
+    """No server call and nothing wiped: the key is not this plugin's to cancel."""
+    print(f"Nothing revoked. {why}", file=sys.stderr)
+    return 1
 
 
 def _kept(why: str, *, is_lasting: bool = False) -> int:

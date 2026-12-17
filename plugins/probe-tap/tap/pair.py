@@ -117,8 +117,10 @@ def run(pairing_token: str) -> int:
 
     # Capture the old bearer BEFORE the new pair runs. If we picked it up
     # after writing the new .token we'd just be reading our own new token
-    # back; capturing now keeps the two cleanly separated.
-    old_bearer = cfg.load_token()
+    # back; capturing now keeps the two cleanly separated. Only this tap's own
+    # `.token`: the CLI config's or an env var's key is not this pairing's, and a
+    # copied config would retire the original machine's key (D8, 2026-12-16).
+    old_bearer = cfg.load_own_token()
 
     # The backend host comes from the pairing token's `iss` claim (env can
     # still override). No hardcoded fallback — see cfg.base_url_from_pairing_token.

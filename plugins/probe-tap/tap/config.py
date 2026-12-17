@@ -362,7 +362,7 @@ def api_base_url() -> str:
     # host: it applies only beside the plugin's own .token, never to another
     # token (service-only ROOT 2, D26).
     pinned = _read_config_dict().get(CONFIG_API_BASE_URL_KEY)
-    if isinstance(pinned, str) and pinned.strip() and _read_own_token() is not None:
+    if isinstance(pinned, str) and pinned.strip() and load_own_token() is not None:
         return pinned.strip().rstrip("/")
     # Manual/self-host path: the probe CLI's config file (written by the wizard's sign-in).
     persisted = _read_probe_config().get("base_url")
@@ -470,7 +470,7 @@ def load_token() -> str | None:
     next source. session-start.sh's token gate mirrors this precedence so the
     hook and daemon always agree on whether a token is configured.
     """
-    own = _read_own_token()
+    own = load_own_token()
     if own is not None:
         return own
     token_env = current_source().token_env
@@ -495,6 +495,19 @@ def load_token() -> str | None:
     if not isinstance(own_url, str) or not is_same_server(url, own_url):
         return None
     return tok.strip()
+
+
+def get_unowned_token_origin() -> str | None:
+    """Where a key this plugin did NOT pair sits, whether or not `load_token` would use it (a CLI key
+    for another server still is one): the env var's name, "cli", or None. `tap revoke` refuses such
+    a key and leaves this plugin's state alone (capture-revoke-device-check D8)."""
+    token_env = current_source().token_env
+    if os.environ.get(token_env, "").strip():
+        return token_env
+    if not sources.harness(current_source()).capture.cli_token_fallback:
+        return None
+    tok = _read_probe_config().get("ingest_token")
+    return "cli" if isinstance(tok, str) and tok.strip() else None
 
 
 def normalize_server(url: str | None) -> str:
@@ -525,7 +538,7 @@ def is_same_server(first: str | None, second: str | None) -> bool:
     return first == second or (first in HOSTED_SERVERS and second in HOSTED_SERVERS)
 
 
-def _read_own_token() -> str | None:
+def load_own_token() -> str | None:
     """The plugin's own paired token (`.token`, written by `tap pair`), or None."""
     p = token_file()
     if p.is_file():

@@ -407,3 +407,68 @@ def test_a_rate_limited_revoke_is_retried_not_cleared_by_hand(_isolated_plugin_d
     assert rc == 1 and cfg.token_file().exists()
     err = capsys.readouterr().err
     assert "this can be run again" in err and str(cfg.token_file()) not in err
+
+
+# --- D8: the tap acts only on its own pairing --------------------------------
+
+
+def _cli_config_key(plugin_dir: Path) -> None:
+    """The probe CLI config holds a capture key, as a copied `config.json` does (2026-12-16)."""
+    (plugin_dir / "probe-config.json").write_text(
+        _json.dumps({"base_url": "https://api.invalid", "ingest_token": "ros_ing_cli"})
+    )
+
+
+def test_pair_never_retires_the_cli_configs_key(_isolated_plugin_dir: Path) -> None:
+    """A copied config's key is the original machine's: pairing here must not cancel it."""
+    from tap import config as cfg
+    from tap.pair import run
+
+    _cli_config_key(_isolated_plugin_dir)
+    assert cfg.load_token() == "ros_ing_cli"
+    urls: list[str] = []
+
+    def fake_post(url: str, body: bytes, *, bearer: str | None = None, timeout: float = 30.0):
+        urls.append(url)
+        return _success_response(_pair_body())
+
+    with mock.patch("tap.pair.httpclient.post_json", side_effect=fake_post):
+        assert run("fresh-pairing-token") == 0
+    assert [url for url in urls if url.endswith("/agent-tap/revoke")] == []
+
+
+@pytest.mark.parametrize("where", ["cli_config", "env"])
+def test_revoke_refuses_a_key_that_is_not_its_own_pairing(_isolated_plugin_dir: Path, monkeypatch, capsys,
+                                                          where) -> None:
+    from tap.revoke import run
+
+    if where == "cli_config":
+        _cli_config_key(_isolated_plugin_dir)
+    else:
+        monkeypatch.setenv("PROBE_INGEST_TOKEN", "ros_ing_env")
+
+    def boom(*_a, **_k):
+        raise AssertionError("must not cancel a key this plugin did not pair")
+
+    with mock.patch("tap.revoke.httpclient.post_json", side_effect=boom):
+        assert run() == 1
+    err = capsys.readouterr().err
+    if where == "cli_config":
+        assert "This key belongs to the Probe CLI; run `probe capture off`." in err
+    else:
+        assert "$PROBE_INGEST_TOKEN" in err
+
+
+def test_revoke_refuses_a_cli_key_for_another_server_too(_isolated_plugin_dir: Path, monkeypatch, capsys) -> None:
+    """The uploader would not send this CLI key here (`load_token` is None), but it is still not this
+    plugin's: refused, and nothing (the outbox, the pairing meta) is wiped under a false "Revoked"."""
+    from tap import config as cfg
+    from tap.revoke import run
+
+    _cli_config_key(_isolated_plugin_dir)
+    monkeypatch.setenv("PROBE_BASE_URL", "https://other.invalid")
+    assert cfg.load_token() is None
+
+    with mock.patch("tap.revoke.Storage", side_effect=AssertionError("must not wipe state")):
+        assert run() == 1
+    assert "This key belongs to the Probe CLI" in capsys.readouterr().err
