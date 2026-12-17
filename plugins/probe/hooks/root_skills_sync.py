@@ -50,6 +50,10 @@ the CLI's copy, `gated_skills.apply_gated_copies`, is pi's only one, as it is ev
 Probe service's copy of the CLI release's plugin folders (the probe-hooks shim), which carries
 `gated-skills/` and no `agent-skills/`, so that copy is the source there.
 
+Claude Code's hooks run from that same service copy too (service-only routes), so with no `agent-skills/`
+beside it the source is the copy Claude Code's install ledger names (`get_skills_source`). Without that, no
+session start and no Skill call refreshed a copy: an update made outside `probe update` left them stale.
+
 Silent and fail-open by contract, like every other SessionStart step: a skill
 that could not be copied must never stop a session from starting, and a Skill
 call is refused only when this call made its copy current.
@@ -160,6 +164,26 @@ def _dispatcher():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def get_skills_source(plugin_root: Path, dispatcher=None) -> "Path | None":
+    """The plugin folder to copy skills from: `plugin_root` when it carries `agent-skills/`, else (the Probe
+    service's own copy of the routes) the one folder Claude Code's install ledger names for this plugin, under
+    either install name. None: no such folder, or several."""
+    if (plugin_root / core.PLUGIN_SKILLS_DIR).is_dir():
+        return plugin_root
+    import _install_names
+
+    names = _install_names.get_install_names()
+    plugin = core.plugin_name(plugin_root)
+    spellings = {names.get_name_in(plugin, identity) for identity in names.get_all()}
+    copies = (dispatcher or _dispatcher()).installed_copies(os.environ) or {}
+    found = {path for key, paths in copies.items()
+             if names.is_probe_plugin_id(key) and key.split("@", 1)[0] in spellings for path in paths}
+    if len(found) != 1:
+        return None
+    source = Path(next(iter(found)))
+    return source if (source / core.PLUGIN_SKILLS_DIR).is_dir() else None
 
 
 def _installed_alone(dispatcher, plugin_root: Path) -> bool:
@@ -303,7 +327,12 @@ def skill_call(payload: dict, sleep=time.sleep) -> "str | None":
     dst = root / name
     if not core.is_ours(dst):
         return None
-    plugin_root = _plugin_root()
+    here = _plugin_root()
+    # Loaded here only for the service's route copy (no `agent-skills/`): a plugin folder's current copy stays cheap.
+    dispatcher = None if (here / core.PLUGIN_SKILLS_DIR).is_dir() else _dispatcher()
+    plugin_root = get_skills_source(here, dispatcher)
+    if plugin_root is None:
+        return None
     wanted = core.slugs(plugin_root)
     if not wanted:
         return None
@@ -313,7 +342,7 @@ def skill_call(payload: dict, sleep=time.sleep) -> "str | None":
     slug = _source_slug(name, tuple(held))
     if slug is not None and core.is_current(held[slug], dst):
         return None
-    dispatcher = _dispatcher()
+    dispatcher = dispatcher or _dispatcher()
     if not _installed_alone(dispatcher, plugin_root):
         return None
     # Asked again inside the copy lock: an update can land between here and there.
@@ -349,11 +378,18 @@ def main(argv: "list[str] | None" = None) -> int:
     gated_root = None if root is not None else _gated_root()
     if root is None and gated_root is None:
         return 0
+    dispatcher = _dispatcher()
     plugin_root = _plugin_root()
+    if root is not None:
+        here, plugin_root = plugin_root, get_skills_source(plugin_root, dispatcher)
+        if plugin_root is None:
+            return 0
+        if plugin_root != here and _shares_the_copies(dispatcher.installed_copies(os.environ) or {}, plugin_root):
+            # Mid Who-records switch (both profiles installed): the CLI's switch writes the new one's skills.
+            return 0
     wanted = core.slugs(plugin_root)
     if root is not None and not wanted:
         return 0
-    dispatcher = _dispatcher()
     first = _listed(plugin_root, dispatcher)
     if first and os.path.realpath(plugin_root) not in first:
         return 0
