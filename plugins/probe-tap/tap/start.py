@@ -147,7 +147,7 @@ def main(
         return EXIT_KILLSWITCH
     if cfg.cwd_disabled(args.cwd):
         return EXIT_DISABLED_PATH
-    if not cfg.load_token():
+    if not cfg.load_token(should_ask_server=False):  # any key will do here; the recorder picks which
         return EXIT_NOT_PAIRED
     if not args.transcript.exists():
         return EXIT_NO_TRANSCRIPT

@@ -47,7 +47,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
-import { resolveMcpBearerToken } from "./core/mcpAuth.js";
+import { getBearerHeaders, resolveMcpBearerToken } from "./core/mcpAuth.js";
 import { workspaceLimitHeaders } from "./core/workspaceLimit.js";
 import { getBearerMcpUrl, getLoginMcpUrl, McpLogin } from "./core/mcpServer.js";
 import { defaultOAuthStorageDeps, loadSavedLogin, ProbeOAuthClientProvider, type OAuthStorageDeps } from "./mcpOAuth.js";
@@ -231,7 +231,7 @@ async function realConnect(url: URL, transport: StreamableHTTPClientTransport, t
 export const realMcpConnector: McpConnector = {
   async connectWithBearer(url, token, timeoutMs, headers = {}) {
     const transport = new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { ...headers, Authorization: `Bearer ${token}` } },
+      requestInit: { headers: { ...headers, ...getBearerHeaders(token) } },
     });
     return realConnect(url, transport, timeoutMs);
   },

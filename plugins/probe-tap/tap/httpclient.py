@@ -136,6 +136,16 @@ def _read_error_body(exc: urllib.error.HTTPError) -> bytes:
         exc.close()
 
 
+def get_auth_headers(bearer: str | None) -> dict[str, str]:
+    """`Authorization`, and for the machine key its `daemon` limit and this machine's id
+    (`machine_key.get_upload_headers`)."""
+    if not bearer:
+        return {}
+    from tap.machine_key import get_upload_headers
+
+    return {"Authorization": f"Bearer {bearer}", **get_upload_headers(bearer)}
+
+
 def post_json(
     url: str,
     body: bytes,
@@ -152,8 +162,8 @@ def post_json(
     req.add_header("Content-Type", "application/json")
     req.add_header("User-Agent", user_agent())
     req.add_header("X-Trace-Id", trace_id())
-    if bearer:
-        req.add_header("Authorization", f"Bearer {bearer}")
+    for name, value in get_auth_headers(bearer).items():
+        req.add_header(name, value)
 
     try:
         with open_request(req, timeout=timeout, context=tls_context()) as resp:
@@ -184,14 +194,19 @@ def get_json(
     *,
     bearer: str | None = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    headers: dict[str, str] | None = None,
 ) -> Response:
     """GET a URL expecting JSON back. Same Response + Classification shape
-    as post_json so callers can use the same retry/halt logic if needed."""
+    as post_json so callers can use the same retry/halt logic if needed.
+    `headers` go last, so they replace a default (the key limit included)."""
     req = urllib.request.Request(url, method="GET")
     req.add_header("User-Agent", user_agent())
     req.add_header("X-Trace-Id", trace_id())
-    if bearer:
-        req.add_header("Authorization", f"Bearer {bearer}")
+    for name, value in get_auth_headers(bearer).items():
+        req.add_header(name, value)
+
+    for name, value in (headers or {}).items():
+        req.add_header(name, value)
 
     try:
         with open_request(req, timeout=timeout, context=tls_context()) as resp:

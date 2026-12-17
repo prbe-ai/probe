@@ -6,8 +6,9 @@ without coordination.
 
 Credentials resolve two ways, checked in this order (per field):
 
-  ingest token:  plugin-local .token (written by `tap pair`)
-                 >  PROBE_INGEST_TOKEN env
+  ingest token:  the source's token env (PROBE_INGEST_TOKEN for Claude Code)
+                 >  config.json `token` when marked the machine key (`tap.machine_key`)
+                 >  plugin-local .token (written by `tap pair`)
                  >  config.json `ingest_token`
   base URL:      PROBE_BASE_URL env
                  >  plugin-local .config `api_base_url` (pinned by `tap pair`)
@@ -21,7 +22,8 @@ config.json = $XDG_CONFIG_HOME/probe/config.json (default
 ~/.config/probe/config.json), written by the Probe wizard's sign-in; a PROBE_CONFIG_PATH env
 override points at an alternate file (tests, dev). Either path works; a paired
 .token is preferred so a paired device keeps shipping even when the probe CLI is
-separately logged in with a different ingest token.
+separately logged in with a different ingest token; the machine key replaces it only
+once the server says the .token is this person's own team's, or none (D17).
 
 There is deliberately NO baked-in default host. A missing base URL raises
 APIBaseURLUnset so the daemon stops cleanly instead of shipping to a guessed
@@ -452,31 +454,38 @@ def persist_api_base_url(url: str) -> None:
     os.replace(tmp, p)
 
 
-def load_token() -> str | None:
-    """Resolve the bearer token: paired .token > env override > probe CLI config.
+def load_token(*, should_ask_server: bool = True) -> str | None:
+    """Resolve the bearer token: env override > machine key > paired .token > probe CLI config.
 
-    The paired device token (plugin-local .token, written by `tap pair`) is the
-    primary path and takes precedence so a paired device keeps shipping even
-    when the probe CLI is separately logged in with a different ingest token.
-    The manual/self-host fallback is the source's token env var, then (Claude
-    Code ONLY) the probe CLI config's `ingest_token`: that token is Claude
-    Code's, and the server refuses it on every other agent's route.
+    One-machine-key plan (§3, D16, D17, D26): the source's token env var is an explicit override. Then the
+    CLI's machine key (`tap.machine_key`), only for an agent switched on here, only to its own server, and
+    beside a paired `.token` only once the server said that `.token` is no other team's (until then the
+    `.token` keeps shipping, so a paired device never moves to another team). Then the LEGACY keys: the
+    paired device token (plugin-local .token, written by `tap pair`), then (Claude Code ONLY) the probe CLI
+    config's `ingest_token`: that token is Claude Code's, and the server refuses it on every other agent's
+    route. `should_ask_server`: may ask the server about a `.token` now (False on the hooks' fast paths,
+    which then answer with the `.token`).
 
     Returns None when unconfigured — callers treat that as a no-op state
     ("not configured"), never an error.
 
     An empty/whitespace .token or an exported-but-empty/whitespace
     PROBE_INGEST_TOKEN is treated as UNSET (fall through), NOT as "" masking the
-    next source. session-start.sh's token gate mirrors this precedence so the
-    hook and daemon always agree on whether a token is configured.
+    next source. session-start.sh's token gate reads this (`hook_env`
+    TAP_HAS_TOKEN), so the hook and daemon always agree on whether a token is configured.
     """
-    own = load_own_token()
-    if own is not None:
-        return own
+    from tap import machine_key
+
     token_env = current_source().token_env
     env = os.environ.get(token_env, "").strip()
     if env:
         return env
+    own = load_own_token()
+    machine = machine_key.load_usable_machine_key(own, should_ask_server=should_ask_server)
+    if machine is not None:
+        return machine
+    if own is not None:
+        return own
     if not sources.harness(current_source()).capture.cli_token_fallback:
         # The CLI config's `ingest_token` is Claude Code's capture token; the
         # server refuses it on every other agent's route.
@@ -501,9 +510,13 @@ def get_unowned_token_origin() -> str | None:
     """Where a key this plugin did NOT pair sits, whether or not `load_token` would use it (a CLI key
     for another server still is one): the env var's name, "cli", or None. `tap revoke` refuses such
     a key and leaves this plugin's state alone (capture-revoke-device-check D8)."""
+    from tap import machine_key
+
     token_env = current_source().token_env
     if os.environ.get(token_env, "").strip():
         return token_env
+    if machine_key.has_machine_key():  # the CLI's machine key uploads for every agent; `probe capture off` stops it
+        return "cli"
     if not sources.harness(current_source()).capture.cli_token_fallback:
         return None
     tok = _read_probe_config().get("ingest_token")

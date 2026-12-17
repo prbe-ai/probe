@@ -10,21 +10,28 @@
  * the file has been v2 — named contexts — since the workspace surface
  * landed).
  *
- * Resolution order, from `probe-mcp-headers`:
+ * Resolution order, from `probe-mcp-headers` (`sdk/settings/machine_key.get_mcp_key`):
  *   1. `PROBE_MCP_TOKEN` env — a shell that already exports it keeps working
  *      untouched (pi passes it through; Claude Code strips it from its helper).
- *   2. The `mcp_token` key in the probe CLI's config.json, read from BOTH
- *      shapes: v2 (`contexts.<current_context>.mcp_token`, current_context
- *      defaulting to "default" exactly like `probe-mcp-headers`' python
- *      snippet and `pairing.ts`'s `readProbeConfigIngestToken`), and v1
- *      (flat top-level `mcp_token`).
+ *   2. This machine's key (the config's `token`, only when the context marks
+ *      it: `token_kind` "machine" and `token_sha256` its fingerprint,
+ *      `machineKey.ts`).
+ *   3. The legacy `mcp_token` key in the probe CLI's config.json.
+ * Both config reads take BOTH shapes: v2 (`contexts.<current_context>`,
+ * current_context defaulting to "default" exactly like `probe-mcp-headers`'
+ * python snippet), and v1 (flat top level).
  *
- * NEVER READS THE WRITE TOKEN. The Probe wizard writes `mcp_token`
- * (read-only) alongside `ingest_token` (capture) in the same config file;
- * this module reads only the former, on purpose — this whole surface is
- * read-only, and the day it accidentally reads a write-scoped credential
- * instead is the day a read-only MCP client can silently do more than it
- * should.
+ * EVERY MCP BEARER READS ONLY. The machine key may write, so whatever token
+ * this returns goes out with `X-Probe-Key-Limit: read` beside it on every MCP
+ * request (`getBearerHeaders`, where the MCP bridge's `Authorization` is built),
+ * exactly as `probe-mcp-headers` sends it on every answer: the hosted MCP
+ * forwards the limit to the API. (The server notices read, `serverNotices.ts`,
+ * builds its own `Authorization` from the config's `token` with no limit, as
+ * the Python SDK's notices reader does: not an MCP request.)
+ * A plain `token` that is not marked as the machine key is never read (an
+ * older sign-in's key can write), nor the capture key in the same file —
+ * the day a read-only MCP client reads a write-scoped credential without its
+ * limit is the day it can silently do more than it should.
  *
  * CAVEAT (pi's own: Claude Code strips the variable, pi does not): if the
  * launching shell exports a *stale* `PROBE_MCP_TOKEN`, this re-emits it on
@@ -36,6 +43,7 @@
 
 import { readFileSync } from "node:fs";
 
+import { KEY_LIMIT_HEADER, loadMachineKey, READ_KEY_LIMIT } from "./machineKey.js";
 import { probeConfigPath, MCP_TOKEN_ENV, type PathEnv } from "./paths.js";
 
 export type McpTokenSource = "env" | "probe-cli";
@@ -107,10 +115,24 @@ export function resolveMcpBearerToken(env: PathEnv = process.env): McpBearerToke
     return { token: envToken.trim(), source: "env", detail: MCP_TOKEN_ENV, baseUrl };
   }
 
+  const machineKey = loadMachineKey(flat);
+  if (machineKey) {
+    return { token: machineKey, source: "probe-cli", detail: probeConfigPath(env), baseUrl };
+  }
+
   const cliToken = typeof flat.mcp_token === "string" && flat.mcp_token.trim() ? flat.mcp_token.trim() : null;
   if (cliToken) {
     return { token: cliToken, source: "probe-cli", detail: probeConfigPath(env), baseUrl };
   }
 
   return null;
+}
+
+/**
+ * What goes on every request made with a resolved bearer: `Authorization` and `X-Probe-Key-Limit: read`, never one
+ * without the other (`probe-mcp-headers`' `emit`). The limit narrows the machine key to reading and leaves a
+ * legacy read-only key what it already is.
+ */
+export function getBearerHeaders(token: string): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, [KEY_LIMIT_HEADER]: READ_KEY_LIMIT };
 }

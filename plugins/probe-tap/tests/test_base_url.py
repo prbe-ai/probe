@@ -417,10 +417,11 @@ def test_token_file_takes_precedence_over_config_ingest_token():
     assert cfg.load_token() == "paired-device-token"
 
 
-def test_token_file_takes_precedence_over_env_ingest_token(monkeypatch):
+def test_env_ingest_token_overrides_the_token_file(monkeypatch):
+    """One-machine-key §3: the source's token variable is an explicit override, ahead of every stored key."""
     monkeypatch.setenv("PROBE_INGEST_TOKEN", "env-token")
     cfg.write_token("paired-device-token")
-    assert cfg.load_token() == "paired-device-token"
+    assert cfg.load_token() == "env-token"
 
 
 def test_blank_token_file_falls_through_to_config_ingest_token():

@@ -3877,8 +3877,37 @@ def daemon_degraded_notice(reason: "str | None") -> str:
     return DAEMON_DEGRADED_NOTICE.format(reason=DAEMON_REASON_WORDS.get(reason or "", "not running"))
 
 
+#: `X-Probe-Key-Limit` and the daemon's value (`probe.foundation.key_limit`): every request with the daemon's
+#: key carries it beside the key, here too (the hooks send with it).
+KEY_LIMIT_HEADER = "X-Probe-Key-Limit"
+DAEMON_KEY_LIMIT = "daemon"
+
+
+def load_machine_key(context: "dict | None") -> str:
+    """The context's `token` when it is marked as the machine key, else "". Twin of
+    `probe.sdk.settings.machine_key.load_machine_key`, stdlib for the hooks (tests pin the two)."""
+    import hashlib  # noqa: PLC0415 -- only on the key paths, never the status line's
+
+    token = context.get("token") if isinstance(context, dict) else None
+    if not isinstance(token, str) or not token.strip():
+        return ""
+    token = token.strip()
+    fingerprint = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+    if context.get("token_kind") != "machine" or context.get("token_sha256") != fingerprint:
+        return ""
+    return token
+
+
+def load_daemon_key(context: "dict | None") -> str:
+    """The daemon's key of a context as the daemon reads it (`model.endpoint`, less the environment): the
+    machine key, else the legacy `companion_token`; "" without one."""
+    context = context if isinstance(context, dict) else {}
+    legacy = context.get("companion_token")
+    return load_machine_key(context) or (legacy.strip() if isinstance(legacy, str) else "")
+
+
 def companion_key_held(config: "dict | None" = None) -> bool:
-    """Does the active context hold the daemon's own key (`companion_token`)?
+    """Does the active context hold a key the daemon works with (the machine key, else `companion_token`)?
 
     Without it the worker can never take the lease, so nothing should tell the
     agent the daemon records. Reads the same file the CLI and the tap do.
@@ -3888,8 +3917,7 @@ def companion_key_held(config: "dict | None" = None) -> bool:
     if isinstance(contexts, dict):
         active = contexts.get(data.get("current_context") or "default")
         data = active if isinstance(active, dict) else {}
-    value = data.get("companion_token")
-    return isinstance(value, str) and bool(value.strip())
+    return bool(load_daemon_key(data))
 
 
 LEASE_SUFFIX = ".writer"
@@ -6524,7 +6552,7 @@ def get_daemon_budget_path() -> Path:
 
 def _get_sign_in_key() -> str:
     """Who is signed in, as the record keys it: the current context's name, server and a hash of its daemon
-    credential (`companion_token`, the one a refusal answered; else its token). A new sign-in under the same
+    credential (the machine key or `companion_token`, the one a refusal answered; else its token). A new sign-in under the same
     name, or another team, is another key. Read from the config on every side, never the token itself."""
     import hashlib  # noqa: PLC0415 -- only when a record is written or exists, never on the status line's path
 
@@ -6533,7 +6561,7 @@ def _get_sign_in_key() -> str:
     contexts = data.get("contexts")
     context = contexts.get(name) if isinstance(contexts, dict) else None
     context = context if isinstance(context, dict) else {}
-    token = str(context.get("companion_token") or context.get("token") or "")
+    token = load_daemon_key(context) or str(context.get("token") or "")
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
     return f"{name}|{context.get('base_url') or ''}|{digest}"
 

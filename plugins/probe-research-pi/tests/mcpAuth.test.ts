@@ -1,10 +1,16 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { resolveMcpBearerToken } from "../src/core/mcpAuth.js";
+import { getBearerHeaders, resolveMcpBearerToken } from "../src/core/mcpAuth.js";
+
+/** A context's machine-key mark for `token`, as a sign-in writes it (`machine_key.make_machine_key_marker`). */
+function machineMark(token: string): Record<string, string> {
+  return { token, token_kind: "machine", token_sha256: createHash("sha256").update(token).digest("hex").slice(0, 16) };
+}
 
 describe("resolveMcpBearerToken", () => {
   let dir: string;
@@ -141,5 +147,43 @@ describe("resolveMcpBearerToken", () => {
     const env = { XDG_CONFIG_HOME: xdgDir };
 
     expect(resolveMcpBearerToken(env)?.token).toBe("xdg-token");
+  });
+
+  it("reads the machine key before the legacy mcp_token, as probe-mcp-headers does", () => {
+    const configPath = join(dir, "config.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({ current_context: "default", contexts: { default: { ...machineMark("probe_pat_machine"), mcp_token: "legacy-mcp" } } }),
+    );
+
+    const result = resolveMcpBearerToken({ PROBE_CONFIG_PATH: configPath });
+
+    expect(result?.token).toBe("probe_pat_machine");
+    expect(result?.source).toBe("probe-cli");
+    // The env token still wins over both.
+    expect(resolveMcpBearerToken({ PROBE_CONFIG_PATH: configPath, PROBE_MCP_TOKEN: "env-token" })?.token).toBe("env-token");
+  });
+
+  it("never reads a plain token that is not marked as the machine key (it can write)", () => {
+    const configPath = join(dir, "config.json");
+    const stale = { ...machineMark("probe_pat_old"), token: "probe_pat_new" };
+    writeFileSync(configPath, JSON.stringify({ token: "probe_pat_plain", mcp_token: "legacy-mcp" }));
+    expect(resolveMcpBearerToken({ PROBE_CONFIG_PATH: configPath })?.token).toBe("legacy-mcp");
+
+    // A mark left behind by another key (its fingerprint does not match) marks nothing.
+    writeFileSync(configPath, JSON.stringify(stale));
+    expect(resolveMcpBearerToken({ PROBE_CONFIG_PATH: configPath })).toBeNull();
+
+    writeFileSync(configPath, JSON.stringify({ token: "probe_pat_plain", token_kind: "api" }));
+    expect(resolveMcpBearerToken({ PROBE_CONFIG_PATH: configPath })).toBeNull();
+  });
+});
+
+describe("getBearerHeaders", () => {
+  it("sends the read limit beside every bearer, never one without the other", () => {
+    expect(getBearerHeaders("probe_pat_machine")).toEqual({
+      Authorization: "Bearer probe_pat_machine",
+      "X-Probe-Key-Limit": "read",
+    });
   });
 });

@@ -29,7 +29,7 @@ STATE_DIRNAME = "compute-directives"
 #: A kept switch older than this reads as off (the daemon rewrites it at least hourly while it polls).
 FRESH_S = 24 * 3600.0
 SWITCH_ENV = "PROBE_COMPUTE_DIRECTIVE_LINE"
-#: The daemon's own key, before the context's `companion_token` (`model.ENV_KEY`).
+#: The daemon's own key, before the context's machine key and `companion_token` (`model.ENV_KEY`).
 DAEMON_KEY_ENV = "PROBE_DAEMON_KEY"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -62,10 +62,11 @@ def _load(name: str):
 
 def read_daemon_account() -> "tuple[str, str] | None":
     """(base URL, key) the daemon polls with, as `probe.daemon.agent.model.model.endpoint` resolves them:
-    the active context's, `PROBE_DAEMON_KEY` before its `companion_token`. None without a key."""
+    the active context's, `PROBE_DAEMON_KEY` before its machine key, then its legacy `companion_token`. None
+    without a key."""
     core = _load("_telemetry_core")
     config = core.read_cli_config()
-    key = os.environ.get(DAEMON_KEY_ENV) or config.get("companion_token")
+    key = os.environ.get(DAEMON_KEY_ENV) or _load("_session_marker").load_daemon_key(config)
     if not isinstance(key, str) or not key:
         return None
     return core.effective_base_url(config), key

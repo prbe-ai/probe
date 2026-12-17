@@ -313,12 +313,17 @@ not start a daemon that immediately exits — and leaves that in
 Capture needs a device token, checked in the same order
 `hooks/session-start.sh` and `tap/config.py`'s `load_token()` use:
 
-1. A paired device token at `~/.pi/agent/state/probe-research-tap/.token`
+1. The `PROBE_PI_TAP_TOKEN` env var (an explicit override).
+2. This computer's machine key (the probe CLI config's `token`, marked as the
+   machine key), when the tap uploads with it: pi's capture is installed and
+   not switched off here, the key belongs to the tap's server, and beside a
+   different paired `.token` only once the server said the machine key may
+   replace it.
+3. A paired device token at `~/.pi/agent/state/probe-research-tap/.token`
    (written by `PROBE_TAP_SOURCE=pi python3 -m tap pair <token>`, using a
    pairing token minted from the Probe dashboard).
-2. The `PROBE_PI_TAP_TOKEN` env var.
 
-The probe CLI's own config is NOT a source: its `ingest_token` is the capture
+The probe CLI config's `ingest_token` is NOT a source: it is the capture
 token minted for Claude Code, and the server refuses it on pi's route. Pair pi
 through the Probe wizard (`npx -y probe-research@latest`), which mints pi its own token.
 
@@ -408,11 +413,14 @@ path is a Probe MCP bearer token — the same `mcp_token` Claude Code's MCP
 connection already uses, minted on any device that has run the Probe wizard
 (`npx -y probe-research@latest`). Resolution order mirrors
 `agent/plugins/probe/bin/probe-mcp-headers` exactly: `PROBE_MCP_TOKEN`
-env first, then the probe CLI config file's `mcp_token`, read from BOTH
-shapes (v2 named-contexts, v1 flat) — reading only v1 is the exact bug that
+env first, then this computer's machine key (the config's `token`, only when
+marked as the machine key), then the probe CLI config file's `mcp_token`, read
+from BOTH shapes (v2 named-contexts, v1 flat) — reading only v1 is the exact bug that
 script's own comments record making the fast path silently return nothing on
-every install the wizard has ever produced. **The write-scoped `ingest_token`
-in the same file is never read** — this surface is read-only. A token is
+every install the wizard has ever produced. **Every bearer goes out with
+`X-Probe-Key-Limit: read`**, so the machine key reads only, and the
+write-scoped `ingest_token` in the same file is never read — this surface is
+read-only. A token is
 re-resolved on every connect and again after a 401/403 from a tool call, so
 a rotated token (or one the wizard wrote after this session started) is
 picked up without restarting, matching Claude Code's behaviour.

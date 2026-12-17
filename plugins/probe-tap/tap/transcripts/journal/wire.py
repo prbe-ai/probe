@@ -26,6 +26,28 @@ _RESPONSE_CHUNK_BYTES = 64 * 1024
 RESPONSE_DEADLINE_TIMEOUTS = 2
 
 
+#: What a bearer adds beside `Authorization`, from whoever handed out the key: the tap's recorder sets it
+#: (its machine key goes with `X-Probe-Key-Limit: daemon` and `X-Probe-Device`); unset, a key goes alone.
+_auth_headers_provider: Callable[[str], dict[str, str]] | None = None
+
+
+def set_auth_headers_provider(provider: Callable[[str], dict[str, str]] | None) -> None:
+    """Install what `get_auth_headers` adds for a bearer (one per process; the tap's recorder, `tap.main`)."""
+    global _auth_headers_provider
+    _auth_headers_provider = provider
+
+
+def get_auth_headers(token: str) -> dict[str, str]:
+    """`Authorization`, plus the provider's headers for this key; a failing provider adds nothing."""
+    extra: dict[str, str] = {}
+    if _auth_headers_provider is not None:
+        try:
+            extra = dict(_auth_headers_provider(token) or {})
+        except Exception:  # noqa: BLE001 -- a header lookup never stops an upload
+            log.debug("auth headers provider failed", exc_info=True)
+    return {"Authorization": f"Bearer {token}", **extra}
+
+
 def _env_context() -> ssl.SSLContext:
     """TLS trust from THIS environment's SSL_CERT_FILE / SSL_CERT_DIR (cached by
     them). OpenSSL reads those from the process's C environment, which a
@@ -158,7 +180,7 @@ class Wire:
             self.base_url + path,
             data=body,
             headers={
-                "Authorization": f"Bearer {self.token}",
+                **get_auth_headers(self.token),
                 "Content-Type": "application/json",
                 "User-Agent": "probe-transcript/2",
             },

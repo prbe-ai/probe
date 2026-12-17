@@ -12,9 +12,10 @@ third branch. Prints shell assignments, quoted for `eval`:
   TAP_WATCHER_PREFIX  the /tmp file prefix (`capture.watcher_prefix`)
   TAP_MANIFEST_DIR    the plugin manifest folder (`plugin.manifest_dir`)
   TAP_HAS_TOKEN       "1" when this harness's capture token is configured, by
-                      tap/config.py's own load_token(): the paired .token, the
-                      row's token variable, and the probe CLI's token ONLY where
-                      the row allows it (never for Kimi Code)
+                      tap/config.py's own load_token() (no server question): the
+                      row's token variable, the machine key, the paired .token, and
+                      the probe CLI's capture token ONLY where the row allows it
+                      (never for Kimi Code)
 
 With `--payload`, the hook's JSON payload on stdin is put in the Claude Code
 shape the rest of each script already reads, and printed as:
@@ -90,7 +91,7 @@ def main(argv: list[str] | None = None, *, stdin=None, out=None) -> int:
         "TAP_PLUGIN_DIR": str(cfg.plugin_dir()),
         "TAP_WATCHER_PREFIX": cfg.watcher_prefix(),
         "TAP_MANIFEST_DIR": harness.plugin["manifest_dir"],
-        "TAP_HAS_TOKEN": "1" if cfg.load_token() else "",
+        "TAP_HAS_TOKEN": "1" if cfg.load_token(should_ask_server=False) else "",
     }
     if args.payload:
         raw = (sys.stdin if stdin is None else stdin).read()

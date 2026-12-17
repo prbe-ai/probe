@@ -112,8 +112,15 @@ from tap.transcripts.journal import (
 from tap.storage import FileOffset, Storage
 from tap.transcripts import off_times, pinned
 from tap.transcripts.transcripts import read_new, validate_json
+from tap import machine_key
+from tap.transcripts.journal import wire as journal_wire
 
 log = logging.getLogger("probe-research-tap")
+
+# Every upload this recorder makes through the transcript wire (the Probe service's, which loads this module,
+# included) sends the machine key's limit and machine id beside it (`machine_key.get_upload_headers`; any other
+# key goes alone). Set here, not on `machine_key`'s import: the hooks' token check never loads the journal.
+journal_wire.set_auth_headers_provider(machine_key.get_upload_headers)
 
 # Drain budget per tick — keep ticking responsive even if many batches are due.
 MAX_DRAIN_PER_TICK = 64

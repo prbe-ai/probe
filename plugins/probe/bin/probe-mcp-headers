@@ -6,9 +6,12 @@
 # with whatever environment Claude Code itself has: launched from the dock, no
 # profile is ever sourced and ~/.local/bin is not on PATH.
 #
-# Resolution matches sdk.config.resolve: PROBE_MCP_TOKEN first, then the
-# `mcp_token` that the Probe wizard writes. The write token in the same file is
-# never read — this surface is read-only. Claude Code strips credential-named
+# Resolution matches sdk/settings/machine_key.get_mcp_key: PROBE_MCP_TOKEN first, then
+# the machine key (`token`, only when the context marks it: `token_kind` "machine" and
+# `token_sha256` its fingerprint), then the legacy `mcp_token`. Every answer carries
+# `X-Probe-Key-Limit: read`, so the machine key reads only (the hosted MCP forwards the
+# limit to the API) and is never sent bare. A plain `token` (no mark) is never read: it
+# can write. Claude Code strips credential-named
 # variables (PROBE_MCP_TOKEN among them) from a plugin helper's environment
 # (measured, 2.1.296), so under Claude Code only the config counts: an
 # exported token alone is no token at all there.
@@ -161,13 +164,17 @@ limit_headers() {
   printf ', "X-Probe-Workspace-Limit": "%s", "X-Probe-Workspace-Limit-Team-Items": "%s"' "$id" "$items"
 }
 
+# Every answer reads only: the machine key's limit (`X-Probe-Key-Limit`), which narrows a legacy
+# read-only key to what it already is. Kept beside Authorization in one printf, never apart.
+KEY_LIMIT_HEADER=', "X-Probe-Key-Limit": "read"'
+
 emit() {
   LIMIT_HEADERS=$(limit_headers)
   if [ -n "$PLUGIN_VERSION" ]; then
-    printf '{"Authorization": "Bearer %s", "X-Probe-Client": "plugin", "X-Probe-Client-Version": "%s"%s%s}\n' \
-      "$1" "$PLUGIN_VERSION" "$AGENT_HEADERS" "$LIMIT_HEADERS"
+    printf '{"Authorization": "Bearer %s"%s, "X-Probe-Client": "plugin", "X-Probe-Client-Version": "%s"%s%s}\n' \
+      "$1" "$KEY_LIMIT_HEADER" "$PLUGIN_VERSION" "$AGENT_HEADERS" "$LIMIT_HEADERS"
   else
-    printf '{"Authorization": "Bearer %s"%s%s}\n' "$1" "$AGENT_HEADERS" "$LIMIT_HEADERS"
+    printf '{"Authorization": "Bearer %s"%s%s%s}\n' "$1" "$KEY_LIMIT_HEADER" "$AGENT_HEADERS" "$LIMIT_HEADERS"
   fi
   exit 0
 }
@@ -183,7 +190,7 @@ if [ -r "$CONFIG" ]; then
   for python in python3 python; do
     command -v "$python" >/dev/null 2>&1 || continue
     out=$("$python" -c '
-import json, sys
+import hashlib, json, sys
 try:
     data = json.load(open(sys.argv[1]))
 except (OSError, ValueError):
@@ -197,7 +204,12 @@ if isinstance(contexts, dict):
     # the MCP a credential for an endpoint the user is not pointed at.
     context = contexts.get(data.get("current_context") or "default")
     data = context if isinstance(context, dict) else {}
-print(data.get("mcp_token") or "")
+# The machine key (marked, fingerprint matching) first, else the legacy mcp_token.
+token = data.get("token") if isinstance(data.get("token"), str) else ""
+token = token.strip()
+is_machine = bool(token) and data.get("token_kind") == "machine" and data.get("token_sha256") == (
+    hashlib.sha256(token.encode("utf-8")).hexdigest()[:16])
+print(token if is_machine else (data.get("mcp_token") or ""))
 # Line two: the workspace limit, "<id> <team_items>", or nothing (whole team).
 anchor = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
 if anchor.get("limit") is True:

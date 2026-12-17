@@ -211,10 +211,11 @@ TOKEN_ENV="${PROBE_INGEST_TOKEN:-}"
 # never takes the probe CLI's token for a harness that token was not minted for.
 [ -n "$REGISTRY_ENV" ] && TOKEN_ENV="$TAP_HAS_TOKEN"
 if [ ! -f "$PLUGIN_DIR/.token" ] && [ -z "$TOKEN_ENV" ]; then
-    if [ "$SOURCE" = "codex" ] || [ -n "$REGISTRY_ENV" ]; then
+    if [ -n "$REGISTRY_ENV" ]; then
         HAS_TOKEN=""
     else
-    HAS_TOKEN=$(python3 - <<'PYEOF' 2>/dev/null || echo ""
+    HAS_TOKEN=$(TAP_GATE_SOURCE="$SOURCE" python3 - <<'PYEOF' 2>/dev/null || echo ""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -238,7 +239,16 @@ try:
     if isinstance(contexts, dict):
         active = contexts.get(data.get("current_context") or "default")
         data = active if isinstance(active, dict) else {}
-    tok = data.get("ingest_token")
+    # The CLI's capture key is Claude Code's alone (the server refuses it on Codex's route).
+    tok = data.get("ingest_token") if os.environ.get("TAP_GATE_SOURCE") != "codex" else None
+    if not (isinstance(tok, str) and tok.strip()):
+        # The CLI's machine key (`token` marked `token_kind` "machine" with its fingerprint) uploads for every
+        # agent: the recorder decides whether it may here (switched on, its own server; tap/machine_key.py).
+        key = data.get("token")
+        key = key.strip() if isinstance(key, str) else ""
+        if key and data.get("token_kind") == "machine" and data.get("token_sha256") == hashlib.sha256(
+                key.encode("utf-8")).hexdigest()[:16]:
+            tok = key
 except Exception:
     tok = None
 print("yes" if isinstance(tok, str) and tok.strip() else "")
