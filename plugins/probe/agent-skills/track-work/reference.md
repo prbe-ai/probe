@@ -345,7 +345,7 @@ gets published is an immutable **experiment version** (a manifest of its runs)
 plus results pinned as artifact versions. There is no run-level "official"
 flag; never invent one.
 
-1. `entity(view="reproduce")` on each candidate run: check question and config, that `env_ref` resolves (`missing: ["execution_record"]` = no snapshot, not reproducible), and that `code.manifest.n_pending_upload` is zero.
+1. `entity(view="reproduce")` on each candidate run: check question and config, that `env_ref` resolves (`missing: ["execution_record"]` = no snapshot, not reproducible), and that `code_snapshot.meta.n_pending_upload` is zero (no `pending_code_bytes` in `completeness.missing`; `execution_record.code.manifest.n_pending_upload` is the frozen pre-upload classification count, not remaining uploads).
 2. `entity(view="versions")` on the experiment: if a version already covers this set, do not mint a second.
 3. Present the exact experiment + asset versions and get explicit approval for that set. Metrics and exit status are not approval.
 4. `probe artifact version-add` per approved asset, then mint it with `probe version create` and a label, and report the version.
