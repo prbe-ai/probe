@@ -1,6 +1,6 @@
 ---
 name: compute-setup
-description: Registers a team's GPUs with Probe and reads them - clusters, machines, GPUs, jobs, the job queue and idle GPUs. Use when you rent or set up a GPU machine or cluster, when someone asks to register or connect GPUs, a cluster, Kubernetes, SLURM, SSH hosts or cloud machines, asks how the team's GPUs, machines or jobs are doing, wants a job queue, wants GPUs given back, kept free of new jobs or open to jobs again, or asks to stop a job running on them, theirs or someone else's.
+description: Registers a team's GPUs with Probe and reads them - clusters, machines, GPUs, jobs, the job queue and idle GPUs. Use when you rent or set up a GPU machine or cluster, when someone asks to register or connect GPUs, a cluster, Kubernetes, SLURM, Ray, SSH hosts or cloud machines, asks how the team's GPUs, machines or jobs are doing, wants a job queue, wants GPUs given back, kept free of new jobs or open to jobs again, or asks to stop a job running on them, theirs or someone else's.
 ---
 # Compute
 
@@ -28,11 +28,10 @@ Idle emails, renaming a machine, stopping its reports and removing Probe are own
 
 ## Queued jobs
 
-A run opened before its job starts reads Queued, then Pending once a queue reader sees the job waiting. For Slurm or
-Kubernetes, offer a reader (register-gpus.md step 6). For Ray, the head node's probe-node reads it with
-`PROBE_NODE_QUEUES=ray`; a Ray job names its run with `PROBE_RUN_ID` in its runtime env's `env_vars`, and is stopped
-with `ray job stop <submission id>`. Without a current, complete reader in `probe compute queue`, say Probe can't see
-that queue, never that it is empty.
+A run opened before its job starts reads Queued, then Pending once a queue reader sees the job waiting. For Slurm,
+Kubernetes or Ray, offer a reader (register-gpus.md step 6). A Ray job names its run with `PROBE_RUN_ID` in its
+runtime env's `env_vars`, and is stopped with `ray job stop <submission id>`. Without a current, complete reader in
+`probe compute queue`, say Probe can't see that queue, never that it is empty.
 
 ## Use the queue
 
