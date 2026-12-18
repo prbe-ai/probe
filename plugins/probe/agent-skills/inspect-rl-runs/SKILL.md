@@ -12,7 +12,12 @@ run → step → task → episode → rollout → sample → turn. An episode is
 rollout is one attempt; a sample is one saved row of a rollout, most rollouts have exactly one (its id is the
 `sample_id`); a turn is one model turn in a sample.
 Every run that saves samples has a Samples tab, RL or not: an eval or SFT script saves eval samples (`split` `eval`)
-the same way, and every read below takes `split`. An RL run has train samples too; read train and eval apart.
+the same way. Every read of many samples but `live` takes `split` (`reference.md` names them). Without it `episodes`
+and `step_tasks` read every split, and `list`, `stats`, `tasks`, `task_list`, `task_samples` and `curve` train
+(`list` and `task_samples`: eval on a run with no train samples), so pass `split` `eval` for an eval question. Reads
+of one sample or episode need none. `task`'s totals are always train: a task's eval totals are `tasks` with `split`
+`eval` and `task`, its eval samples or reward by step are `task_samples` or `curve` with `split` `eval`. An RL run
+has train samples too; read train and eval apart.
 Start from what is open: on the Samples tab the dashboard assistant gets `selection.step`, `selection.episode` (the
 key), `selection.branches` (the open rollout's samples, root first: "this rollout") and `selection.page_view` (the
 list on screen: its rows by name and the `query` that listed them; "these" means those rows). Elsewhere take run,

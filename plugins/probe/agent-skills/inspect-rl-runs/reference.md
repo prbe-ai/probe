@@ -3,8 +3,9 @@
 MCP: the `samples` tool, `view=` the read. CLI: a `probe` command, most in its samples group (`--json` prints the
 server's answer). SDK: a `Client` method. Arguments use the ladder's names everywhere: `run`, `step`, `split`,
 `task`, `episode` (the key), `rollout` (a running rollout's `attempt_id`, from `live`), `sample` (its `sample_id`),
-`turns` (`"a-b"`, `b` excluded). A view missing an argument it needs says which. Every read takes eval samples too:
-`split` `eval`.
+`turns` (`"a-b"`, `b` excluded). A view missing an argument it needs says which. Every read whose row below names
+`split` takes eval samples too (`split` `eval`); without it `episodes` and `step_tasks` read every split, most
+others train. `task`'s totals are train only.
 
 | Read | MCP `samples` view (arguments) | CLI | SDK |
 |---|---|---|---|
@@ -26,11 +27,11 @@ server's answer). SDK: a `Client` method. Arguments use the ladder's names every
 | Did every rollout arrive | `capture` (`run`) | `probe samples capture RUN` | `get_sample_capture(run_id)` |
 | Running now, slow, hung, failing | `live` (`run`; `state`, `hung_after`) | `probe samples live RUN` (`--failing`, `--hung`) | `list_live_rollouts(run_id)` |
 | A running rollout's turns so far | `live_turns` (`run`, `rollout`, `after`) | a live watch: `probe samples tail RUN ROLLOUT --timeout 60` streams the producer's turns until the rollout ends | `list_live_turns(run_id, rollout_id, after=)` |
-| The run's tasks | `tasks` (`run`; `split`, `where`) | `probe samples tasks RUN` | `list_sample_tasks(run_id)` |
-| One task | `task` (`run`, `task`) | `probe samples task RUN TASK` | `get_sample_task(run_id, task_id)` |
-| A task's samples | `task_samples` (`run`, `task`) | `probe samples task RUN TASK --samples` | `list_task_samples(run_id, task_id)` |
-| A task's reward by step | `curve` (`run`, `task`; `measure`) | `probe samples task RUN TASK --curve` | `get_task_curve(run_id, task_id)` |
-| One task across steps or checkpoints | `compare` (`task`, `at`) | `probe samples compare --task TASK --at RUN@step:0 --at RUN@step:40` | `compare_samples(task_id, at)` |
+| The run's tasks | `tasks` (`run`; `split`, `where`, `task` one) | `probe samples tasks RUN --split eval` | `list_sample_tasks(run_id, split=, task=)` |
+| One task (its totals: train; eval: `tasks` with `split` `eval` and `task`) | `task` (`run`, `task`) | `probe samples task RUN TASK` | `get_sample_task(run_id, task_id)` |
+| A task's samples | `task_samples` (`run`, `task`; `split`) | `probe samples task RUN TASK --samples --split eval` | `list_task_samples(run_id, task_id, split=)` |
+| A task's reward by step | `curve` (`run`, `task`; `measure`, `split`) | `probe samples task RUN TASK --curve --split eval` | `get_task_curve(run_id, task_id, split=)` |
+| One task across steps or checkpoints | `compare` (`task`, `at`; `split`) | `probe samples compare --task TASK --at RUN@step:0 --at RUN@step:40` (`--split`) | `compare_samples(task_id, at, split=)` |
 | Weight versions | `weights` (`run`) | `probe samples weights RUN` | `list_weight_versions(run_id)` |
 | Best checkpoint | `best_checkpoint` (`run`, `metric`; `mode`) | `probe checkpoint best RUN --metric KEY` | `get_best_checkpoint(run_id, metric)` |
 | Per-rollout metrics | `points` (`run`; `metric`, `split`, `by`; or `sample`) | `probe samples points RUN --key KEY` | `get_sample_point_series(run_id, key)`, `get_sample_points(sample_id)` |
