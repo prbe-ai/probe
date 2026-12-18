@@ -99,6 +99,9 @@ DELIVERY_CAPS = frozenset({Cap.OUTBOX_JOURNAL, Cap.SDK_RELAY, Cap.SDK_RELAY_STRE
 #: refuses them `sandboxed`, and the SDK process moves to a service of its own (`handoff.check_own_service_first`,
 #: `handoff.request`). Here, not in `handoff`, so the service's policy reads it without loading the SDK's client door.
 FENCED_SDK_METHODS = frozenset({"api.call", "files.hash", "credentials.hold", "outbox.drain", "box.watch"})
+#: The first SDK that moves a sandboxed job to a Probe service of its own (12-13 PR1a); a `sandboxed` refusal of an
+#: older one names the upgrade (plan anthrogen-reports-12-17 D1).
+FENCED_SDK_MIN_VERSION = "0.857.0"
 
 
 class ServiceRole(_StrEnum):
