@@ -224,7 +224,7 @@ child (a hand-off always gets one), but that export dies at the machine boundary
 | Launcher | id + epoch + token | the package |
 |---|---|---|
 | Modal | `secrets=[modal.Secret.from_local_environ(["PROBE_RUN_ID", "PROBE_RUN_EPOCH", "PROBE_TOKEN"])]` (never a literal: the snapshot uploads this script) | `modal.Image.debian_slim().pip_install("probe-research")` |
-| Ray | `runtime_env={"env_vars": {...}}`, the same three (Ray's dashboard shows them: only ever a run's own token) | `runtime_env={"pip": ["probe-research"]}` |
+| Ray | `probe exec -- ray job submit ... -- python train.py` writes all three into the job's `runtime_env` (merged into `--runtime-env-json` / `--runtime-env`; only ever a run's own token: Ray's dashboard shows it). `submit_job` from Python: `runtime_env=probe.ray.job_runtime_env({...})` under `probe exec --detached-launcher`. In the driver, `ray.init()` before `probe.init()` (Ray's SIGTERM handler replaces Probe's otherwise) | `runtime_env={"pip": ["probe-research"]}` |
 | Slurm | `sbatch --export=ALL,PROBE_TOKEN,PROBE_RUN_ID=...,PROBE_RUN_EPOCH=...` | the venv the job activates |
 | SkyPilot | `probe exec` around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install probe-research` |
 | Docker / k8s | `-e PROBE_TOKEN -e PROBE_RUN_ID=...` / `env:` on the pod | the image |
