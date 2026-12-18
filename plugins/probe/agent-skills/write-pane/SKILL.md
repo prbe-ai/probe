@@ -84,7 +84,9 @@ slug.
 - `half` width by default; `--width full` only for a wide image grid or a long timeline.
 - One view for every run: push it once to the project or experiment with `--shows-on each_run`,
   never a copy per run.
-- Pin rarely (`probe pin add`, `--pin`): only what a person looks for first. Never from a script.
+- Pin rarely (`probe pin add`, `--pin`): only what a person looks for first. Never from a script. Pin or unpin
+  a run or experiment only when the person asks: `probe pin add --run <id>` (or `--experiment <id>`),
+  `probe pin rm` the same.
 
 ## More
 
