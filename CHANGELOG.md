@@ -1,5 +1,85 @@
 # Changelog
 
+## 0.945.0
+
+- **A sandboxed job on an old SDK is told to upgrade.** When the Probe service refuses a sandboxed job whose Probe
+  SDK is older than 0.857.0, the message now says so and names the fix: upgrade probe-research in the job's
+  environment.
+- **`probe run resume RUN --print --json` works.** A `--json` after RUN and before the program is Probe's own, so
+  the exports print as JSON; `--json` after the program's first word still goes to the program.
+- **`notes=` is a named argument of `Client.run` and `probe.init`.** It is set when the call creates the run; a
+  job that joins a run (`PROBE_RUN_ID`) leaves its notes alone.
+- **`--fields run_epoch` and `--fields epoch` point to `write_epoch`.** `PROBE_RUN_EPOCH` is the run's
+  `write_epoch`, and the `exec` and `run resume` help now say so.
+- **probe-node lists a Ray cluster's machines.** On the Ray head, the Ray reader also reads the state API's node
+  list and sends the cluster's ALIVE GPU nodes (name, address, GPU count, accelerator type) as its machine list, with
+  the nodes DEAD in the last hour and Ray's reason word for each, never Ray's free-text message; it resends as soon
+  as a node comes or goes. A worker Ray's autoscaler scaled down now reads released in Probe instead of silent.
+- **probe-node reports the machine's own addresses** (up interfaces, no loopback or link-local, at most 32) in its
+  inventory, so a Ray node, which Ray names by address, is matched to the machine's node. Needs a server with
+  migration 0643 (an older one refuses the field).
+- **probe-node reads a Ray cluster's jobs.** `PROBE_NODE_QUEUES=ray` on a Ray head node reads its dashboard API
+  (`PROBE_NODE_RAY_DASHBOARD`, default `http://127.0.0.1:8265`; Ray 2.58+): every job whose runtime env names
+  `PROBE_RUN_ID`, its hex job id, and the GPUs a pending placement group asks for, so a Ray job waiting for GPUs reads
+  Pending. Only `PROBE_RUN_ID` leaves the machine, never the entrypoint or another env var. A worker node, where no
+  dashboard answers, stays quiet; with Ray's token auth it sends `RAY_AUTH_TOKEN` (or Ray's token file). A Ray worker
+  process now reports as its title (`ray::RayTrainWorker`) instead of `python3.12`.
+- **`probe compute job stop` refuses a Ray job's GPU job,** naming `ray job stop <submission id>`, as it does for
+  Slurm, SkyPilot and Kubernetes; `probe compute job show` names the Ray job,
+  and `probe compute node` shows a Ray worker no run matched as `Ray job <id>`, not `untracked`.
+- **probe-node sends `PROBE_AGENT_SESSION`,** the session `probe exec` forwards into a job, so a GPU process it
+  launched names its agent session.
+- **A results uploader stuck on a frozen home folder is said, not silent.** The Probe service now watches each run-data
+  upload it starts on its own timer: one that has not begun sending 60 s after its start (a network home that stopped
+  answering while it loaded) is left to resume by itself, never stopped or doubled, and told: a waiting `finish()`
+  prints one line ("its results are waiting to send: the home folder Probe runs from has not answered since 14:02"),
+  `probe status` shows "results waiting", the service log says when it began sending and how late, and one
+  diagnostic report per freeze goes to the Probe team (filesystem type only; `PROBE_TELEMETRY=off` sends none).
+- **`finish()` no longer blames a run handle for an earlier attempt's refused writes.** The server now counts a
+  superseded attempt's refused writes on the run; a handle with no write epoch skips those, and the message says the
+  server "did not store" the points instead of "accepted and then did not store" them.
+- **Two computers sharing one home folder never reach each other's Probe service.** The service no longer also
+  listens at the home's shared `~/.local/state/probe/service/service.sock` (a door kept for clients from before
+  0.285.0, which no device in use runs), and clients no longer fall back to it. A computer whose own service is
+  not running now starts its own instead of reaching another computer's, so its sign-in, runs and `probe whoami`
+  are its own, not refused as "sandboxed". A leftover lock or update barrier in that folder is never read again.
+- **`probe compute connect` finds Ray clusters.** With `ray` on your PATH it reads the cluster `RAY_ADDRESS` points
+  at (its dashboard's node list, read-only; `RAY_AUTH_TOKEN` honored and never shown) and checks each node over ssh as
+  it does ssh hosts: `--target ray@<cluster>` then installs probe-node on every node it reached, head first, with the
+  head reading Ray's queue (`PROBE_NODE_QUEUES=ray`). A `ray up` config in the folder you run it from becomes its own
+  `ray@<cluster_name>` target: connecting it adds probe-node to the YAML's head and worker setup commands, so every
+  node Ray starts, autoscaled ones too, reports. Your YAML's comments and lines stay; the token sits in a 0600 file
+  Ray copies to the nodes and is never written into the YAML or printed. `probe compute disconnect` takes Probe's
+  lines out again and deletes the token file.
+- **KubeRay clusters can show Ray's waiting jobs.** A Kubernetes cluster serving `rayclusters.ray.io` says so in its
+  plan, and `--kuberay-queue` turns on the queue reader with `queue.rayClusters`, as the values file did by hand.
+- **`probe compute idle` lists stalled GPUs.** A `gpus_stalled` alert (GPUs a job holds at near 0% use) shows in the table as "GPUs held near 0%", followed by one line naming the GPUs and the run or Slurm job holding them.
+- **`probe exec -- ray job submit` forwards the run into the job, and `ray job stop` reads `canceled`.** Ray never copies the submitter's environment to the driver or its workers, so every team had to hand-build a `--runtime-env-json`. `probe exec` now writes `PROBE_RUN_ID`, `PROBE_RUN_EPOCH`, the run's own token (never an SDK key or login: Ray's dashboard shows the job's env) and `PROBE_BASE_URL` off the default server into the job's runtime_env: appended before the entrypoint, merged into a `--runtime-env-json` you pass (either spelling), or read from a `--runtime-env` YAML file and replaced by the merged JSON. A runtime_env that already names a different `PROBE_RUN_ID` is refused before anything is submitted. Also through `python -m ray`, `uv run ray` and `uvx ray`; `ray submit` (the cluster launcher) keeps the printed hint. For `JobSubmissionClient.submit_job`, `probe.ray.job_runtime_env(base)` returns the same merged runtime_env (it never imports Ray). A SIGTERM from Ray's job supervisor to a Ray Jobs driver, or a process under it, now closes the run `canceled` instead of `failed`; Ray's workers and launchers inside the job keep their verdicts.
+- **A home folder that stops answering no longer freezes Probe's service or a job's `finish()`.** On a cluster whose
+  shared home (NFS) went quiet, the background service stopped answering (`probe status` read "unreachable") and a
+  job's `finish()` waited until the home came back (127 s in our test). Now the service answers throughout, using the
+  safe value for any setting it could not read in time, and `finish()` closes the run on its own time limits.
+- **Agents make a pane only when the researcher asks for one.** The write-pane skill opens with it; overview-visuals offers a pane instead of making one.
+- **Reading many small files no longer slows training when `.probeignore` is set.** Probe checked each
+  file's folders against the disk on every open, which on a network drive (NFS) added up to minutes per
+  pass over thousands of shard folders. Now a file costs about two quick checks the first time it is
+  opened, and usually none after that. Links and files that don't exist yet are still checked on every
+  open, and so are the files of a run that opens more than 65,000 different ones. The same files are
+  recorded and left out as before.
+- **A frozen home no longer reads as a service bug.** When a read the background service needs before an automatic
+  report (its config, a consent check) does not finish in time, the report now waits for the next pass (one log line
+  for the whole freeze, one when the reads answer again) instead of raising out of its task, which the service's loop
+  handler counted as a `service_error` ("keeps hitting errors"). Nothing is dropped: the report goes out once the
+  home answers.
+- **A frozen home after `probe update` no longer reads as a service bug.** When the check that follows a person's
+  Update cannot read the install or the installed version in time, it now tries again later (after 1, 5 and 15
+  minutes, then hourly; at once when another Update ends meanwhile) until it can, with one log line for the whole freeze and one when the reads answer again,
+  instead of raising out of its task, which the service's loop handler counted as a `service_error` ("keeps hitting
+  errors"). Nothing is decided from a read that did not answer, and the update's follow-up still runs once it does.
+  Two smaller fixes of the same kind: a hung drop folder is looked at again as soon as its stuck look ends (one
+  thread for the whole hang, one log line) instead of only at its next change, and stopping a leftover update child
+  whose identity cannot be read in time sends nothing and says it is still running.
+
 ## 0.944.0
 
 - **A resumed run says when it may have dropped new metrics.** When the run's metric list cannot be read after a reopen,
