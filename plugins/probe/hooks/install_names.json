@@ -10,7 +10,8 @@
         "daemon": "probe-research-daemon",
         "tap": "probe-research-tap",
         "shim": "probe-hooks",
-        "shim2": "probe-hooks-2"
+        "shim2": "probe-hooks-2",
+        "shim3": "probe-hooks-3"
       },
       "mcp_key": "probe-research",
       "setup_command": "probe-research-setup",
@@ -33,7 +34,8 @@
         "daemon": "probe-daemon",
         "tap": "probe-tap",
         "shim": "probe-hooks",
-        "shim2": "probe-hooks-2"
+        "shim2": "probe-hooks-2",
+        "shim3": "probe-hooks-3"
       },
       "mcp_key": "probe",
       "setup_command": "probe-setup",

@@ -40,6 +40,14 @@
       "type": "plugin",
       "source": "./plugins/probe-hooks-2",
       "description": "Probe's hook proxy, version 2: every hook event waits at most a few seconds on the Probe service. Its files never change."
+    },
+    {
+      "id": "probe-hooks-3",
+      "name": "probe-hooks-3",
+      "displayName": "Probe hooks",
+      "type": "plugin",
+      "source": "./plugins/probe-hooks-3",
+      "description": "Probe's hook proxy, version 3: hands each hook event to this computer's own Probe service. Its files never change."
     }
   ]
 }

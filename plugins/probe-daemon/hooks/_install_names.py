@@ -20,7 +20,7 @@ from pathlib import Path
 NAMES_FILE = Path(__file__).with_name("install_names.json")
 OLD = "old"
 NEW = "new"
-_ROLES = ("tracking_plugin", "daemon_plugin", "tap_plugin", "shim_plugin", "shim2_plugin")
+_ROLES = ("tracking_plugin", "daemon_plugin", "tap_plugin", "shim_plugin", "shim2_plugin", "shim3_plugin")
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,8 @@ class Identity:
     shim_plugin: str
     #: The v2 hook shim (`probe-hooks-2`): one name in every identity, like `shim_plugin`.
     shim2_plugin: str
+    #: The v3 hook shim (`probe-hooks-3`, machine-key-binding N6): one name in every identity, like `shim_plugin`.
+    shim3_plugin: str
     mcp_key: str
     setup_command: str
     rules_begin: str
@@ -48,8 +50,13 @@ class Identity:
 
     @property
     def plugins(self) -> tuple[str, ...]:
-        """The plugins that ship from this identity's marketplace (both frozen shims included)."""
-        return (self.tracking_plugin, self.daemon_plugin, self.tap_plugin, self.shim_plugin, self.shim2_plugin)
+        """The plugins that ship from this identity's marketplace (every frozen shim included)."""
+        return (self.tracking_plugin, self.daemon_plugin, self.tap_plugin, *self.shim_plugins)
+
+    @property
+    def shim_plugins(self) -> tuple[str, ...]:
+        """Every frozen hook shim's plugin, oldest generation first (`probe-hooks`, `-2`, `-3`)."""
+        return (self.shim_plugin, self.shim2_plugin, self.shim3_plugin)
 
     @property
     def rules_begin_prefix(self) -> str:
@@ -133,6 +140,7 @@ def _make_identity(key: str, row: dict) -> Identity:
         tap_plugin=plugins["tap"],
         shim_plugin=plugins["shim"],
         shim2_plugin=plugins["shim2"],
+        shim3_plugin=plugins["shim3"],
         mcp_key=row["mcp_key"],
         setup_command=row["setup_command"],
         rules_begin=row["rules_begin"],
