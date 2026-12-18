@@ -154,6 +154,11 @@ the run's interruption says `preempted` only with the cloud's notice on record. 
 machine closes it `canceled` (reason `stopped`). A SIGTERM handler installed before `probe.init()` runs first.
 `log()` queues to local disk; rows go out every `PROBE_SEND_INTERVAL_SEC` (5 s), so the page trails by that much.
 
+## SEND A RUN'S DATA BEFORE `finish()`:
+A job with a run token sends everything (metrics, images, samples, files) from its own run before `probe.finish()`,
+never from a timer or script started later: once the run has finished and its outbox is sent, the token ends and
+later sends are refused. An uploader started before `finish()` keeps the token open until it is done.
+
 ## UPLOAD ONLY WHAT A RERUN NEEDS:
 
 Before the first run in a folder, write a `.probeignore` there (gitignore syntax; `!` re-includes) so the code
