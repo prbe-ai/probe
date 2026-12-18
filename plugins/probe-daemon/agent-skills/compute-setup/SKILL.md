@@ -28,8 +28,10 @@ Idle emails, renaming a machine, stopping its reports and removing Probe are own
 ## Queued jobs
 
 A run opened before its job starts reads Queued, then Pending once a queue reader sees the job waiting. For Slurm or
-Kubernetes, offer a reader (register-gpus.md step 6). Without a current, complete reader in `probe compute queue`,
-say Probe can't see that queue, never that it is empty.
+Kubernetes, offer a reader (register-gpus.md step 6). For Ray, the head node's probe-node reads it with
+`PROBE_NODE_QUEUES=ray`; a Ray job names its run with `PROBE_RUN_ID` in its runtime env's `env_vars`, and is stopped
+with `ray job stop <submission id>`. Without a current, complete reader in `probe compute queue`, say Probe can't see
+that queue, never that it is empty.
 
 ## Use the queue
 
