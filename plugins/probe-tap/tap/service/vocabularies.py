@@ -317,11 +317,34 @@ class BackgroundState:
     RUNNING = "running"  # this service's child for it runs already
 
 
+class StallCause:
+    """Why a drain the service started has not begun sending (G1b): `outbox.drain`'s `stuck.cause`, the
+    `background` report's `facts.cause` and `service.status`'s `background.stuck.cause`."""
+
+    HOME_FROZEN = "home_frozen"  # the folder its code loads from did not answer: it waits for the home
+    START_HUNG = "start_hung"  # that folder answers: its start hangs on something else
+
+
+class DrainEnded(_StrEnum):
+    """How a stuck drain stopped being stuck (G1b): the `background` recovery report's `facts.ended` (the server's
+    `app/ops/diagnostics/notify.py` `DrainEnded`)."""
+
+    TOOK_LEASE = "took_lease"  # it began sending
+    EXITED = "exited"  # the stuck one ended (or its waiting start's fork failed)
+    STARTED = "started"  # its start waited on its interpreter, and only its fork returned
+
+
+#: `outbox.drain`'s answer field, present while a drain of that folder is stuck: `{cause, since}` (epoch s).
+STUCK_FIELD = "stuck"
+
+
 class BackgroundRefusal:
     """`{accepted: false, reason}`: nothing started; the journal waits for the next ask."""
 
     SANDBOXED = "sandboxed"  # an older service's refusal of a fenced caller (outbox.drain and box.watch are served now)
-    BUSY = "busy"  # this service runs as many as it takes, or the lease was blocked by a paused check
+    #: Nothing started by this answer (at its limits, the lease blocked by a paused check, no thread for its start, or
+    #: a check not done in time): the next ask tries again.
+    BUSY = "busy"
     FAILING = "failing"  # a child for it exited at its start lately
     STOPPING = "stopping"  # this service is on its way out
     UNUSABLE = "unusable"  # the folder or interpreter named is not this user's to run
