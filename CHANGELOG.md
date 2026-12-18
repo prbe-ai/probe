@@ -1,5 +1,58 @@
 # Changelog
 
+## 0.947.0
+
+- **A computer on a shared home can be off on its own.** The service's retired mark is now one per computer
+  (`retired-<machine key>.json` beside its service folder), so one computer's refused login no longer stops, or is
+  cleared by, another computer sharing the home folder. A new `uninstalled_here` mark keeps Probe off on this
+  computer until a person signs in here (`probe login`, or the setup's sign-in). No background key save, accepted
+  call or later refusal ends it, and the sign-in drops the hook events queued while it was off. `probe status` and
+  `probe doctor` say so. A retired
+  computer on a shared home keeps the per-home keeper timer, and its hook runner no longer trips the hook breaker.
+- **`--help` and `--version` work inside a sandbox that cannot reach Probe.** `probe --version` is answered
+  at once, with no service. When no service can print a command's help (a Codex sandbox that may not write
+  Probe's drop folder exited 69), it is printed here by a local copy of the CLI that writes nothing; Probe's own
+  parser decides what is help, so `notes delete --note --help` and `exec -- prog --help` are never taken for it.
+  A sandboxed agent's `<command> --help` is served for any command, and a command the sandbox fence refuses now
+  says that refusal instead of "your sandbox blocked local sockets". `probe doctor --send` records whether its
+  caller may write the drop folder.
+- **Probe's own note writes keep your checked-out copy current.** After `probe notes edit`, `append` or
+  `write` (or a queued one that lands later), a checked-out copy with no unsent edits is updated to the new
+  version, so the next `--old` copied from it matches. A copy with unsent edits is left for `probe notes push`.
+  When `--old` matches nothing and your copy is behind, the error names the copy's path and both versions.
+- **A manifest with a wrong row queues nothing.** `probe artifact add --from-manifest` checks every row first,
+  with the same request rules the upload uses (a `span` that is no id, a `kind` on a project file, a `step` that
+  is no number), and lists each wrong row's line, field and why; fix them and run it again. Before, the good
+  rows were queued and a rerun queued them a second time. A run row with a `uri` and a `path` needs that file
+  there too, and a manifest rewritten while it runs changes nothing: the rows checked are the rows
+  queued. A file deleted while the
+  manifest runs still fails only its own row.
+- **Every paged command names its whole next command.** `run list`, `project list`, `experiment list`, `paper list`,
+  `paper find`, `commits`, `source/dataset/checkpoint list`, `decision list`, `notes find` and the `samples` lists
+  print `more ...: probe <the same command> --cursor <c>` with every filter you gave, and their JSON carries
+  `next_command` beside `next_cursor` (still plain JSON). Words are read the way the command reads them, so a
+  `--grep` of `--cursor` stays a search. A `--base-url` is repeated without its `user:password@`, otherwise as you typed it.
+  `probe -- run list` and `probe run -- list` name their next command too.
+  `experiment list` refuses its own cursor when it is sent with other filters.
+- **`browse(runs)` counts your session's hidden runs for the whole list on page 1 only.** A later page says
+  nothing, rather than a count that covers rows before it. If the count's read fails, the failure is logged.
+- **`paper find` keeps each page inside `--token-budget`.** The `next_command` is now counted with the page.
+- **`commits --fields` keeps the next page.** `cursor` and `next_command` stay in the answer whatever fields you
+  pick, until the last page.
+- **`probe episodes` is now `probe samples`, in the Samples tab's words.** `probe samples list` lists a run's
+  samples and `probe samples show` opens one (they were `episodes branches` and `episodes branch`); `probe samples
+  episodes` lists a step's episodes (was `episodes list`); every other command keeps its name. The MCP tool
+  `episodes` is now `samples`, its views `list`, `show`, `episodes` and `task_samples` and its argument `sample`.
+  The SDK's sample names (`list_samples`, `get_sample`, `get_sample_turns`, …) are the main ones again. The old
+  names keep working for one release, each saying its new name (`probe episodes …` on stderr, the SDK as a
+  `DeprecationWarning`); the MCP tool is the exception: a call to `episodes` is refused with the `samples` call
+  to make instead.
+- **A job no longer fails with "the Probe service is not running here (silent)" while the service is still starting.**
+  On a slow shared home the machine's Probe service can take several seconds to answer after it opens its socket;
+  the SDK now waits for it once, inside that start, instead of giving up after 2 seconds and refusing every call for
+  30 seconds. Inside a Slurm job or a pod, a machine service that hung is left at the next call for a Probe service
+  of the job's own, and the call that timed out is never sent twice.
+
 ## 0.946.0
 
 - **The Probe daemon describes the projects it creates.** When a chat's ML work needs a new project, the daemon now gives it a one-line description of what the work is, written so the next agent can find it. It still never rewrites a project's description afterwards (`project set` / `project patch --description` stay refused), and a create queued while Probe is unreachable keeps the description.
