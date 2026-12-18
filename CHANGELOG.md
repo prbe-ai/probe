@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.950.0
+
+- **An eval-only run's empty `samples tasks`, `stats` or `export` now says to add `--split eval`.** These reads keep
+  the train split by default, so on a run whose samples are all eval they answered an empty table (or wrote 0 rows)
+  with no hint; the MCP's `samples` views `tasks` and `task_list` add the same `split_note`.
+
 ## 0.949.0
 
 - **`track-work/reference.md` and `probe run reproduce --help` now point reproducibility checks at `code_snapshot.meta.n_pending_upload` instead of `execution_record.code.manifest.n_pending_upload`.** The execution record's `code.manifest.n_pending_upload` is a frozen pre-upload classification count hashed into `env_ref`, whereas `code_snapshot.meta.n_pending_upload` and `completeness.missing` (`pending_code_bytes`) reflect what actually survived upload.
