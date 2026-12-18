@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.946.0
+
+- **The Probe daemon describes the projects it creates.** When a chat's ML work needs a new project, the daemon now gives it a one-line description of what the work is, written so the next agent can find it. It still never rewrites a project's description afterwards (`project set` / `project patch --description` stay refused), and a create queued while Probe is unreachable keeps the description.
+- **`--include` help names `superseded`.** `probe episodes` commands that take `--include` now say it can add
+  superseded rows (an older copy a newer attempt replaced) as well as dropped and rewound ones.
+- **`probe exec` warns when a Kubernetes job would join another run.** Before `kubectl apply -f` or
+  `kubectl create -f` submits, `probe exec` reads the manifest and says when its pods take `PROBE_RUN_ID` from an
+  env entry or Secret that names a different run (a copied Job, an old Secret), and which one to fix. The submit
+  still goes on, and the check never holds it up more than 10 seconds. `kubectl --context X -n Y apply -f
+  job.yaml` is now recognised as a submit too, and a job refused for joining an ended run says its Secret may
+  still carry the old run.
+- **Pin a run or experiment for the whole team by its id alone.** `probe pin add --run <id>` and the new `--experiment <id>` find the item's project themselves, and `probe pin rm --run <id>` / `--experiment <id>` unpin it with no pin id. Agents pin or unpin a run or experiment only when the person asks. These never wait in the outbox: with Probe unreachable they say so and exit 1. The SDK adds `ExperimentPinView` and `Client.remove_item_pin`.
+- **Writes a finished job left waiting now send.** When a job's pod died with writes still queued, a later
+  pass could mark them as waiting for another process and nothing ever looked again, so they sat on the disk
+  for good. Probe now looks again after 5 minutes: the background service, and the next write of any other
+  job on that machine, send them with the key the job saved beside them. A job's own writes are still sent
+  first. Writes the server turns down (from an older attempt of the run) are set aside as usual, so the queue
+  empties either way. Writes nobody on the machine can send no longer start a new process every 15 minutes.
+- **Project previews are gone from the CLI, the SDK, the daemon and the skills.** The `write-preview` skill and
+  the chat rules line that pointed to it are removed, and the daemon's writer no longer writes a project's canvas
+  preview or any pane. `probe pane push --preview` and `probe pane preview show|checkout|clear` stay hidden for one
+  release: each says "project previews were removed", sends nothing and exits 1. The SDK's `get_preview`,
+  `set_preview`, `clear_preview`, `require_project_previews` and `is_preview=` are removed. The panes view in Probe's
+  MCP no longer reports a preview.
+- **Code snapshots stop withholding ML code that says `token`.** A protein alphabet, a token embedding or a
+  test's token hash no longer looks like a key. Only a name that ends in an ML word (`token_ids`, `token_emb`) is
+  let off: a key that ends in another word (`TOKEN_AUTH`, `TOKEN_HF`), or in `token` with a value that mixes
+  letter cases or digits (`GITHUB_TOKEN`, `BOT_TOKEN_2`), still keeps its file out. A withheld file now names the lines that looked like a key (never the value), and a snapshot no
+  longer picks up another run's Probe outbox sitting in the folder.
+
 ## 0.945.0
 
 - **A sandboxed job on an old SDK is told to upgrade.** When the Probe service refuses a sandboxed job whose Probe
