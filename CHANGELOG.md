@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.944.0
+
+- **A resumed run says when it may have dropped new metrics.** When the run's metric list cannot be read after a reopen,
+  the resume guard still drops every value at or below the resume step, and now counts them as lost
+  (`metric_points`), so the run's close shows them instead of reading as fine.
+- **A resumed run never writes back into the earlier attempt's steps.** After an eval kept at an older step, a
+  `log()` without a step continues above the resume step, and a `log()` that joins a `commit=False` row is checked at
+  that row's step.
+
 ## 0.943.0
 
 - **Every request this computer makes with its machine key now names the computer.** The daemon, the Probe service, the local MCP and every other request the CLI builds by hand send this computer's id with the key, and the hosted MCP passes each caller's own id on, so Probe can take a machine key only from the computer that signed in. A key copied from another computer now gets one line, once per key on this computer: "Probe: this computer is not signed in ... Run `probe login` here". `probe setup` says why a refused computer was not added, and `probe doctor` says when this computer has no saved machine id.
