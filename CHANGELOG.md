@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.952.0
+
+- `probe samples tail` now counts as a write: it asks a running rollout's producer to send its turns, a watch
+  the server stores. A chat with Probe in `read` no longer starts one; with Probe `on` or inline it works as before.
+
 ## 0.951.0
 
 - **`probe artifact add --from-manifest` accepts `--async` and refuses root `--sync`.** Passing `--async` (before or after the subcommand) now queues as documented instead of exiting 2, while `--sync` is refused in both positions because manifest imports always queue to the outbox.
