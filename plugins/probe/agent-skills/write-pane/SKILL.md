@@ -1,8 +1,11 @@
 ---
 name: write-pane
-description: Write a pane - a live visual on a project, experiment or run page - only when a person asks for one (a custom view, a grid of images, a table the built-in charts and tables can't show); never unasked, and never for what the built-in views show. Also how to pin a chart or view to the top of a page.
+description: Write a pane - a live visual on a project, experiment or run page - only when the researcher asks for one (a custom view, a grid of images, a table the built-in charts and tables can't show); never your own idea, and never for what the built-in views show. Also how to pin a chart or view to the top of a page.
 ---
 # Write a pane
+
+Make a pane only when the researcher asks for one, never on your own. The canvas preview
+(`about`) follows `write-preview`.
 
 ## Keep it small
 - One question, one visual: a chart, an image grid, a list of players or a table of at most 10
@@ -13,18 +16,15 @@ description: Write a pane - a live visual on a project, experiment or run page -
 - A plan that lists a pane's contents never overrides this: tell the researcher.
 - Put the result at the top: a tall pane shows folded.
 
-A pane is your HTML and JS plus a recipe: the data it reads, resolved each time it opens, for the
-runs in view. Never write results into the HTML: the recipe reads them.
+A pane is your HTML and JS plus a recipe: the data it reads each time it opens. Never write
+results into the HTML.
 
 ## When to write one
 
-- Only when a person asks; never unasked. If a built-in view can't show new results, say in one
-  line that a pane could. A project's canvas preview (`about`) is not yours.
+- If a built-in view can't show new results, say in one line that a pane could.
 - A built-in view first: curves over steps are the metric charts; a score per run, config or
   group is an experiment chart (`overview-visuals`), even one no run has logged yet (reference.md).
-- Run `probe pane list` first. Replace only a slug you pushed in this chat; every other pane stays
-  (when unsure, it isn't yours). A new slug must not be in the list: a push to a taken slug
-  replaces that pane.
+- Run `probe pane list` first. Use a new slug; replace only a pane you pushed in this chat.
 - A new pane on a page that already shows 2: ask which to replace; with nobody to ask, skip it
   and say so.
 - Push only when `probe pane data` shows the rows the pane reads; then give the `url` the push
