@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.948.0
+
+- **`probe uninstall` on a shared home folder turns Probe off on this computer only.** When another computer uses
+  the same home folder (its recent use, its key in Probe's config, or its device file), the uninstall no longer
+  refuses: it sends this computer's own queued writes, marks Probe off here, revokes only this computer's own key
+  (never the device row or the keys the computers share), removes that key from the config and stops this
+  computer's service. The CLI, the coding agents' setup, the keeper timer and Probe's files stay for the other
+  computers. `probe login` here turns it back on; `probe uninstall --force` still removes Probe for every computer
+  on the home. `--json` says `"scope": "this_computer"`. A computer that left this way no longer counts as a user
+  of the home, so the last one's uninstall removes Probe as before.
+- **Finding a Ray cluster trusts the same certificates as every other Probe connection.** A cluster behind a
+  company certificate (`REQUESTS_CA_BUNDLE`, `SSL_CERT_FILE`) is now reached instead of failing its TLS check.
+- **An upload with a job's run token is no longer cut off by the job's end.** A `probe` upload command or SDK
+  client that writes with a run token keeps the token working until its own writes are stored, even when the job
+  calls `finish()` first. Before, the job's end switched the token off and a still-queued upload was refused for
+  good. On a Probe server without this yet, nothing changes.
+- **A queued write refused because its run token ended is said once, not held.** It is no longer held as a
+  sign-in problem or sent again: it is counted on the run, listed by `probe outbox status`, and Probe says once how
+  to send it again with a new token (`probe run token <run>`).
+- **`probe samples points` and `samples episode` refuse `--sample A --branch B`.** `--branch` is `--sample`'s hidden
+  old name; given both with different ids, the command used to read `A` and drop `B` without a word.
+
 ## 0.947.0
 
 - **A computer on a shared home can be off on its own.** The service's retired mark is now one per computer
