@@ -64,6 +64,9 @@ class Cap:
     #: The v2 shim (`probe-hooks-2`) sends `wait_ms`, `budget_ms`, `cut` and acks receipts only to a
     #: service whose hello lists this (SHIM-V2 §3; `hook_shim.CAP_SHIM2`, its twin).
     HOOKS_PROXY_SHIM2 = "hooks.proxy.shim2"
+    #: This service writes a Mac's own hint (`entry.write_host_key`) the v3 shim (`probe-hooks-3`) finds its folder
+    #: by; a move to v3 needs it (machine-key-binding N-D11).
+    HOOKS_PROXY_SHIM3 = "hooks.proxy.shim3"
 
 
     #: The service drains outbox journals with its own code (plan D8): `outbox.drain`
@@ -89,7 +92,7 @@ class Cap:
 
 
 CAPS = frozenset({
-    Cap.ACTION_SANDBOX, Cap.HOOKS_PROXY, Cap.HOOKS_PROXY_V2, Cap.HOOKS_PROXY_SHIM2,
+    Cap.ACTION_SANDBOX, Cap.HOOKS_PROXY, Cap.HOOKS_PROXY_V2, Cap.HOOKS_PROXY_SHIM2, Cap.HOOKS_PROXY_SHIM3,
     Cap.OUTBOX_JOURNAL, Cap.SDK_RELAY, Cap.SDK_RELAY_STREAM, Cap.MESSAGE_PARTIAL, Cap.SDK_FENCED,
     Cap.DROP_BODIES,
 })
