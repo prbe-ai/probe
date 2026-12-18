@@ -162,6 +162,11 @@ dependency files (lockfiles, `pyproject.toml`, `Cargo.toml`). Leave out what tho
 caches), data and checkpoints (link them instead), other projects and earlier outputs. Update it when the run
 starts using something new.
 
+A file whose contents look like a key is withheld whole; the run's warning names the file and its lines, never
+the value. Move a real key on those lines to an environment variable. If a named line holds no key, tell the
+person and send the file's rule and line with `probe feedback send`; do not rename, reword or `.probeignore` code
+to get past the check.
+
 ## THE ONE RULE:
 
 **A process that emits telemetry must itself be configured to emit it.** A parent's config never reaches a
