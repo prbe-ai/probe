@@ -1,5 +1,69 @@
 # Changelog
 
+## 0.949.0
+
+- **`track-work/reference.md` and `probe run reproduce --help` now point reproducibility checks at `code_snapshot.meta.n_pending_upload` instead of `execution_record.code.manifest.n_pending_upload`.** The execution record's `code.manifest.n_pending_upload` is a frozen pre-upload classification count hashed into `env_ref`, whereas `code_snapshot.meta.n_pending_upload` and `completeness.missing` (`pending_code_bytes`) reflect what actually survived upload.
+- **A frozen home no longer stops the Probe service.** On a home folder served over NFS whose server stopped
+  answering, one line the service wrote to its log held the whole service for the freeze, and after a minute
+  it stopped itself (losing what it was tracking, such as a stuck-upload alert). Log lines are now written by
+  a thread of their own and reach `service.log` once the home answers again; the service's checks of its
+  socket and drop folders, and the saving of its update state, also run off its main loop. Changes seen during the freeze are still acted on after.
+- **`probe run resume` takes over a run that still reads running.** It no longer refuses an open run up front: it
+  first sends what the old attempt left queued on this machine, then picks the checkpoint (so one that queued
+  write carried counts for `--checkpoint latest`; `latest` also waits for this run's checkpoint files still
+  uploading from this machine, and refuses, naming them, if they are still uploading when the wait ends), then
+  takes the run over once no writer beats (up to 300 s, one
+  line on stderr). If a writer still beats after that, the refusal says when the server can hand the run over and
+  gives the `probe run end` command; if the run completed meanwhile, nothing is reopened or hidden. It still refuses
+  up front a run whose current attempt no writer has joined yet (a job an earlier resume launched may still be
+  queued), told apart from a legacy run (an older SDK, `heartbeat=False`) by the run's `liveness_protocol`; a legacy
+  run is left to the server's own takeover rules, and a server that does not say is refused rather than guessed. It also refuses any open run on a server too old to check the run is unchanged at hand-over.
+  The checkpoint is downloaded once, after the takeover, and `--print` makes the job's token only then; if either
+  fails or is interrupted, resume prints every launch setting it already has, the exact checkpoint it picked with
+  its `probe artifact download` command and folder (nothing for `--checkpoint none`), and how to get the token.
+  `--checkpoint latest` on an ended run waits for queued checkpoint uploads too. The run's unsent writes are
+  counted the way delivery counts them: queued, in the waiting room, held after a stall, or failed (a big file set
+  aside with its run's refused create counts until that run lands), in every outbox on the machine, under the lock of
+  each folder it lists, plus writes not in line yet that the next drain puts there (spilled past a busy lock, or a
+  receipt upload a crash cut short). A queue another process keeps locked counts as still arriving: no rewind step is named
+  meanwhile, and a refusal says so. A write counts when its ref or upload anchor names the run: its id, its
+  `local:` ref (looked up as delivery does), or its petname (as its ref or its upload anchor) queued to the same
+  service by the same team. A checkpoint
+  is any upload of a checkpoint kind (`model`, `weights`, `ckpt`, ...) or a member of a checkpoint set. Resume waits
+  only for writes still in line. A held or failed write (even beside writes still in line), or a queue file or folder that cannot
+  be read (named), refuses at once, naming only commands that move that kind today (`probe outbox drain --all`, `probe outbox retry --all --run
+  R`, `probe outbox status --failed`), and `--checkpoint STEP` still works. A machine with no outbox holds nothing.
+  For a single-file checkpoint the printed download command puts the file inside the folder, as resume would have.
+  An open run whose protocol the server does not say is refused even when a writer slot is current. A `PROBE_TAKEOVER_WAIT_SEC` that is not a
+  finite number of seconds is refused. Other refusals (data still being stored, an edit still applying) keep their
+  own words. The words now come from the run's writer slots, so a recent upload no longer reads as "its writer is
+  still alive". A takeover that could not send all the old attempt's queued writes names them.
+- **`probe run resume --checkpoint none` on a completed run names its `--rewind-to` step only once the run's data
+  is stored.** It waits (within `PROBE_TAKEOVER_WAIT_SEC`) for writes still queued on this machine, a close still
+  waiting for its data and points the server has not stored yet; if they are still arriving, it says what and names
+  no step, since a step named early would hide them.
+- **A taken `--slug` names the run that holds it**, with its link, when you can read that run.
+- **`probe exec` names the right flag when a launch ends fast.** A launcher that waits for its job (`kubectl exec`,
+  `ssh`, `srun`, a wrapper script) needs `--job-token`, and `kubectl exec` and `ssh` need `PROBE_TOKEN`,
+  `PROBE_RUN_ID` and `PROBE_RUN_EPOCH` forwarded by hand, expanded inside the launcher
+  (`probe exec --job-token -- sh -c '...'`); one that submits and returns needs `--detached-launcher`. A command
+  whose `--job-token` made a token is told to forward them, not to pass the flag again; one whose token was not made
+  is told why.
+- **A job that has `PROBE_RUN_ID` but no token says how to fix it**: launch it with `probe exec --job-token` and
+  forward `PROBE_TOKEN` into the job's environment. A client built on its own authenticated transport is not
+  mistaken for one with no token.
+- **Outbox counts never hang on a FIFO or follow a link.** The per-run count `probe outbox status`, the worker and
+  a run's finish wait share reads only regular files, skips one it cannot read as before, and names it. The upload waiting room's own
+  listing no longer blocks on a FIFO either: a record that is not a regular file reads as unreadable.
+- **`probe samples points` refuses a flag its read would drop.** `--capture` with `--sample` or `--key`, and `--split`
+  or `--by` without `--key` or with `--sample`, used to be ignored with exit 0; the MCP's `samples` view `points` refuses
+  `split` and `by` the same way.
+- **A task's samples and reward curve read eval samples when asked.** `probe samples task RUN TASK --samples` and
+  `--curve` take `--split eval`, as do the MCP `samples` views `task_samples` and `curve` and the SDK's
+  `list_task_samples` and `get_task_curve`; before, they always read train samples, so an eval question could get
+  training data. The `inspect-rl-runs` skill now names which reads take `split`. The Python module paths the `episodes` to
+  `samples` rename moved import again, as the moved module (names it renamed keep their new names), for one release.
+
 ## 0.948.0
 
 - **`probe uninstall` on a shared home folder turns Probe off on this computer only.** When another computer uses
