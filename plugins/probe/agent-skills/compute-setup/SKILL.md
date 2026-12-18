@@ -21,7 +21,8 @@ Within 10 min, check the lease was allocated; one still pending when you finish 
 
 `probe compute --help` lists the reads (the `compute` tool where there is no shell). A machine's jobs show under
 `probe compute node <hostname>`, a run's GPUs under `probe compute run <id>`. Reads and the connect dry run work
-whatever the Probe switch says.
+whatever the Probe switch says. A `released` machine left on purpose (its goodbye, or Ray's autoscaler scaling it
+down); a `silent` one stopped reporting with no word why: never call a released one lost.
 Idle emails, renaming a machine, stopping its reports and removing Probe are owner/admin actions in the dashboard
 (Settings → Compute, the Compute page).
 
