@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.943.0
+
+- **Every request this computer makes with its machine key now names the computer.** The daemon, the Probe service, the local MCP and every other request the CLI builds by hand send this computer's id with the key, and the hosted MCP passes each caller's own id on, so Probe can take a machine key only from the computer that signed in. A key copied from another computer now gets one line, once per key on this computer: "Probe: this computer is not signed in ... Run `probe login` here". `probe setup` says why a refused computer was not added, and `probe doctor` says when this computer has no saved machine id.
+- **Computers that share a home folder each sign in on their own.** On a cluster, in containers that mount one `~/.config`, or on a cloned image, `probe login` on a second computer saves its key beside the first one's instead of over it, so one computer's sign-in or `probe logout` never signs another out. A computer with no key of its own says so once ("Probe: this computer is not signed in ... Run `probe login` here"); a job already running there picks up the new sign-in within 30 seconds and sends its queued writes. The Probe service no longer upgrades a sign-in key that several computers share.
+- **Claude Code, pi and the tap read this computer's own sign-in on a shared home.** On a cluster or in containers that share one home folder, the Claude Code plugin (its MCP connection, status line and notices), pi, the transcript recorder and `npx probe-research` now use the key this computer signed in with, and send this computer's id beside it. A computer with only another computer's key saved shows "Probe: sign in on this computer" in the status line, and Claude Code's Probe MCP says to sign in instead of opening a browser page. The MCP headers helper now honours `PROBE_CONFIG_PATH`, as the CLI does. Launcher 0.71.0, tap 0.10.111.
+
 ## 0.942.0
 
 - **`probe pane preview checkout` no longer skips a project for its pane count.** The server now caps what a page shows at 2 and never counts the daemon's automatic preview, so the push itself answers `too_many_panes` when a preview would show on a full page; the CLI's own copy of the old 8-pane cap is gone.
