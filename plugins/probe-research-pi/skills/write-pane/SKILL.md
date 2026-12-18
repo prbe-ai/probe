@@ -4,8 +4,7 @@ description: Write a pane - a live visual on a project, experiment or run page -
 ---
 # Write a pane
 
-Make a pane only when the researcher asks for one, never on your own. The canvas preview
-(`about`) follows `write-preview`.
+Make a pane only when the researcher asks for one, never on your own.
 
 ## Keep it small
 - One question, one visual: a chart, an image grid, a list of players or a table of at most 10

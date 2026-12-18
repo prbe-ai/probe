@@ -147,8 +147,6 @@ RESEARCH_SKILLS = {
     "artifact-design",
     # a pane: the agent's own visual on a project or experiment (run compare + panes T12)
     "write-pane",
-    # a project's canvas preview, a pane that says what the project is about (project-preview T8)
-    "write-preview",
     # fix, update, settings, past work, account or uninstall, by asking (install-one-go D21)
     "manage-probe",
     # connect a team's GPU machines or cluster; every profile's since compute opened to every team (11-27)
@@ -172,6 +170,7 @@ RESEARCH_SKILLS = {
     "write-overview",
     "set-rule",
     "read-rules",
+    "write-preview",  # removed with project previews (delete-all-panes T5)
 }
 
 #: The old names' loose match (main's), kept beside the exact prefixes (`is_probe_mcp_tool`).

@@ -70,8 +70,6 @@ export const PACKAGE_SKILLS: ReadonlySet<string> = new Set([
   "artifact-design",
   // A pane: the agent's own visual on a project or experiment (run compare + panes T12).
   "write-pane",
-  // A project's canvas preview (project-preview T8).
-  "write-preview",
   // Fix, update, settings, past work, account or uninstall, by asking (install-one-go D21).
   "manage-probe",
   // Connect a team's GPU machines or cluster (compute for every team, 11-27).

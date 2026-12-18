@@ -1349,7 +1349,7 @@ WRITE_GROUPS = frozenset(
         # `status` reads, `keep` and `delete` end it. The agent runs them in every recorder mode.
         "example",
         # Panes (run compare + panes T11): `pane push` records; `data`, `get` and `list` read;
-        # `rm` removes. `pane preview` (SUBGROUPS): `show` and `checkout` read; `clear` records.
+        # `rm` removes. `pane preview` (SUBGROUPS): removed stubs that only say so (delete-all-panes T5).
         "pane",
         # Chart layouts (team flag chart_layouts): `chart set` and `chart layout` record.
         "chart",
@@ -1473,10 +1473,14 @@ REMOVAL_WRITES = frozenset({"pin rm"})
 #: local review; nothing reaches the team's records until `import start|resume`, writes the
 #: person asks for (`--directed` in a daemon chat; refused in a `read` or `off` one, D51).
 #: `import cancel` stops a local import the person asked to stop (fixes-1107b T6b): what came in stays.
+#: `pane preview show|checkout|clear` were removed with project previews (delete-all-panes T5-D4): they send
+#: nothing and only say so, in every state, so the agent reads that rather than a refusal.
+#: TODO(delete-all-panes): drop the `pane preview` stubs here when the CLI drops them.
 UNGATED_COMMANDS = frozenset(
     {"notes sync", "project use", "wandb discover", "wandb find", "wandb key set", "wandb key status", "wandb login",
      "wandb key request", "wandb key receive", "example keep", "import folders", "import review", "import status",
-     "import question", "import cancel", "import key request", "import key receive"}
+     "import question", "import cancel", "import key request", "import key receive",
+     "pane preview show", "pane preview checkout", "pane preview clear"}
 )
 
 #: `probe companion feedback` steers the daemon (its note reaches the model as
@@ -1524,7 +1528,10 @@ HELP_FLAGS = frozenset({HELP_FLAG, "-h"})
 UNKNOWN_OPTIONS_PASSED = frozenset(
     {"exec", "docs", "cli search", "daemon worker", "daemon override", "daemon session", "daemon task", "run resume",
      # The removed W&B imports and trial reads take any old argv and only print what replaced them (#5245).
-     "wandb import-local", "wandb import-hosted", "client check", "trial list", "trial get", "trial set"}
+     "wandb import-local", "wandb import-hosted", "client check", "trial list", "trial get", "trial set",
+     # The removed project-preview commands, the same way (delete-all-panes T5-D4).
+     # TODO(delete-all-panes): drop them here when the CLI drops the stubs.
+     "pane preview show", "pane preview checkout", "pane preview clear"}
 )
 
 
@@ -1635,8 +1642,7 @@ PLUMBING_GROUP_WRITES = frozenset({"workspace set", "session home set", "session
 #: with: part of the launch (`probe exec --detached-launcher` mints one), and
 #: the run's expiry alert tells the agent to `--extend` it.
 #: `pane push` saves a pane, a visual the coding agent writes over its runs' data
-#: (`write-pane`): the agent's own work (R10 of run-compare-and-panes); the daemon
-#: pushes only a project's preview (`--preview`, `write-preview`). `pane rm` removes
+#: (`write-pane`): the agent's own work (R10 of run-compare-and-panes). `pane rm` removes
 #: the agent's own pane beside it (agent-friendly R11): the daemon never writes one,
 #: so a removal sent its way (the profile's refusal) had nowhere to go.
 #: `pin add` and `pin rm` pin a chart or view to the top of a page and unpin it: the coding agent's
@@ -1973,10 +1979,14 @@ DAEMON_PROFILE_RUN_READS = frozenset(
 #: list`). A pane cannot be written without them (R10), so they are admitted
 #: though `pane data` reads a scope's runs as the pane will; searches and
 #: listings across the team's work stay the daemon's.
-#: A project's canvas preview too (`pane preview show`): which pane fills its box, read only; the
-#: daemon's writer writes it.
 #: A pane's history (`pane versions`): its versions, read before a revert.
-DAEMON_PROFILE_PANE_READS = frozenset({"pane data", "pane get", "pane list", "pane versions", "pane preview show"})
+#: `pane preview show|checkout|clear`: removed with project previews, they send nothing and only say so;
+#: admitted so that reaches the agent rather than a refusal.
+#: TODO(delete-all-panes): drop the `pane preview` stubs here when the CLI drops them.
+DAEMON_PROFILE_PANE_READS = frozenset(
+    {"pane data", "pane get", "pane list", "pane versions",
+     "pane preview show", "pane preview checkout", "pane preview clear"}
+)
 
 #: The team's tables, one page at a time: runs with their latest metrics (`run list
 #: --latest-metrics loss`, `--project <slug>` for one project), how many, experiments,
@@ -5618,7 +5628,7 @@ RULES_LEAD = "Probe's rules for this chat, in force while Probe is on or read he
 RULES_PART_OF = " (part {n} of {of}{more})"
 RULES_MORE = "; the rest comes with your next steps"
 RULES_REST = " (the rest)"
-#: Above the team's lines (previews, decisions off) when they come alone (a rules file holds the rest): one line...
+#: Above the team's lines (decisions off or back) when they come alone (a rules file holds the rest): one line...
 ONE_MORE_RULE_LEAD = "One more Probe rule for this chat:"
 #: ...or both.
 MORE_RULES_LEAD = "More Probe rules for this chat:"
@@ -5687,9 +5697,6 @@ TEAM_FEATURES_FILENAME = "team-features.json"
 TEAM_FEATURES_KEEP_S = 30 * 24 * 3600.0
 #: Entries kept, newest first: run-scoped SDK tokens each add one, and every prompt hook parses the file.
 TEAM_FEATURES_MAX_ENTRIES = 16
-#: The team switch (`PROJECT_PREVIEWS_FEATURE` in sdk/client/resources/projects/panes.py).
-PROJECT_PREVIEWS_FEATURE = "project_previews"
-PREVIEWS_RULES_LINE = "Previews: after `probe project create`, write its preview (`write-preview`)."
 #: The team switch for decisions (the daemon's `bite.DECISIONS_FEATURE`, the server's `team_features.DECISIONS`).
 DECISIONS_FEATURE = "decisions"
 #: Added while the cache says the team has decisions off (D1), to the rules of a chat whose agent records Probe
@@ -5719,6 +5726,9 @@ DECISIONS_BACK_RULES_LINE = (
 #: (`_get_decisions_key`): a change of it owes the rules again, so learning the team's switch, or the agent gaining
 #: writes, after delivery sends the off line (B2c, B2d), and a fresh answer that they are on sends the correction.
 DECISIONS_OFF_KEY = "+decisions-off"
+#: The stored rules kind of the team's lines alone (`<sid>.rules` `kind`), named when a previews line was one of
+#: them. Kept as is after previews went (delete-all-panes T5): a new name would owe every live chat its rules again.
+TEAM_LINES_KIND = "previews"
 DECISIONS_BACK_KEY = "+decisions-back"
 
 
@@ -5755,7 +5765,7 @@ def save_team_features(base_url: str, token: str, features: "frozenset[str] | li
         newest = sorted(entries, key=lambda key: _finite(entries[key].get("at")) or 0.0, reverse=True)
         entries = {key: entries[key] for key in newest[:TEAM_FEATURES_MAX_ENTRIES]}
         return _publish_atomically(get_team_features_path(), json.dumps(entries, sort_keys=True) + "\n")
-    except Exception:  # noqa: BLE001 -- a cache miss only costs the next chat its previews line
+    except Exception:  # noqa: BLE001 -- a cache miss only costs the next chat its decisions line
         return False
 
 
@@ -5774,21 +5784,6 @@ def _get_env_token() -> str:
     """PROBE_TOKEN as the CLI reads it (`settings.read_env_token`): stripped, as a Secret from a file keeps its
     newline, so the cache key matches the one the CLI wrote; "" when unset or blank."""
     return (os.environ.get("PROBE_TOKEN") or "").strip()
-
-
-def has_project_previews() -> bool:
-    """Does the cache say the active context's team has previews on? A missing entry says no."""
-    try:
-        entries = _load_team_features_file()
-        keys = [get_team_features_key(base, token) for base, token in _get_active_credentials()]
-    except Exception:  # noqa: BLE001 -- the rules still go out, without the line
-        return False
-    for key in keys:
-        entry = entries.get(key)
-        features = entry.get("features") if isinstance(entry, dict) else None
-        if isinstance(features, list) and PROJECT_PREVIEWS_FEATURE in features:
-            return True
-    return False
 
 
 def _get_cli_credentials() -> "list[tuple[str, str]]":
@@ -5879,18 +5874,14 @@ def _get_decisions_key(saved_kind: "str | None", held: "str | None", base: str, 
 
 
 def _get_team_lines(decisions_key: str = "") -> str:
-    """The rules lines the team's switches add (the cache): previews on, and the decisions line `decisions_key`
-    names (`_get_decisions_key`)."""
-    lines = [PREVIEWS_RULES_LINE] if has_project_previews() else []
-    if decisions_key == DECISIONS_OFF_KEY:
-        lines.append(DECISIONS_OFF_RULES_LINE)
-    elif decisions_key == DECISIONS_BACK_KEY:
-        lines.append(DECISIONS_BACK_RULES_LINE)
-    return "".join("\n" + line + "\n" for line in lines)
+    """The rules lines the team's switches add (the cache): the decisions line `decisions_key` names
+    (`_get_decisions_key`)."""
+    line = {DECISIONS_OFF_KEY: DECISIONS_OFF_RULES_LINE, DECISIONS_BACK_KEY: DECISIONS_BACK_RULES_LINE}.get(decisions_key)
+    return "\n" + line + "\n" if line else ""
 
 
 def get_team_note_room() -> int:
-    """Characters the note may take beside the rules and its heading, the team's lines (previews, decisions off)
+    """Characters the note may take beside the rules and its heading, the team's line (decisions off or back)
     always counted: whether it fits never hangs on the team's switches, so its health (`team_note.render`)
     agrees with chats."""
     heading = "\n" + TEAM_NOTE_CONTEXT.format(document=get_team_note_document(), note="")
@@ -5898,7 +5889,7 @@ def get_team_note_room() -> int:
         len(get_inline_rules(is_read_only=is_read_only, has_bridge=has_bridge))
         for is_read_only in (False, True) for has_bridge in (False, True)))
     decisions_line = max(len(DECISIONS_OFF_RULES_LINE), len(DECISIONS_BACK_RULES_LINE))
-    team_lines = len("\n" + PREVIEWS_RULES_LINE + "\n") + len("\n\n") + decisions_line
+    team_lines = len("\n\n") + decisions_line
     return RULES_MAX_CHARS - longest - team_lines - len(heading)
 
 
@@ -5929,8 +5920,8 @@ def _get_rules_body(kind: str, has_bridge: bool) -> str:
 
 
 def make_rules_text(session_id: "str | None" = None, state: "str | None" = None, *, has_bridge: bool = True) -> str:
-    """The rules and the team note, as a chat that is on or read gets them; the previews line only for a team
-    with previews on (`has_project_previews`), the decisions line only for one with decisions off
+    """The rules and the team note, as a chat that is on or read gets them; the decisions line only for a team
+    with decisions off
     (`has_decisions_off`), in a chat whose agent records (DECISIONS_LINE_KINDS). The rules follow the chat's
     state (`_get_rules_kind`), so an inline or daemonless chat never gets `probe ask`; without a session, the
     daemon's. `has_bridge`: as `get_inline_rules`."""
@@ -6004,7 +5995,7 @@ def _get_progress_for_kind(
 ) -> "tuple[int, int | None]":
     """Reset delivery progress whenever the active rules variant changed (e.g. daemon <-> inline), or the
     decisions line it carries did (`_get_decisions_key`): a part index counts only in the text it was cut from."""
-    effective = saved_kind if saved_kind is not None else ("daemon" if is_by_hook else "previews")
+    effective = saved_kind if saved_kind is not None else ("daemon" if is_by_hook else TEAM_LINES_KIND)
     if effective != kind:
         return 0, None
     return index, total
@@ -6015,7 +6006,7 @@ def take_owed_rules(session_id: str, state: "str | None", instruction: "Path | s
                     inline_bridge: "Callable[[], bool] | None" = None) -> "str | None":
     """The next part of the rules and the team note this chat's context lacks, marked given; None when none is
     owed (off, or all given) or the part needs more than `room` characters. An agent that keeps the rules in
-    its file (no `hook` stamp) is owed only the team's lines (`_get_team_lines`: previews on, decisions off;
+    its file (no `hook` stamp) is owed only the team's lines (`_get_team_lines`: decisions off or back;
     F7: a file cannot say which account a chat runs as). `is_whole`: every part left at once (the switch's answer, which
     no hook cap cuts). `inline_bridge`: asked only when an inline chat is owed a part, does this machine's CLI
     have the read bridge (`get_inline_rules`)? A hook asks the CLI; None is the CLI itself, which has it."""
@@ -6023,9 +6014,8 @@ def take_owed_rules(session_id: str, state: "str | None", instruction: "Path | s
         return None
     is_by_hook = has_hook_stamp(instruction)
     rules_kind = _get_rules_kind(session_id, state)
-    # "previews": the stored kind of the team's lines alone, named before the decisions line joined them. The key
-    # says which decisions line rides along (`_get_decisions_key`), so a change of it owes the rules again.
-    base = rules_kind if is_by_hook else "previews"
+    # The key says which decisions line rides along (`_get_decisions_key`), so a change of it owes the rules again.
+    base = rules_kind if is_by_hook else TEAM_LINES_KIND
     given = _load_given_rules_state(session_id)
     index, total, saved_kind = given["next"], given["of"], given["kind"]
     decisions_key = _get_decisions_key(saved_kind, given["held"], base, rules_kind, state, session_id)
