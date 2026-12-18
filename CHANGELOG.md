@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.951.0
+
+- **`probe artifact add --from-manifest` accepts `--async` and refuses root `--sync`.** Passing `--async` (before or after the subcommand) now queues as documented instead of exiting 2, while `--sync` is refused in both positions because manifest imports always queue to the outbox.
+- **The samples rename's old names are gone.** `probe episodes` (hidden since 0.947.0) no longer runs: use
+  `probe samples` (`episodes list` is `samples episodes`, `episodes branches` is `samples list`, `episodes branch` is
+  `samples show`). The hidden `--branch` flag of `samples points` and `samples episode` is gone (use `--sample`), as
+  is `samples task --branches` (use `--samples`). The SDK's deprecated branch reads (`list_branches`, `get_branch`,
+  `get_branch_episode`, `get_branch_turns`, `get_branch_verdict`, `get_branch_tokens`, `get_branch_hardware`,
+  `export_branches`, `list_task_branches`, and their `branch_id=` argument) are removed: call the `*sample*` names
+  with `sample_id`. The old `probe.cli.commands.episodes`, `probe.mcp.server.episodes_args` and
+  `probe.mcp.tools.reads.episodes` import paths are removed.
+
 ## 0.950.0
 
 - **An eval-only run's empty `samples tasks`, `stats` or `export` now says to add `--split eval`.** These reads keep
