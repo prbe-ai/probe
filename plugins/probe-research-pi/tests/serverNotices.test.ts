@@ -4,6 +4,7 @@
  * told once per computer, each session's agent once, and the mailbox's server messages have their
  * own lane with a notice for the person.
  */
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -113,6 +114,24 @@ describe("pi's session-start read", () => {
     expect(await fetchNotices({ env, fetchImpl: fakeFetch([], seen), cliVersion: async () => "probe 0.371.0" })).toEqual([]);
     expect(seen.map((s) => s.headers["X-Probe-Client-Version"])).toEqual(["0.370.0", "0.371.0"]);
     expect(ledgerFor(env)!.loadList("cli")!.clientVersion).toBe("0.371.0");
+  });
+
+  it("sends this computer's id with the key and reads only its own key slot (F1 D21, D22)", async () => {
+    // The id file beside the isolated config, as the CLI keeps it there.
+    writeFileSync(join(tmp, "device.json"), JSON.stringify({ device_instance_id: "d".repeat(32) }));
+    const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+    await fetchNotices({ env, fetchImpl: fakeFetch([MAINTENANCE], seen), cliVersion: async () => "probe 0.370.0" });
+    expect(seen[0].headers["X-Probe-Device"]).toBe("d".repeat(32));
+
+    // A shared home: another computer's key at the top level, this computer's in its slot.
+    writeFileSync(env.PROBE_CONFIG_PATH, JSON.stringify({ contexts: { default: {
+      base_url: "https://probe.test", token: "probe_pat_theirs", token_kind: "machine",
+      token_sha256: createHash("sha256").update("probe_pat_theirs").digest("hex").slice(0, 16), token_device: "o".repeat(32),
+      machines: { ["d".repeat(32)]: { token: "probe_pat_mine" } },
+    } } }));
+    expect(readAccount(env)!.token).toBe("probe_pat_mine");
+    writeFileSync(join(tmp, "device.json"), JSON.stringify({ device_instance_id: "e".repeat(32) }));
+    expect(readAccount(env)).toBeNull(); // no slot here: the other computer's key is not this one's
   });
 
   it("keys the ledger by the CLI's token, never an exported read-only MCP token beside it", () => {

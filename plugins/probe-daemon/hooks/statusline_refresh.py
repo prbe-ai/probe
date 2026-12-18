@@ -295,10 +295,8 @@ def _get(base_url: str, token: str, path: str, params: dict | None = None):
         url += "?" + urllib.parse.urlencode(params)
     request = urllib.request.Request(
         url,
-        headers={
-            "Authorization": "Bearer " + token,
-            "User-Agent": "probe-statusline-refresh",
-        },
+        # The key goes with this computer's id (`X-Probe-Device`, F1 D21): a machine key is refused without it.
+        headers={**_load("_telemetry_core").get_key_headers(token), "User-Agent": "probe-statusline-refresh"},
     )
     try:
         with urllib.request.build_opener(_RefuseRedirect()).open(request, timeout=FETCH_TIMEOUT) as response:
@@ -809,6 +807,11 @@ def fetch_all(request: object) -> None:
     # it has run (`_hook_harness.load_sibling`), so a second thread loading
     # one could read it half built. The threads then only read them.
     core = _load("_telemetry_core")
+    for name in ("_machine_slot", "_device_identity"):  # the key slot rule and the id beside every key (F1)
+        try:
+            core._load_hooks_sibling(name)
+        except Exception:  # noqa: BLE001 - the sender then reads no slot and no id, as on its own
+            pass
     for source in {agent for _sid, agent in work} | {None}:
         try:
             resolved = source or _agent_source()

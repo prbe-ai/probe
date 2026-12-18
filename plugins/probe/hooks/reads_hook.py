@@ -1376,8 +1376,9 @@ def _cli_context() -> dict:
     contexts = data.get("contexts")
     if isinstance(contexts, dict):
         active = contexts.get(data.get("current_context") or "default")
-        return active if isinstance(active, dict) else {}
-    return data
+        data = active if isinstance(active, dict) else {}
+    # Only this computer's key slot (F1 D22): never another computer's key on a shared home.
+    return _hook_harness().load_sibling("_telemetry_core").pick_this_computer(data)
 
 
 def daemon_endpoint() -> "tuple[str, str] | None":
@@ -1493,9 +1494,10 @@ def receipt_requests(sid: str, message_ids: "list[str]") -> "list[dict]":
     from urllib.parse import quote  # noqa: PLC0415
 
     base, key = endpoint
+    key_headers = _hook_harness().load_sibling("_telemetry_core").get_key_headers(key)
     return [{"url": f"{base}/v1/sessions/{quote(sid, safe='')}/messages/{server_id}/ack",
-             # The daemon's key goes with its limit (`X-Probe-Key-Limit: daemon`), never alone.
-             "headers": {"Authorization": f"Bearer {key}", KEY_LIMIT_HEADER: DAEMON_KEY_LIMIT,
+             # The daemon's key goes with its limit (`X-Probe-Key-Limit: daemon`) and this computer's id, never alone.
+             "headers": {**key_headers, KEY_LIMIT_HEADER: DAEMON_KEY_LIMIT,
                          "Content-Type": "application/json", DAEMON_INSTANCE_HEADER: holder},
              "body": json.dumps({"state": ACK_DELIVERED_TO_AGENT}),
              "redirect": RECEIPT_REDIRECT}

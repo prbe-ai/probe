@@ -131,6 +131,8 @@ NOTE_TRANSCRIPTS_OFF = "transcripts off"
 NOTE_STATUS_UNAVAILABLE = "Probe status unavailable"
 NOTE_SERVICE_DOWN = "Probe service down"
 NOTE_SIGNED_OUT = "signed out of Probe"
+#: The home holds only another computer's key (a shared home or a copied one, F1 D24): this one signs in itself.
+NOTE_SIGN_IN_HERE = "Probe: sign in on this computer"
 NOTE_NOTHING_FILED = "nothing filed yet"  # the notice's, when the chat has filed nothing
 
 #: The capture reason for transcripts turned off on purpose (`capture_state.TURNED_OFF_REASON`).
@@ -3015,10 +3017,8 @@ def get_key_server(url: "str | None") -> str:
 def saved_server(config: "dict | None" = None) -> "str | None":
     """The server this computer is signed in to (the current account's, holding a
     key), normalized; None when no sign-in is saved. The key itself is never read out."""
-    data = _read_config() if config is None else config
-    contexts = data.get("contexts")
-    row = contexts.get(data.get("current_context") or "default") if isinstance(contexts, dict) else data
-    if not isinstance(row, dict) or not row.get("token"):
+    row = get_active_context(config)
+    if not row.get("token"):
         return None
     url = row.get("base_url")
     return normalize_server(url if isinstance(url, str) and url.strip() else DEFAULT_SERVER)
@@ -3925,12 +3925,7 @@ def companion_key_held(config: "dict | None" = None) -> bool:
     Without it the worker can never take the lease, so nothing should tell the
     agent the daemon records. Reads the same file the CLI and the tap do.
     """
-    data = _read_config() if config is None else config
-    contexts = data.get("contexts")
-    if isinstance(contexts, dict):
-        active = contexts.get(data.get("current_context") or "default")
-        data = active if isinstance(active, dict) else {}
-    return bool(load_daemon_key(data))
+    return bool(load_daemon_key(get_active_context(config)))
 
 
 LEASE_SUFFIX = ".writer"
@@ -5770,10 +5765,7 @@ def save_team_features(base_url: str, token: str, features: "frozenset[str] | li
 
 def _get_active_credentials() -> "list[tuple[str, str]]":
     """The chat's server and credentials: the active context's key and daemon key, and PROBE_TOKEN when set."""
-    data = _read_config()
-    contexts = data.get("contexts")
-    row = contexts.get(data.get("current_context") or "default") if isinstance(contexts, dict) else data
-    row = row if isinstance(row, dict) else {}
+    row = get_active_context()
     url = row.get("base_url")
     base = url if isinstance(url, str) and url.strip() else DEFAULT_SERVER
     pairs = [(base, row.get(name)) for name in ("token", "companion_token")]
@@ -6656,9 +6648,7 @@ def _get_sign_in_key() -> str:
 
     data = _read_config()
     name = str(data.get("current_context") or "default")
-    contexts = data.get("contexts")
-    context = contexts.get(name) if isinstance(contexts, dict) else None
-    context = context if isinstance(context, dict) else {}
+    context = get_active_context(data) if isinstance(data.get("contexts"), dict) else {}
     token = load_daemon_key(context) or str(context.get("token") or "")
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
     return f"{name}|{context.get('base_url') or ''}|{digest}"
@@ -7774,6 +7764,92 @@ def _read_config() -> dict:
     return data if isinstance(data, dict) else {}
 
 
+#: The context keys that say a key slot may apply (`foundation/machine_slot`: MACHINES_KEY, TOKEN_DEVICE_KEY).
+_SLOT_KEYS = ("machines", "token_device")
+
+
+def get_active_context(config: "dict | None" = None) -> dict:
+    """The current context of the config (v2 `contexts.<current_context>`, else the flat v1 file) as this computer
+    reads it: its own key slot, never another computer's key on a shared home (F1 D22). {} without one."""
+    return pick_this_computer(_get_raw_context(config))
+
+
+def is_signed_in_elsewhere(config: "dict | None" = None) -> bool:
+    """Does the current context hold only another computer's key, none of this one's (F1 D24: "sign in on this
+    computer")? False with no slots and no known key owner: the id is not even read then."""
+    context = _get_raw_context(config)
+    if not any(key in context for key in _SLOT_KEYS):
+        return False
+    try:
+        slots = _load_machine_slot()
+        device = _read_device_id()
+        return (slots.find_key_place(context, device) is slots.KeyPlace.NONE
+                and slots.has_other_machine_key(context, device))
+    except Exception:  # noqa: BLE001 -- a render path never raises: no sign-in line
+        return False
+
+
+def pick_this_computer(context: dict) -> dict:
+    """`machine_slot.pick_machine_credentials` for this computer. A context with no slots and no known key owner is
+    read as it is; where the rule cannot be read, no key at all (never another computer's)."""
+    if not any(key in context for key in _SLOT_KEYS):
+        return context
+    try:
+        return _load_machine_slot().pick_machine_credentials(context, _read_device_id())
+    except Exception:  # noqa: BLE001 -- fail closed: the shared rest, no key
+        return {key: value for key, value in context.items() if key not in ("token", "machines")}
+
+
+def _get_raw_context(config: "dict | None") -> dict:
+    data = _read_config() if config is None else config
+    contexts = data.get("contexts") if isinstance(data, dict) else None
+    if isinstance(contexts, dict):
+        active = contexts.get(data.get("current_context") or "default")
+        return active if isinstance(active, dict) else {}
+    return data if isinstance(data, dict) else {}
+
+
+def _load_machine_slot():
+    """The slot rule: the hooks' copy beside this file (`_machine_slot.py`), else the CLI's own package."""
+    module = _load_hooks_sibling("_machine_slot")
+    if module is None:
+        from probe.foundation.machine_slot import machine_slot as module  # noqa: PLC0415
+    return module
+
+
+def _read_device_id() -> "str | None":
+    """This computer's machine id as saved, never minted: the hooks' read-only twin (`_device_identity.py`),
+    else the CLI's own reader."""
+    reader = _load_hooks_sibling("_device_identity")
+    if reader is not None:
+        return reader.load_device_instance_id()
+    from probe.sdk.settings.device_identity import read_device_instance_id  # noqa: PLC0415
+
+    return read_device_instance_id()
+
+
+def _load_hooks_sibling(name: str):
+    """The plugin hooks' module `name` beside this file, by explicit path (never a bare import: sys.path can carry
+    the user's project); None in the CLI's package, where nothing sits beside it."""
+    path = Path(__file__).resolve().with_name(name + ".py")
+    if not path.exists():
+        return None
+    import importlib.util  # noqa: PLC0415
+
+    key = "_probe_hooks." + name
+    if key in sys.modules:
+        return sys.modules[key]
+    spec = importlib.util.spec_from_file_location(key, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)  # never leave a half-run module for the next caller
+        raise
+    return module
+
+
 def tracking_env_override() -> bool | None:
     """The RECOGNIZED `PROBE_SESSION_TRACKING` value, or None.
 
@@ -8416,13 +8492,7 @@ def configured(config: dict | None = None, environ=None) -> bool:
     environ = os.environ if environ is None else environ
     if environ.get("PROBE_TOKEN") or environ.get("PROBE_MCP_TOKEN"):
         return True
-    data = _read_config() if config is None else config
-    if not data:
-        return False
-    contexts = data.get("contexts")
-    if isinstance(contexts, dict):
-        active = contexts.get(data.get("current_context") or "default")
-        data = active if isinstance(active, dict) else {}
+    data = get_active_context(config)
     return bool(data.get("token") or data.get("mcp_token"))
 
 
@@ -8627,6 +8697,11 @@ def render_failure(note: str, *, should_paint: bool = True) -> str:
 def render_signed_out(*, should_paint: bool = True) -> str:
     """The line where nothing is signed in because the agent signed the person out (PR B)."""
     return render_failure(NOTE_SIGNED_OUT, should_paint=should_paint)
+
+
+def render_sign_in_here(*, should_paint: bool = True) -> str:
+    """The line where this computer has no key of its own, only another computer's (F1 D24)."""
+    return render_failure(NOTE_SIGN_IN_HERE, should_paint=should_paint)
 
 
 def get_lowered_status_word(config: "dict | None" = None) -> str:

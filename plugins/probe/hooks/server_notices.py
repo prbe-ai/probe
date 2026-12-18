@@ -128,7 +128,9 @@ def is_person_watching() -> bool:
 def fetch_list(base_url: str, token: str, version: str) -> "tuple[str | None, list] | None":
     """(set revision, items) the server holds for this plugin, or None (no route, no answer, not JSON, or
     not within FETCH_TIMEOUT_S). Never follows a redirect: the token goes to the configured API only."""
-    headers = {"Authorization": "Bearer " + token, "Accept": "application/json", CLIENT_KIND_HEADER: CLIENT_KIND}
+    # The key goes with this computer's id (`X-Probe-Device`, F1 D21): a machine key is refused without it.
+    headers = {**_load("_telemetry_core").get_key_headers(token), "Accept": "application/json",
+               CLIENT_KIND_HEADER: CLIENT_KIND}
     if _VERSION.fullmatch(version or ""):
         headers[CLIENT_VERSION_HEADER] = version
     request = urllib.request.Request(base_url.rstrip("/") + MESSAGES_PATH, headers=headers)

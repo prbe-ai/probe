@@ -302,7 +302,8 @@ def _read_probe_config() -> dict[str, Any]:
     """The probe CLI's credentials, flattened to one dict whatever the file shape.
 
     The CLI writes v2 (named contexts) as of the workspace-context pass; a v1 file
-    is a flat credential blob. This plugin must read BOTH: it shares one file with
+    is a flat credential blob. Either way, only this computer's key (`pick_this_computer`).
+    This plugin must read BOTH shapes: it shares one file with
     the CLI, and reading only v1 would mean transcript ingestion silently stopped
     the first time the user ran any command that saved config — no error, just an
     unset base_url and a tap that quietly does nothing.
@@ -319,8 +320,20 @@ def _read_probe_config() -> dict[str, Any]:
     contexts = data.get("contexts")
     if isinstance(contexts, dict):
         active = contexts.get(data.get("current_context") or "default")
-        return active if isinstance(active, dict) else {}
-    return data
+        data = active if isinstance(active, dict) else {}
+    return pick_this_computer(data)
+
+
+def pick_this_computer(context: dict[str, Any]) -> dict[str, Any]:
+    """The context as this computer reads it (F1 D22, `tap.machine_slot`): its own key slot, never another
+    computer's key on a shared home. A context with no slots and no known key owner is read as it is."""
+    from tap import machine_slot  # lazy, like the device reader beside it
+
+    if machine_slot.MACHINES_KEY not in context and machine_slot.TOKEN_DEVICE_KEY not in context:
+        return context
+    from tap import device_identity
+
+    return machine_slot.pick_machine_credentials(context, device_identity.load_device_instance_id())
 
 
 #: Images pasted into a prompt upload with the captured session (2026-10-12)

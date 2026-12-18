@@ -21,7 +21,9 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import { DAEMON_START_GRACE_MS, loadWorkerStamp, WorkerState } from "./daemon.js";
+import { loadDeviceInstanceId } from "./deviceIdentity.js";
 import { loadMachineKey } from "./machineKey.js";
+import { hasMachineSlots, pickMachineCredentials } from "./machineSlot.js";
 import { probeConfigPath, probeStateDir, watcherDir, type PathEnv } from "./paths.js";
 
 /** `session_marker.DAEMON_CONTEXT`: the one statement of who writes what. */
@@ -215,7 +217,8 @@ function sessionsDir(env: PathEnv): string {
 }
 
 /** `session_marker.companion_key_held`: the active context carries a key the daemon works with (the machine key,
- * else the older `companion_token`, which the machine-key upgrade lets go). */
+ * else the older `companion_token`, which the machine-key upgrade lets go). On a shared home, only this computer's
+ * own key slot counts, never another computer's key (F1 D22, `machineSlot.ts`). */
 export function companionKeyHeld(deps: DaemonNoticeDeps): boolean {
   let data: unknown;
   try {
@@ -231,6 +234,7 @@ export function companionKeyHeld(deps: DaemonNoticeDeps): boolean {
     const active = (contexts as Record<string, unknown>)[name];
     context = typeof active === "object" && active !== null ? (active as Record<string, unknown>) : {};
   }
+  if (hasMachineSlots(context)) context = pickMachineCredentials(context, loadDeviceInstanceId(deps.env));
   if (loadMachineKey(context) !== null) return true;
   const token = context.companion_token;
   return typeof token === "string" && token.trim().length > 0;

@@ -6,6 +6,7 @@
  * Never throws.
  */
 
+import { getDeviceHeaders } from "./deviceIdentity.js";
 import { readActiveProbeContext } from "./mcpAuth.js";
 import type { PathEnv } from "./paths.js";
 import {
@@ -74,7 +75,8 @@ export function readItem(item: unknown): NoticeItem | null {
 }
 
 /** The account the ledger is keyed by, in the SDK's order (`server_notices.read_account`): `PROBE_TOKEN`,
- * the config's `token`, a read-only MCP token only where neither exists; or null. */
+ * the config's `token` (this computer's own, `readActiveProbeContext`), a read-only MCP token only where neither
+ * exists; or null. */
 export function readAccount(env: PathEnv = process.env): { base: string; token: string } | null {
   const ctx = readActiveProbeContext(env);
   const token = env.PROBE_TOKEN || ctx.token || env.PROBE_MCP_TOKEN || ctx.mcp_token;
@@ -111,7 +113,7 @@ export async function fetchNotices(deps: FetchNoticesDeps): Promise<NoticeItem[]
     const saved = loaded && loaded.clientVersion === version ? loaded : null;
     let items = saved && isYounger(saved.fetchedAt, FRESH_S, now) ? saved.items : null;
     if (items === null) {
-      const listed = await readList(account, version, deps.fetchImpl);
+      const listed = await readList(account, version, deps.fetchImpl, deps.env);
       if (listed !== null) ledger.saveList(listed.setRevision, listed.items, CLIENT_KIND, now, version);
       items = listed ? listed.items : saved && isYounger(saved.fetchedAt, STALE_S, now) ? saved.items : [];
     }
@@ -121,7 +123,7 @@ export async function fetchNotices(deps: FetchNoticesDeps): Promise<NoticeItem[]
   }
 }
 
-async function readList(account: { base: string; token: string }, version: string, fetchImpl: typeof fetch): Promise<{ setRevision: string | null; items: unknown[] } | null> {
+async function readList(account: { base: string; token: string }, version: string, fetchImpl: typeof fetch, env: PathEnv): Promise<{ setRevision: string | null; items: unknown[] } | null> {
   if (typeof fetchImpl !== "function") return null;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -129,7 +131,8 @@ async function readList(account: { base: string; token: string }, version: strin
   try {
     const response = await fetchImpl(account.base + MESSAGES_PATH, {
       headers: {
-        Authorization: `Bearer ${account.token}`, Accept: "application/json",
+        // The key goes with this computer's id (F1 D21): a machine key is refused without it.
+        Authorization: `Bearer ${account.token}`, ...getDeviceHeaders(env), Accept: "application/json",
         "X-Probe-Client": CLIENT_KIND, "X-Probe-Client-Version": version,
       },
       redirect: "error",

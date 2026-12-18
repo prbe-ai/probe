@@ -43,7 +43,9 @@
 
 import { readFileSync } from "node:fs";
 
+import { getDeviceHeaders, loadDeviceInstanceId } from "./deviceIdentity.js";
 import { KEY_LIMIT_HEADER, loadMachineKey, READ_KEY_LIMIT } from "./machineKey.js";
+import { hasMachineSlots, pickMachineCredentials } from "./machineSlot.js";
 import { probeConfigPath, MCP_TOKEN_ENV, type PathEnv } from "./paths.js";
 
 export type McpTokenSource = "env" | "probe-cli";
@@ -58,8 +60,10 @@ export interface McpBearerToken {
 
 /**
  * The probe CLI config file's ACTIVE context as one flat dict, whatever the file
- * shape (v1 or v2); `{}` when it is absent or unreadable. Shared with
- * `workspaceLimit.ts`, which reads the same context's `workspace`.
+ * shape (v1 or v2), as THIS computer reads it: its own key slot, never another
+ * computer's key on a shared home (F1 D22, `machineSlot.ts`); `{}` when it is
+ * absent or unreadable. Shared with `workspaceLimit.ts`, `pairing.ts` and
+ * `serverNotices.ts`, which read the same context.
  */
 export function readActiveProbeContext(env: PathEnv): Record<string, unknown> {
   const path = probeConfigPath(env);
@@ -92,7 +96,8 @@ export function readActiveProbeContext(env: PathEnv): Record<string, unknown> {
     const active = contextsMap[current];
     flat = typeof active === "object" && active !== null && !Array.isArray(active) ? (active as Record<string, unknown>) : {};
   }
-  return flat;
+  // No slots and no known key owner: read as it is (the machine id is not even read).
+  return hasMachineSlots(flat) ? pickMachineCredentials(flat, loadDeviceInstanceId(env)) : flat;
 }
 
 /**
@@ -130,9 +135,10 @@ export function resolveMcpBearerToken(env: PathEnv = process.env): McpBearerToke
 
 /**
  * What goes on every request made with a resolved bearer: `Authorization` and `X-Probe-Key-Limit: read`, never one
- * without the other (`probe-mcp-headers`' `emit`). The limit narrows the machine key to reading and leaves a
- * legacy read-only key what it already is.
+ * without the other (`probe-mcp-headers`' `emit`), and this computer's `X-Probe-Device` (F1 D21: the server takes
+ * a machine key only from its own computer). The limit narrows the machine key to reading and leaves a legacy
+ * read-only key what it already is.
  */
-export function getBearerHeaders(token: string): Record<string, string> {
-  return { Authorization: `Bearer ${token}`, [KEY_LIMIT_HEADER]: READ_KEY_LIMIT };
+export function getBearerHeaders(token: string, env: PathEnv = process.env): Record<string, string> {
+  return { Authorization: `Bearer ${token}`, [KEY_LIMIT_HEADER]: READ_KEY_LIMIT, ...getDeviceHeaders(env) };
 }

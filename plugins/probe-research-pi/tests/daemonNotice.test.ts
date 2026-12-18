@@ -117,6 +117,22 @@ describe("daemonNotice", () => {
     expect(companionKeyHeld(deps())).toBe(false);
   });
 
+  it("reads only this computer's key slot on a shared home (F1 D22)", () => {
+    const fingerprint = (key: string) => createHash("sha256").update(key).digest("hex").slice(0, 16);
+    const mark = (key: string) => ({ token: key, token_kind: "machine", token_sha256: fingerprint(key) });
+    const device = join(tmp, "device.json");
+    const env = { ...deps().env, PROBE_DEVICE_ID_PATH: device };
+    writeFileSync(device, JSON.stringify({ device_instance_id: "d".repeat(32) }));
+    mkdirSync(join(tmp, "config", "probe"), { recursive: true });
+    const write = (context: Record<string, unknown>) => writeFileSync(join(tmp, "config", "probe", "config.json"),
+      JSON.stringify({ current_context: "default", contexts: { default: context } }));
+    const theirs = { ...mark("probe_pat_theirs"), token_device: "o".repeat(32) };
+    write(theirs);  // only another computer's machine key: this one's daemon has none
+    expect(companionKeyHeld({ ...deps(), env })).toBe(false);
+    write({ ...theirs, machines: { ["d".repeat(32)]: mark("probe_pat_mine") } });
+    expect(companionKeyHeld({ ...deps(), env })).toBe(true);
+  });
+
   it("says at once that a daemon with no key cannot start", () => {
     expect(daemonNotice(SID, true, deps())).toContain("the daemon is not running");
     expect(companionKeyHeld(deps())).toBe(false);

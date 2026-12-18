@@ -1,7 +1,8 @@
 """This machine's id as the CLI keeps it, read only: twin of `probe.sdk.settings.device_identity`.
 
-Stdlib only, no `tap` imports (the parity test loads this file alone). The tap never mints or stamps: where the
-CLI would mint, this answers None. A home copied to another machine holds the first machine's id, and an upload
+Canonical in `probe/foundation/machine_slot/`, byte-copied into the tap and beside the hooks: stdlib only, no
+`probe` or `tap` imports (each copy loads alone). It never mints or stamps: where the CLI would mint, this answers
+None. A home copied to another machine holds the first machine's id, and an upload
 naming that id would retire the first machine's capture keys (D19), so the CLI's witness rules apply here too.
 """
 
@@ -197,13 +198,13 @@ def _load_darwin_host_uuid() -> str:
         class _Timespec(ctypes.Structure):
             _fields_ = (("tv_sec", ctypes.c_int64), ("tv_nsec", ctypes.c_long))
 
-        buf_type = ctypes.c_ubyte * _UUID_BYTES
-        libc.gethostuuid.argtypes = (buf_type, ctypes.POINTER(_Timespec))
+        buffer_type = ctypes.c_ubyte * _UUID_BYTES
+        libc.gethostuuid.argtypes = (buffer_type, ctypes.POINTER(_Timespec))
         libc.gethostuuid.restype = ctypes.c_int
-        buf = buf_type()
-        if libc.gethostuuid(buf, ctypes.byref(_Timespec(_UUID_WAIT_SECONDS, 0))) != 0:
+        buffer = buffer_type()
+        if libc.gethostuuid(buffer, ctypes.byref(_Timespec(_UUID_WAIT_SECONDS, 0))) != 0:
             return ""
-        return bytes(buf).hex()
+        return bytes(buffer).hex()
     except (OSError, AttributeError, ValueError, ImportError):
         return ""
 

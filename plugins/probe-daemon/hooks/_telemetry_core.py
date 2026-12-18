@@ -43,23 +43,37 @@ SEND_TIMEOUT = 3  # seconds; senders are detached/daemonized so this bounds noth
 ME_CACHE_TTL = 24 * 3600
 DEFAULT_BASE = "https://api.prbe.ai"
 
+def _load_hooks_sibling(name: str):
+    """The plugin hooks' module `name` beside this file, loaded by explicit path (a hook runs under the system
+    python3, where a bare import could pick up a same-named module from the user's project); None in the CLI's
+    own package, where nothing sits beside it."""
+    beside = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+    if not os.path.exists(beside):
+        return None
+    import importlib.util
+    import sys
+
+    key = "_probe_hooks." + name
+    if key in sys.modules:
+        return sys.modules[key]
+    spec = importlib.util.spec_from_file_location(key, beside)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(key, None)  # never leave a half-run module for the next caller
+        raise
+    return module
+
+
 def _harness_rows():
     """The harness registry's rows: the plugin hooks' copy beside this file
-    when there is one (loaded by explicit path -- a hook runs under the system
-    python3, where a bare import could pick up a same-named module from the
-    user's project), else the CLI's own package. Telemetry never raises: an
+    when there is one, else the CLI's own package. Telemetry never raises: an
     unreadable registry detects nothing."""
     try:
-        beside = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_harness_registry.py")
-        if os.path.exists(beside):
-            import importlib.util
-            import sys
-
-            spec = importlib.util.spec_from_file_location("_probe_hooks._harness_registry", beside)
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[spec.name] = module
-            spec.loader.exec_module(module)
-        else:
+        module = _load_hooks_sibling("_harness_registry")
+        if module is None:
             from probe.foundation.harness_registry import harness_registry as module
         return module.get_registry().all()
     except Exception:  # noqa: BLE001 - telemetry must never break its caller
@@ -146,7 +160,8 @@ def _config_path() -> str:
 
 
 def read_cli_config() -> dict:
-    """The active context of the CLI config: v2 (named contexts) or v1 (flat).
+    """The active context of the CLI config: v2 (named contexts) or v1 (flat), as this computer reads it
+    (`pick_this_computer`).
 
     Mirrors bin/probe-mcp-headers and tap/config.py — reading only v1 silently
     lost every wizard-produced install once, so both shapes forever.
@@ -159,10 +174,54 @@ def read_cli_config() -> dict:
         contexts = data.get("contexts")
         if isinstance(contexts, dict):
             active = contexts.get(data.get("current_context") or "default")
-            return active if isinstance(active, dict) else {}
-        return data
+            data = active if isinstance(active, dict) else {}
+        return pick_this_computer(data)
     except Exception:
         return {}
+
+
+#: `probe.foundation.request_identity.DEVICE_HEADER`: this computer's machine id beside its key (F1 D21).
+DEVICE_HEADER = "X-Probe-Device"
+
+
+def pick_this_computer(context: dict) -> dict:
+    """The context as this computer reads it (F1 D22, `foundation/machine_slot`): its own key slot, never another
+    computer's key on a shared home. A context with no slots and no known key owner is read as it is. Where the
+    rule cannot be read, no key at all (never another computer's)."""
+    if "machines" not in context and "token_device" not in context:
+        return context
+    try:
+        slots = _load_hooks_sibling("_machine_slot")
+        if slots is None:
+            from probe.foundation.machine_slot import machine_slot as slots
+        return slots.pick_machine_credentials(context, read_device_id())
+    except Exception:  # noqa: BLE001 - fail closed: the shared rest, no key
+        return {key: value for key, value in context.items() if key not in ("token", "machines")}
+
+
+def read_device_id() -> str | None:
+    """This computer's machine id as saved, never minted or stamped (`foundation/machine_slot/device_identity`, the
+    hooks' copy beside this file). None where none can be read."""
+    try:
+        reader = _load_hooks_sibling("_device_identity")
+        if reader is None:
+            from probe.foundation.machine_slot import device_identity as reader
+        return reader.load_device_instance_id()
+    except Exception:  # noqa: BLE001 - no id reads as a client predating device identity
+        return None
+
+
+def get_key_headers(token: str) -> dict:
+    """`Authorization` and this computer's `X-Probe-Device`, never the key without the id it has: the stdlib
+    senders' one builder (the package's own is `LimitedKey.get_auth_headers`)."""
+    return {"Authorization": f"Bearer {token}", **get_device_headers()}
+
+
+def get_device_headers() -> dict:
+    """`{X-Probe-Device: <this computer's id>}`, or {} without one: what goes beside every key a stdlib sender
+    (this file, the plugin's hooks) sends, since the server takes a machine key only from its own computer."""
+    device = read_device_id()
+    return {DEVICE_HEADER: device} if device else {}
 
 
 def _state_home() -> str | None:
@@ -334,7 +393,7 @@ def resolve_identity(
     try:
         req = urllib.request.Request(
             base_url + "/v1/me",
-            headers={"Authorization": f"Bearer {token}", "User-Agent": "probe-client-telemetry"},
+            headers={**get_key_headers(token), "User-Agent": "probe-client-telemetry"},
         )
         with _open_refusing_redirects(req, timeout=SEND_TIMEOUT, context=context) as resp:
             me = json.load(resp)

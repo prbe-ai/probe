@@ -8,7 +8,8 @@
 #
 # Resolution matches sdk/settings/machine_key.get_mcp_key: PROBE_MCP_TOKEN first, then
 # the machine key (`token`, only when the context marks it: `token_kind` "machine" and
-# `token_sha256` its fingerprint), then the legacy `mcp_token`. Every answer carries
+# `token_sha256` its fingerprint; on a shared home, this computer's key slot, F1 D22), then
+# the legacy `mcp_token`. Every answer with a key carries this computer's `X-Probe-Device`. Every answer carries
 # `X-Probe-Key-Limit: read`, so the machine key reads only (the hosted MCP forwards the
 # limit to the API) and is never sent bare. A plain `token` (no mark) is never read: it
 # can write. Claude Code strips credential-named
@@ -167,30 +168,53 @@ limit_headers() {
 # Every answer reads only: the machine key's limit (`X-Probe-Key-Limit`), which narrows a legacy
 # read-only key to what it already is. Kept beside Authorization in one printf, never apart.
 KEY_LIMIT_HEADER=', "X-Probe-Key-Limit": "read"'
+# And this computer's machine id beside it (F1 D21): the server takes a machine key only from
+# the computer it was made for. Filled from the config read below; empty without an id.
+DEVICE_HEADER=""
 
 emit() {
   LIMIT_HEADERS=$(limit_headers)
   if [ -n "$PLUGIN_VERSION" ]; then
-    printf '{"Authorization": "Bearer %s"%s, "X-Probe-Client": "plugin", "X-Probe-Client-Version": "%s"%s%s}\n' \
-      "$1" "$KEY_LIMIT_HEADER" "$PLUGIN_VERSION" "$AGENT_HEADERS" "$LIMIT_HEADERS"
+    printf '{"Authorization": "Bearer %s"%s%s, "X-Probe-Client": "plugin", "X-Probe-Client-Version": "%s"%s%s}\n' \
+      "$1" "$KEY_LIMIT_HEADER" "$DEVICE_HEADER" "$PLUGIN_VERSION" "$AGENT_HEADERS" "$LIMIT_HEADERS"
   else
-    printf '{"Authorization": "Bearer %s"%s%s%s}\n' "$1" "$KEY_LIMIT_HEADER" "$AGENT_HEADERS" "$LIMIT_HEADERS"
+    printf '{"Authorization": "Bearer %s"%s%s%s%s}\n' "$1" "$KEY_LIMIT_HEADER" "$DEVICE_HEADER" "$AGENT_HEADERS" \
+      "$LIMIT_HEADERS"
   fi
   exit 0
 }
 
 # The config is read FIRST now, even when PROBE_MCP_TOKEN decides the token: the
-# limit lives there too. One python start (tens of ms), never the CLI's.
-CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/probe/config.json"
+# limit lives there too. One python start (tens of ms), never the CLI's. PROBE_CONFIG_PATH
+# names it as it does for the CLI, the tap and the hooks (and the machine id's file beside it).
+CONFIG="${PROBE_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/probe/config.json}"
+# The hooks beside this script hold the read-only machine id reader and the key slot rule
+# (`_device_identity.py`, `_machine_slot.py`): loaded by explicit path, never a bare import.
+HOOKS_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")/../hooks" 2>/dev/null && pwd)" || HOOKS_DIR=""
 CONFIG_TOKEN=""
 CONFIG_READ=""
+SIGN_IN_HERE=""
 NL='
 '
 if [ -r "$CONFIG" ]; then
   for python in python3 python; do
     command -v "$python" >/dev/null 2>&1 || continue
     out=$("$python" -c '
-import hashlib, json, sys
+import hashlib, importlib.util, json, os, sys
+
+
+def load(name):
+    # Only the plugin'"'"'s own hooks folder: never a relative path, which would load from the working directory.
+    if not os.path.isabs(sys.argv[2]):
+        raise ImportError(name)
+    key = "_probe_hooks." + name
+    spec = importlib.util.spec_from_file_location(key, os.path.join(sys.argv[2], name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[key] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 try:
     data = json.load(open(sys.argv[1]))
 except (OSError, ValueError):
@@ -204,6 +228,20 @@ if isinstance(contexts, dict):
     # the MCP a credential for an endpoint the user is not pointed at.
     context = contexts.get(data.get("current_context") or "default")
     data = context if isinstance(context, dict) else {}
+try:
+    device = load("_device_identity").load_device_instance_id() or ""
+except Exception:
+    device = ""
+# Only this computer'"'"'s key (F1 D22): its slot on a shared home, never another computer'"'"'s.
+elsewhere = False
+if "machines" in data or "token_device" in data:
+    try:
+        slots = load("_machine_slot")
+        elsewhere = (slots.find_key_place(data, device or None) is slots.KeyPlace.NONE
+                     and slots.has_other_machine_key(data, device or None))
+        data = slots.pick_machine_credentials(data, device or None)
+    except Exception:
+        data = {k: v for k, v in data.items() if k not in ("token", "machines")}
 # The machine key (marked, fingerprint matching) first, else the legacy mcp_token.
 token = data.get("token") if isinstance(data.get("token"), str) else ""
 token = token.strip()
@@ -218,13 +256,26 @@ if anchor.get("limit") is True:
     print(ident + " " + items)
 else:
     print("")
-' "$CONFIG" 2>/dev/null) || out=""
+# Line three: this computer'"'"'s machine id, or nothing. Line four: "elsewhere" when the
+# context holds only another computer'"'"'s key (this one is not signed in, D24).
+print(device)
+print("elsewhere" if elsewhere else "")
+' "$CONFIG" "$HOOKS_DIR" 2>/dev/null) || out=""
     # Split with the shell alone: this path must need nothing but an interpreter.
-    CONFIG_TOKEN=${out%%"$NL"*}
-    case "$out" in
-      *"$NL"*) stored_limit=${out#*"$NL"} ;;
-      *) stored_limit="" ;;
+    stored_limit=""
+    device_id=""
+    rest=$out
+    CONFIG_TOKEN=${rest%%"$NL"*}
+    case "$rest" in *"$NL"*) rest=${rest#*"$NL"}; stored_limit=${rest%%"$NL"*} ;; *) rest="" ;; esac
+    case "$rest" in *"$NL"*) rest=${rest#*"$NL"}; device_id=${rest%%"$NL"*} ;; *) rest="" ;; esac
+    case "$rest" in *"$NL"*) rest=${rest#*"$NL"}; SIGN_IN_HERE=${rest%%"$NL"*} ;; esac
+    # The id goes into the JSON on stdout: the server's charset only (`^[A-Za-z0-9_-]{16,128}$`).
+    case "$device_id" in
+      *[!A-Za-z0-9_-]*) device_id="" ;;
     esac
+    if [ "${#device_id}" -ge 16 ] && [ "${#device_id}" -le 128 ]; then
+      DEVICE_HEADER=$(printf ', "X-Probe-Device": "%s"' "$device_id")
+    fi
     CONFIG_READ="yes"
     if [ -z "$LIMIT_FROM_ENV" ] && [ -n "$stored_limit" ]; then
       LIMIT_ID=${stored_limit%% *}
@@ -258,6 +309,14 @@ fi
 [ -n "${PROBE_MCP_TOKEN:-}" ] && emit "$PROBE_MCP_TOKEN"
 [ -n "$CONFIG_TOKEN" ] && emit "$CONFIG_TOKEN"
 
+# Only another computer's key is saved here (a shared or copied home, D24): never the CLI's
+# answer (an older CLI reads that key and the server refuses it), the placeholder below with
+# the sign-in hint, so Claude Code shows "Failed to connect", never an OAuth page.
+if [ "$SIGN_IN_HERE" = "elsewhere" ]; then
+  echo 'Probe: sign in on this computer (the saved key belongs to another computer): run `npx -y probe-research@latest sign-in --json`' >&2
+  emit "probe-no-token"
+fi
+
 # No python, or nothing stored: let the CLI answer if it is new enough to know how.
 # Try every candidate — an old `probe` first on PATH must not hide a newer one, which is
 # the whole reason this is a list. uv names its tool dir after the DISTRIBUTION, so
@@ -279,6 +338,13 @@ do
         's/.*"X-Probe-Workspace-Limit"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
       LIMIT_ITEMS=$(printf '%s\n' "$out" | sed -n \
         's/.*"X-Probe-Workspace-Limit-Team-Items"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+    fi
+    if [ -z "$DEVICE_HEADER" ]; then
+      # No python read the id: the CLI's answer carries it (`LimitedKey.get_auth_headers`), the
+      # server's charset only, as above.
+      cli_device=$(printf '%s\n' "$out" | sed -n \
+        's/.*"X-Probe-Device"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]\{16,128\}\)".*/\1/p' | sed -n '1p')
+      [ -n "$cli_device" ] && DEVICE_HEADER=$(printf ', "X-Probe-Device": "%s"' "$cli_device")
     fi
     [ -n "$token" ] && emit "$token"
   fi

@@ -399,3 +399,51 @@ def test_a_shared_home_names_this_machines_own_file(isolated, monkeypatch):
     own = device_identity._get_namespaced(isolated / "device.json", second)
     own.write_text(json.dumps({"device_instance_id": "e" * 32, "machine": second}))
     assert device_identity.load_device_instance_id() == "e" * 32
+
+
+# F1 test 31: a home shared by several computers keeps one key slot per computer (`tap.machine_slot`, D22).
+OTHER_DEVICE = "o" * 32
+OTHER_KEY = "probe_pat_" + "o" * 32
+
+
+def _shared_context(**extra) -> dict:
+    """Another computer's machine key at the top level (it signed in first), plus `extra`."""
+    return {"base_url": SERVER, "token": OTHER_KEY, **_mark(OTHER_KEY), "token_device": OTHER_DEVICE, **extra}
+
+
+def test_the_tap_uploads_with_this_computers_slot_and_its_id(isolated, asked):
+    _write_cli_config(isolated, _shared_context(machines={DEVICE: {"token": MACHINE, **_mark(MACHINE)}}))
+
+    assert cfg.load_token() == MACHINE
+    assert machine_key.get_upload_headers(MACHINE) == {"X-Probe-Key-Limit": "daemon", "X-Probe-Device": DEVICE}
+    assert machine_key.get_upload_headers(OTHER_KEY) == {}  # the other computer's key is no machine key here
+
+
+def test_no_slot_for_this_computer_uploads_nothing(isolated, asked, monkeypatch):
+    """Only another computer's key is saved: no key at all here, so the recorder stops before its loop, as when a
+    key is refused (a 401 halt); signing in on this computer gives it a slot."""
+    from unittest import mock
+
+    from tap import main as tapmain
+
+    _write_cli_config(isolated, _shared_context())
+    assert cfg.load_token() is None
+    assert machine_key.load_machine_key() is None and not machine_key.has_machine_key()
+
+    transcript = isolated / "source.jsonl"
+    transcript.write_text("{}\n")
+    with mock.patch.object(tapmain, "_run_durable_loop", return_value=0) as run:
+        assert tapmain.main(["--session-id", "synthetic", "--transcript", str(transcript),
+                             "--cwd", str(isolated)]) == 0
+    run.assert_not_called()
+
+    # Signed in here: this computer's slot, beside the first computer's key.
+    _write_cli_config(isolated, _shared_context(machines={DEVICE: {"token": MACHINE, **_mark(MACHINE)}}))
+    assert cfg.load_token() == MACHINE
+
+
+def test_a_top_level_key_with_no_known_owner_is_still_tried(isolated, asked):
+    """D23: a key saved before slots names no computer; it is sent (with this id) and refused if it is not ours."""
+    _write_cli_config(isolated, {"base_url": SERVER, "token": MACHINE, **_mark(MACHINE),
+                                 "machines": {OTHER_DEVICE: {"token": OTHER_KEY, **_mark(OTHER_KEY)}}})
+    assert cfg.load_token() == MACHINE

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -185,5 +185,41 @@ describe("getBearerHeaders", () => {
       Authorization: "Bearer probe_pat_machine",
       "X-Probe-Key-Limit": "read",
     });
+  });
+
+  it("sends this computer's id beside the key when one is saved, never minting one (F1 D21)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "probe-pi-device-"));
+    try {
+      const env = { PROBE_DEVICE_ID_PATH: join(dir, "device.json") };
+      expect(getBearerHeaders("probe_pat_machine", env)["X-Probe-Device"]).toBeUndefined();
+      expect(existsSync(env.PROBE_DEVICE_ID_PATH)).toBe(false);
+      writeFileSync(env.PROBE_DEVICE_ID_PATH, JSON.stringify({ device_instance_id: "d".repeat(32) }));
+      expect(getBearerHeaders("probe_pat_machine", env)).toEqual({
+        Authorization: "Bearer probe_pat_machine",
+        "X-Probe-Key-Limit": "read",
+        "X-Probe-Device": "d".repeat(32),
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a shared home (F1 D22)", () => {
+  it("bridges MCP with this computer's slot, and with no key when only another computer's is saved", () => {
+    const dir = mkdtempSync(join(tmpdir(), "probe-pi-slot-"));
+    try {
+      const env = { PROBE_CONFIG_PATH: join(dir, "config.json"), PROBE_DEVICE_ID_PATH: join(dir, "device.json") };
+      writeFileSync(env.PROBE_DEVICE_ID_PATH, JSON.stringify({ device_instance_id: "d".repeat(32) }));
+      const theirs = { ...machineMark("probe_pat_theirs"), token_device: "o".repeat(32) };
+      writeFileSync(env.PROBE_CONFIG_PATH, JSON.stringify({ contexts: { default: {
+        ...theirs, machines: { ["d".repeat(32)]: machineMark("probe_pat_mine") },
+      } } }));
+      expect(resolveMcpBearerToken(env)?.token).toBe("probe_pat_mine");
+      writeFileSync(env.PROBE_CONFIG_PATH, JSON.stringify({ contexts: { default: theirs } }));
+      expect(resolveMcpBearerToken(env)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
