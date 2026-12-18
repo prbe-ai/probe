@@ -187,6 +187,7 @@ interface OutageCase {
   update_hold_ago?: number;
   update_hold_owner?: "alive" | "dead" | "reused" | "none" | "unreadable" | "huge";
   update_hold_name?: "workers.hold" | "update.barrier";
+  update_hold_folder?: "root";
   handover_ask_ago?: number;
   service_pid?: PidLine;
   watcher_pid?: PidLine;
@@ -199,7 +200,7 @@ interface OutageCase {
   kept_down?: string;
   /** The chat is in `m1/recorders.json`'s `sessions`: the service records it now (B6); `stale`: in `m2`'s, no live
    * service there. */
-  recorded?: boolean | "stale";
+  recorded?: boolean | "stale" | "root";
   probe_on_restart?: boolean;
   expect: string | null;
   needs_person?: boolean;
@@ -268,11 +269,13 @@ describe("getDaemonOutage", () => {
         const [pid, start] = lines[owner === "unreadable" ? "alive" : owner].split(" ");
         Object.assign(hold, { pid: Number(pid), start_time: start });
       }
-      write(join(service, c.update_hold_name ?? "workers.hold"), JSON.stringify(hold), c.update_hold_ago);
+      // `root`: the service root, never read (F1 N1).
+      const holdFolder = c.update_hold_folder === "root" ? join(state, "service") : service;
+      write(join(holdFolder, c.update_hold_name ?? "workers.hold"), JSON.stringify(hold), c.update_hold_ago);
     }
     if (c.update_hold_released_ago !== undefined) write(join(service, "workers.released"), "", c.update_hold_released_ago);
     if (c.handover_ask_ago !== undefined) write(join(state, "daemon", `${CASE_SID}.handover`), "", c.handover_ask_ago);
-    // `empty`: LegacyDoor's flock-only placeholder at the service root.
+    // A leftover lock in the service root: never read (F1 N1).
     if (c.root_lock) write(join(state, "service", "service.lock"), { empty: "", blank: "  \n" }[c.root_lock]);
     if (c.service_pid) write(join(service, "service.lock"), pidFile(c.service_pid));
     // `/proc/self/ns/pid` reads the case's namespace (a sandbox's own /proc: `pid_namespace`), whatever runs the test.
@@ -283,7 +286,7 @@ describe("getDaemonOutage", () => {
     }
     if (c.kept_down !== undefined || c.recorded) {
       const dormant = c.kept_down !== undefined ? [{ sid: CASE_SID, ended_kind: c.kept_down }] : [];
-      const folder = c.recorded === "stale" ? join(state, "service", "m2") : service;
+      const folder = c.recorded === "stale" ? join(state, "service", "m2") : c.recorded === "root" ? join(state, "service") : service;
       mkdirSync(folder, { recursive: true });
       write(join(folder, "recorders.json"), JSON.stringify({ v: 1, dormant, sessions: c.recorded ? [{ sid: CASE_SID }] : [] }));
     }

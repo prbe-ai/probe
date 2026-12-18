@@ -43,12 +43,13 @@ function status(state: string, reason = ""): void {
   writeFileSync(join(tmp, "reads", "status", `${SID}.json`), JSON.stringify({ state, reason, since: 1 }));
 }
 
-/** The Probe service runs: this test's HOME holds its lock, naming this live process (`<pid> <start>`). A `gateway`
+/** The Probe service runs: a machine folder of this test's HOME holds its lock (never the root: no service lives there,
+ * F1 N1), naming this live process (`<pid> <start>`). A `gateway`
  * lease is itself only while something runs its worker (D6, R38); with no service it reads `service_down`. Without
  * /proc (macOS) the start won't read, and a live pid reads as unknown: still no `service_down`. */
 function serviceUp(): void {
   process.env.HOME = tmp;
-  const folder = join(tmp, ".local", "state", "probe", "service");
+  const folder = join(tmp, ".local", "state", "probe", "service", "m1");
   mkdirSync(folder, { recursive: true });
   const stat = existsSync("/proc/self/stat") ? readFileSync("/proc/self/stat", "utf-8") : null;
   const start = stat === null ? "1" : stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/)[19];

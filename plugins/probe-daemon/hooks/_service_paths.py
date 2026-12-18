@@ -17,10 +17,8 @@ pi reaches the service through the tap's copy of this file (`tap service socket`
 
 One file stays in the shared folder above the machine's (`root_dir`), because
 what it describes is the install, not the machine: `runtime.json` (the CLI's
-interpreter). `legacy_socket_path` and
-`legacy_lock_path` are where clients from before the key look: the service
-serves there too while it can take that folder's lock (`server.py`), so a
-session started before an update keeps reaching it.
+interpreter). No service listens there: computers sharing a home folder never
+reach each other's service (F1 N1).
 
 Stdlib only, and synced byte-for-byte into the tap (`tap/service/paths.py`,
 `make sync-service-client`): the tap runs under the system python with no
@@ -704,28 +702,6 @@ def _make_short_socket_dir(folder: Path) -> Path:
 def socket_path() -> Path:
     """This machine's service socket (see `_socket_in`)."""
     return _socket_in(service_dir())
-
-
-def legacy_socket_path() -> Path:
-    """Where clients from before the machine key connect: `root_dir()`'s socket, by
-    their own rule (a too-long path: `/tmp/probe-<uid>/service-<hash>.sock`, which
-    `private_dir` and `require_private` refuse when another user made the folder)."""
-    path = root_dir() / SOCKET_NAME
-    if len(os.fsencode(str(path))) <= MAX_SOCKET_PATH:
-        return path
-    digest = hashlib.sha256(os.fsencode(str(root_dir()))).hexdigest()[:16]
-    return Path("/tmp") / f"probe-{os.getuid()}" / f"service-{digest}.sock"
-
-
-def legacy_barrier_path() -> Path:
-    """Where a service from before the machine key raises its update barrier:
-    a `probe` that starts while such a service still updates waits for it too."""
-    return root_dir() / BARRIER_NAME
-
-
-def legacy_lock_path() -> Path:
-    """Held by whichever service serves `legacy_socket_path` (one per HOME)."""
-    return root_dir() / LOCK_NAME
 
 
 def try_lock(fd: int, *, shared: bool = False) -> bool:

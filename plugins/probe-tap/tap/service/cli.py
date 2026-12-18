@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None, *, client: str = Client.CLI, client_vers
     # Where this machine's service listens, for a client that speaks API v1
     # itself (pi's tool guard, `hooks.run`): the machine key
     # needs the OS's machine id, which they would otherwise work out again.
-    # `socket` first, then `legacy_socket`; the rest is `locations()`, plus `consent`: the vote
+    # `socket` and the rest of `locations()`, plus `consent`: the vote
     # this process's `service.hello` comes to (`get_opt_outs(get_consent_env)`, N7: never a URL),
     # for a client that builds its own hello (pi's forwarder), so its opt-out counts as every client's.
     sub.add_parser("socket", help="print this machine's service socket paths (JSON)")

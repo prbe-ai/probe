@@ -413,7 +413,8 @@ function mtimeS(deps: OutageDeps, path: string): number | null {
   }
 }
 
-/** The service root and its machine folders; [] when none exists; null when the root won't read. */
+/** The service root's machine folders (never the root: no service lives there, F1 N1); [] when none exists; null when
+ * the root won't read. */
 function serviceFolders(deps: OutageDeps): string[] | null {
   let root: string;
   let names: string[];
@@ -423,7 +424,7 @@ function serviceFolders(deps: OutageDeps): string[] | null {
   } catch (err) {
     return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? [] : null;
   }
-  return [root, ...names.map((name) => join(root, name)).filter((path) => deps.isDirectory(path))];
+  return names.map((name) => join(root, name)).filter((path) => deps.isDirectory(path));
 }
 
 /** `session_marker._update_hold`: is an update holding new daemon workers (fresh, its owner not known gone), and
@@ -554,16 +555,15 @@ function isWorkerHeld(sessionId: string, deps: OutageDeps, at: number): boolean 
 }
 
 /** `session_marker._is_pid_file_alive`: false when gone (a reused pid included: its start differs), null when it
- * can't be told (a corrupt file, a process this one's pid namespace may hide: `isGoneHere`); `empty` for a zero-byte
- * file. */
-function isPidFileAlive(deps: OutageDeps, path: string, empty: boolean | null = null): boolean | null {
+ * can't be told (a corrupt file, a zero-byte one, a process this one's pid namespace may hide: `isGoneHere`). */
+function isPidFileAlive(deps: OutageDeps, path: string): boolean | null {
   let text: string;
   try {
     text = deps.readFileSync(path);
   } catch (err) {
     return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? false : null;
   }
-  if (text === "") return empty; // a lock never written to
+  if (text === "") return null; // a lock never written to
   if (text.includes("\uFFFD")) return null; // bad UTF-8 (Node's stand-in for it), or the character itself, as Python
   const parts = splitWords(text);
   const pid = toPid(parts[0]);
@@ -640,9 +640,8 @@ function isServiceRunning(sessionId: string, deps: OutageDeps): boolean | null {
     // No watcher folder: no watcher. One it can't list may hold a running watcher: can't tell.
     if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") answers.push(null);
   }
-  // No pid check on Windows (Python's `os.kill(pid, 0)` would end the process): a watcher there can't be told. The
-  // root's empty lock is LegacyDoor's flock-only placeholder: it names no process.
-  answers.push(...files.map((path, n) => (isWindows ? null : isPidFileAlive(deps, path, folders.length > 0 && n === 0 ? false : null))));
+  // No pid check on Windows (Python's `os.kill(pid, 0)` would end the process): a watcher there can't be told.
+  answers.push(...files.map((path) => (isWindows ? null : isPidFileAlive(deps, path))));
   return answers.includes(true) ? true : answers.includes(null) ? null : false;
 }
 

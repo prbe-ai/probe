@@ -225,10 +225,10 @@ class Connection:
 
 
 def get_socket_paths() -> list:
-    """Where a service may listen, in order: this machine's socket; where a release before the
+    """Where this machine's service may listen, in order: its socket; where a release before the
     `socket-dir` link (0.406.0 and older) put it when that path is too long,
-    `/tmp/probe-<uid>/service-<hash of the folder>.sock`; the socket of a service from before the
-    machine key (plan D8). A path too long to connect to is left out: with no link yet,
+    `/tmp/probe-<uid>/service-<hash of the folder>.sock`. Never another computer's: no shared
+    socket in the root (F1 N1). A path too long to connect to is left out: with no link yet,
     `socket_path()` is one, and an older service still runs at the second (T9 manual C cells)."""
     found = []
     own = paths.socket_path()
@@ -238,7 +238,6 @@ def get_socket_paths() -> list:
     if len(os.fsencode(str(folder / paths.SOCKET_NAME))) > paths.MAX_SOCKET_PATH:
         digest = hashlib.sha256(os.fsencode(str(folder))).hexdigest()[:16]
         found.append(Path("/tmp") / f"probe-{os.getuid()}" / f"service-{digest}.sock")
-    found.append(paths.legacy_socket_path())
     return list(dict.fromkeys(found))
 
 
