@@ -104,6 +104,9 @@ SERVICE_ROLE_ENV = "PROBE_SERVICE_ROLE"
 #: version the next service starts as (`hooks/dispatch.py` `queue_folder`).
 HOOK_QUEUE_DIRNAME = "hooks-queue"
 HOOK_QUEUE_DRAINER = "drained-by"
+#: A hook queue folder a sign-in set aside (`<HOOK_QUEUE_DIRNAME><this><random>`, F1 N-D7): nothing reads it; the
+#: service deletes any left over at its start.
+DROPPED_HOOK_QUEUE_INFIX = ".dropped-"
 
 #: `probe uninstall`'s own folder, `<state dir>/uninstall` (plan
 #: clean-uninstall-reinstall U-T3/U-T9): `barrier.json` (while it is LIVE
@@ -626,12 +629,13 @@ def uninstall_barrier_path() -> Path:
     return uninstall_dir() / UNINSTALL_BARRIER_NAME
 
 
-#: This machine's login was refused for good (alerting audit T6): `probe.foundation.retired_mark`.
-RETIRED_MARK_NAME = "retired.json"
+#: This computer's service stays down (alerting audit T6, F1 N-D6): `probe.foundation.retired_mark`. One per
+#: computer, `retired-<machine key>.json`, beside (never in) its service folder; an older `retired.json` is ignored.
+RETIRED_MARK_PREFIX = "retired-"
 
 
 def get_retired_mark_path() -> Path:
-    return root_dir() / RETIRED_MARK_NAME
+    return root_dir() / f"{RETIRED_MARK_PREFIX}{machine_key()}.json"
 
 
 def uninstall_plan_path() -> Path:
