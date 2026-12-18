@@ -57,7 +57,7 @@ What to paste for each trainer Probe has an adapter for. Read your framework's s
 
 - **Resume.** A relaunch from a checkpoint saved at step k reopens the SAME run with `Rewind(step=k+1)`:
   metric points from k+1 on are deleted and written again, and the earlier attempt's samples past k leave
-  every read (`probe episodes branches` can still include them). Keep the run's identity the same
+  every read (`probe samples list` can still include them). Keep the run's identity the same
   across relaunches (each section says which) and pass no `on_conflict` yourself.
 - **No W&B.** Each adapter drops W&B or refuses to start beside it; nothing needs a W&B key.
 - **Fail open.** A Probe error never stops training: a hook warns once and the capture answers no.
@@ -292,12 +292,12 @@ run.samples.plan(final_step=steps - 1, is_closed=True)
 
 On a two-step run, before the long one:
 
-- `probe episodes capture`: yes, or no with the reasons.
-- `probe episodes stats` by step: its mean reward must equal the trainer's own mean raw score per step (TRL logs a
+- `probe samples capture`: yes, or no with the reasons.
+- `probe samples stats` by step: its mean reward must equal the trainer's own mean raw score per step (TRL logs a
   window's mean at its last step; SkyRL step-wise counts each trajectory once, by its last step). By result: every
   graded rollout reads passed or failed; `-` means no check and no pass mark.
-- `probe episodes branches` of error and failed branches: what broke (`probe episodes logs` for one branch's log,
-  `probe episodes branch` for its `failure_reason`); `probe episodes stats` of errors by host, engine, worker or
+- `probe samples list` of error and failed samples: what broke (`probe samples logs` for one sample's log,
+  `probe samples show` for its `failure_reason`); `probe samples stats` of errors by host, engine, worker or
   error reason: where they come from.
 - `probe checkpoint best`: the checkpoints landed, with their lineage.
 
@@ -312,7 +312,7 @@ On a two-step run, before the long one:
 - A checker that writes reasons: each failed sample has a `failure_reason`. None means
   `verifier/reason.txt` was not written (or is empty), or the loop sent no `failure_reason`; fix that before the
   long run, or the Failures tab says "No reason recorded".
-- `probe episodes tasks $RUN` lists one task per prompt and scenario. A task per attempt means the prompt
+- `probe samples tasks $RUN` lists one task per prompt and scenario. A task per attempt means the prompt
   the hash keys changes every time (a seed, a timestamp): set `task_id`. A task listed with only its key
   (NAME `-`) means setup is not done: add `task_name` and `task_description` beside `task_id` and relaunch.
 
@@ -320,12 +320,12 @@ On a two-step run, before the long one:
 
 Every adapter also writes each rollout as a LIVE sample, from start to end:
 
-- `probe episodes live`: what runs now (elapsed, host, phase, what the agent is doing); filtered to hung (no
+- `probe samples live`: what runs now (elapsed, host, phase, what the agent is doing); filtered to hung (no
   progress for 10 min, or a silent producer), slow, failing (errors by reason, host and task), or ended (how
   each ended: abandoned is a crash or a resume, superseded is retried).
-- `probe episodes tail`: one rollout's turns as they happen (where watch works).
-- `probe episodes cancel` or `probe episodes retry`, where its framework allows (table): prints the answer.
-- `probe episodes commands`: who asked what, and what happened.
+- `probe samples tail`: one rollout's turns as they happen (where watch works).
+- `probe samples cancel` or `probe samples retry`, where its framework allows (table): prints the answer.
+- `probe samples commands`: who asked what, and what happened.
 - `probe watch` until a `samples.live` event with state hung: sleeps until one hangs. Give it a `--timeout`: it
   has none of its own.
 
@@ -368,7 +368,7 @@ your gather.
 
 No adapter, or an agent loop the adapter cannot see: give each rollout's agent its own model URL. Probe's proxy, in
 your process, forwards every call to the real server byte for byte and records the rollout's progress and, while
-`probe episodes tail` watches it, its turns.
+`probe samples tail` watches it, its turns.
 
 ```python
 run.samples.attempt_start(key, task_key=task.id, scheduled_step=step, host=socket.gethostname())
@@ -379,8 +379,8 @@ run.samples.attempt_end(key, task.outcome(result))                   # "passed",
 
 - It never breaks training: it never waits on Probe's server; `live_url` returns `upstream` itself when the proxy is
   off (`PROBE_LIVE_PROXY=0`) or unhealthy; a proxy that dies fails only its own rollouts (`error`, `probe_proxy`).
-- Cancel is off: `live_url(..., can_cancel=True)` lets `probe episodes cancel` stop that rollout (its calls then answer
+- Cancel is off: `live_url(..., can_cancel=True)` lets `probe samples cancel` stop that rollout (its calls then answer
   `403 probe_canceled`, which the OpenAI and Anthropic SDKs never retry). Only where your loop ends a rollout cleanly
   on that error.
-- Another language, or a launcher that cannot host it: run `probe episodes proxy` beside the harness; its help
+- Another language, or a launcher that cannot host it: run `probe samples proxy` beside the harness; its help
   gives the two control calls that start and end a rollout.
