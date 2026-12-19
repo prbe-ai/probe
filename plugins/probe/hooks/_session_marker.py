@@ -1606,7 +1606,7 @@ def is_help_flag(word: str, args: "list[str]") -> bool:
 #: refuses it as it refuses `paper find`.
 READ_GROUPS = frozenset(
     {"metrics", "series", "get", "bundle", "events", "coordinates", "shared", "provenance", "docs", "samples",
-     "watch"}
+     "episodes", "watch"}
 )
 
 #: Commands inside a `READ_GROUPS` group that record rather than print:
@@ -1614,11 +1614,12 @@ READ_GROUPS = frozenset(
 #: team's Shared folder, `shared share|unshare` move a file into or out of it,
 #: `samples export` writes a file and can register it as a dataset, `samples cancel|retry`
 #: ask a running rollout's producer to stop or rerun it, `samples tail` asks it to send its turns (a watch
-#: the server stores, renewed while it runs), `samples proxy` records a run's rollouts.
+#: the server stores, renewed while it runs), `samples proxy` records a run's rollouts. `episodes cancel|retry|tail`
+#: are the same asks; `samples cancel|retry|tail` stay as their hidden old names one release (episodes split R5).
 #: Read as reads, `read` let them through.
 READ_GROUP_WRITES = frozenset(
     {"metrics backfill", "shared add", "shared share", "shared unshare", "samples export", "samples cancel",
-     "samples retry", "samples tail", "samples proxy"}
+     "samples retry", "samples tail", "samples proxy", "episodes cancel", "episodes retry", "episodes tail"}
 )
 
 #: ...and the ones that remove: cleanup, never refused, as `REMOVAL_VERBS` is in
@@ -1664,7 +1665,10 @@ DAEMON_AGENT_WRITES = frozenset(
         # Declaring a metric range on the agent's own run (the profile admits it, DAEMON_PROFILE_ALLOWED).
         "run expect",
         # ...and of its RL rollouts (rl-next W34): stop, rerun or watch one; the rollout proxy sidecar (W35) a
-        # launch starts beside its harness.
+        # launch starts beside its harness. `samples cancel|retry|tail`: the hidden old names, one release.
+        "episodes cancel",
+        "episodes retry",
+        "episodes tail",
         "samples cancel",
         "samples retry",
         "samples tail",
@@ -1696,9 +1700,10 @@ DAEMON_AGENT_WRITES = frozenset(
 ) | FLAG_ONLY_KEYS  # a run's or experiment's hide flag, a run's mute flag (hide-live D1)
 
 #: The agent's writes (`DAEMON_AGENT_WRITES`) that name a run: inside a run (`PROBE_RUN_ID`) they are
-#: its own work only on that run (`write_gate._refuse_records`). `samples cancel|retry|tail RUN ROLLOUT`
-#: ask a producer of RUN, so inside r1 a rollout of r2 is gated like any write.
-AGENT_WRITES_NAMING_A_RUN = frozenset({"run send", "run expect", "samples cancel", "samples retry", "samples tail"}) | frozenset(
+#: its own work only on that run (`write_gate._refuse_records`). `episodes cancel|retry|tail RUN ROLLOUT` (and their
+#: hidden `samples` old names) ask a producer of RUN, so inside r1 a rollout of r2 is gated like any write.
+AGENT_WRITES_NAMING_A_RUN = frozenset({"run send", "run expect", "episodes cancel", "episodes retry", "episodes tail",
+                                       "samples cancel", "samples retry", "samples tail"}) | frozenset(
     key for key in FLAG_ONLY_KEYS if key.startswith("run set ")
 )
 
@@ -1954,7 +1959,8 @@ _SETS_BY_ARGUMENT = "workspace limit"
 #: work (`series latest`, `provenance`, `commits`) stay the daemon's,
 #: through `probe ask`.
 #: A run's samples and best checkpoint are its own (`instrument-code` checks the
-#: capture of a run before its long launch); `samples export` writes, so it stays out.
+#: capture of a run before its long launch); `samples export` writes, so it stays out. The moved `samples` reads
+#: (`samples episodes|episode|live|commands|weights`) stay one release as hidden old names of `episodes ...`.
 DAEMON_PROFILE_RUN_READS = frozenset(
     {"run get", "run series", "run metrics", "run inputs", "run upstream", "run reproduce", "run config", "run edits",
      "run commands", "run logs", "get",
@@ -1966,7 +1972,8 @@ DAEMON_PROFILE_RUN_READS = frozenset(
      "snapshot-show", "samples capture", "samples stats", "samples list", "samples show", "samples logs",
      "samples tokens", "samples tasks", "samples task", "samples task-history", "samples weights", "samples compare", "checkpoint best",
      "samples live", "samples commands", "samples points", "samples episodes", "samples episode",
-     "samples hardware", "samples failures", "samples verdict"}
+     "samples hardware", "samples failures", "samples verdict",
+     "episodes list", "episodes show", "episodes live", "episodes commands", "episodes weights"}
 )
 
 #: Reads of the panes the agent writes (`write-pane`), in the one project or

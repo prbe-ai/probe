@@ -320,12 +320,12 @@ On a two-step run, before the long one:
 
 Every adapter also writes each rollout as a LIVE sample, from start to end:
 
-- `probe samples live`: what runs now (elapsed, host, phase, what the agent is doing); filtered to hung (no
+- `probe episodes live`: what runs now (elapsed, host, phase, what the agent is doing); filtered to hung (no
   progress for 10 min, or a silent producer), slow, failing (errors by reason, host and task), or ended (how
   each ended: abandoned is a crash or a resume, superseded is retried).
-- `probe samples tail`: one rollout's turns as they happen (where watch works).
-- `probe samples cancel` or `probe samples retry`, where its framework allows (table): prints the answer.
-- `probe samples commands`: who asked what, and what happened.
+- `probe episodes tail`: one rollout's turns as they happen (where watch works).
+- `probe episodes cancel` or `probe episodes retry`, where its framework allows (table): prints the answer.
+- `probe episodes commands`: who asked what, and what happened.
 - `probe watch` until a `samples.live` event with state hung: sleeps until one hangs. Give it a `--timeout`: it
   has none of its own.
 
@@ -368,7 +368,7 @@ your gather.
 
 No adapter, or an agent loop the adapter cannot see: give each rollout's agent its own model URL. Probe's proxy, in
 your process, forwards every call to the real server byte for byte and records the rollout's progress and, while
-`probe samples tail` watches it, its turns.
+`probe episodes tail` watches it, its turns.
 
 ```python
 run.samples.attempt_start(key, task_key=task.id, scheduled_step=step, host=socket.gethostname())
@@ -379,7 +379,7 @@ run.samples.attempt_end(key, task.outcome(result))                   # "passed",
 
 - It never breaks training: it never waits on Probe's server; `live_url` returns `upstream` itself when the proxy is
   off (`PROBE_LIVE_PROXY=0`) or unhealthy; a proxy that dies fails only its own rollouts (`error`, `probe_proxy`).
-- Cancel is off: `live_url(..., can_cancel=True)` lets `probe samples cancel` stop that rollout (its calls then answer
+- Cancel is off: `live_url(..., can_cancel=True)` lets `probe episodes cancel` stop that rollout (its calls then answer
   `403 probe_canceled`, which the OpenAI and Anthropic SDKs never retry). Only where your loop ends a rollout cleanly
   on that error.
 - Another language, or a launcher that cannot host it: run `probe samples proxy` beside the harness; its help

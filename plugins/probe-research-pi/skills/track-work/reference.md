@@ -329,7 +329,7 @@ groups, read eval passes, or group by the step that generated them.
 | what broke; one sample whole, its log, its tokens | `probe samples list RUN --result error`; `probe samples show`, `logs`, `tokens` |
 | text in responses, turns or logs | `probe samples list RUN --grep "Traceback"` |
 | attempts still running but gone quiet | `probe samples list RUN --outcome in_flight --stale-after 10m` |
-| weight versions and their checkpoints | `probe samples weights RUN` |
+| weight versions and their checkpoints | `probe episodes weights RUN` |
 | runs side by side | `probe samples stats RUN --run B --run C --by step` |
 
 `probe samples export` writes samples whole, turns included, as JSONL or as

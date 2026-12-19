@@ -222,7 +222,7 @@ Before launching, read your framework's section of `instrument-code/rl-framework
 A per-sample number of an RL attempt belongs to its sample, never a labeled metric point. A custom loop that
 records rollouts with `run.samples` is marked `rl` on its own. Prove the capture on a two-step run:
 `probe samples capture` says yes, or no with reasons, and failed samples carry why (`rl-frameworks.md`, CHECK
-THE CAPTURE). While it trains, `probe samples live` shows running, slow, hung or failing rollouts; cancel or
+THE CAPTURE). While it trains, `probe episodes live` shows running, slow, hung or failing rollouts; cancel or
 retry one where its framework allows (`rl-frameworks.md`, LIVE; no adapter: LIVE IN YOUR OWN HARNESS).
 
 ## WHAT MUST REACH THE JOB:
