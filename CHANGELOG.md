@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.953.0
+
+- **Hooks on computers that share one home folder now reach their own Probe.** Where two computers (or clones of
+  one) share a home folder and a machine id, each one's coding agents used to hand some hook events to the other
+  computer's Probe, or leave them in its queue. Every coding agent (Claude Code, Codex, Kimi, Cursor, Antigravity)
+  now moves onto the v3 hook proxy, which finds this computer's own Probe; the older proxies stay installed, off,
+  for a rollback. On a shared home, a second computer that updates after the first keeps the new proxy on.
+- **`probe doctor` says when Probe's hooks are off in Kimi on this home, and how to turn them back on.** When every
+  Probe hook entry in Kimi's plugin list is switched off, Probe leaves it off (it may be your choice); doctor now names
+  the Kimi command that switches them back on.
+- **`probe doctor` says when Probe's machine-key step has run past 15 minutes.** Probe never stops that step midway,
+  because it may be writing your config. It ends on its own, and Probe reads what it reports when it does.
+- **Agents send a run's data before it finishes.** The instrument-code skill says a job with a run token sends metrics, images, samples and files before `finish()`, never from a timer started later, so nothing is refused after the token ends.
+
 ## 0.952.0
 
 - `probe samples tail` now counts as a write: it asks a running rollout's producer to send its turns, a watch
