@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.954.0
+
+- **On Python 3.11, a hook event whose caller hung up no longer holds its connection for up to 30 s.** Python 3.11's `asyncio.wait_for` can lose a cancel that lands at the same moment its wait ends. Probe's service now waits in a way that always passes the cancel on, so hung-up events, removed tunnels and stopping work end at once.
+- **A record-keeping hook event whose caller hangs up right as it arrives is kept.** During the brief check for an uninstall mark, a hang-up used to drop the event. It is now kept and run later, as one that hangs up while waiting for a free slot already was.
+
 ## 0.953.0
 
 - **Hooks on computers that share one home folder now reach their own Probe.** Where two computers (or clones of
