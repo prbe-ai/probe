@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.955.0
+
+- **`probe episodes`: what only RL training has gets its own group.** `probe episodes list|show|live|tail|cancel|retry|commands|weights` read an RL run's episodes, its live rollouts and the trainer's weight versions, as the run page's Episodes tab does; `probe samples` keeps saved rows and their totals (`list`, `show`, `stats`, `tasks`, `export`, `proxy`, ...). Same flags and output. The old `probe samples episodes|episode|live|tail|cancel|retry|commands|weights` still work for one release, hidden from help, and say their new name on stderr. The `inspect-rl-runs`, `instrument-code` and `track-work` skills use the new names.
+- **The MCP has an `episodes` tool for RL training.** `episodes` reads a run's episodes (`list`, `show`,
+  `step_tasks`), its live rollouts (`live`, `live_turns`) and the trainer's weights (`weights`), with the same
+  answers `samples` gave. `samples` keeps a run's saved rows on any run (19 views). A `samples` call to a moved
+  view is refused with the exact `episodes` call to make instead.
+- **The private wheel's file lists follow Kimi Code's split config.** `kimi_code/config.py` became the `kimi_code/config/` package (#7557), so the path-reader audit now names `config/mirror.py`, which walks up for a research-os checkout. The release's wheel checks pass again.
+
 ## 0.954.0
 
 - **On Python 3.11, a hook event whose caller hung up no longer holds its connection for up to 30 s.** Python 3.11's `asyncio.wait_for` can lose a cancel that lands at the same moment its wait ends. Probe's service now waits in a way that always passes the cancel on, so hung-up events, removed tunnels and stopping work end at once.
