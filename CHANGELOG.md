@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.957.0
+
+- **A key file stays a key file.** A `.env` that `.probeallow` pins but `.probeignore` leaves out is now reported as held back as a possible key, as it was before the pin, not as left out by `.probeignore`.
+- **Code capture never reads through a folder that now links out of the repo.** A committed file whose folder was later replaced by a link to somewhere else (`conf -> ../out`) is left out like a deleted file, so bytes from outside the repo are never recorded.
+- **`probe run allow-file` on Windows** refuses a path whose folder links to another drive as outside the folder, instead of crashing.
+- **Held-back reasons say when there are more lines.** `probe run check` and `probe run allow-file` list up to five line numbers and end with ", ..." when a file has more.
+
 ## 0.956.0
 
 - **Upload a file Probe held back as a possible key.** When a code snapshot holds a file back because a line looks
