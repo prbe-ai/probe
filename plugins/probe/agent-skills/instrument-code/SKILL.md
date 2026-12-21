@@ -167,10 +167,11 @@ dependency files (lockfiles, `pyproject.toml`, `Cargo.toml`). Leave out what tho
 caches), data and checkpoints (link them instead), other projects and earlier outputs. Update it when the run
 starts using something new.
 
-A file whose contents look like a key is withheld whole; the run's warning names the file and its lines, never
-the value. Move a real key on those lines to an environment variable. If a named line holds no key, tell the
-person and send the file's rule and line with `probe feedback send`; do not rename, reword or `.probeignore` code
-to get past the check.
+A file whose contents (or name) look like a key is held back whole; the run's warning and `probe run check RUN`
+name the file and its lines, never the value. Not a key: `probe run allow-file RUN PATH` uploads it and, once the
+file is committed, pins its bytes in `.probeallow` so later runs upload it too; tell the person. A real key: move
+it to an environment variable or a gitignored file, and tell the person to rotate it. Never rename, reword or
+`.probeignore` code to get past the check.
 
 ## THE ONE RULE:
 

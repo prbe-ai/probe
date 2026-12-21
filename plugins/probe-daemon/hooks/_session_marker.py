@@ -1664,6 +1664,8 @@ DAEMON_AGENT_WRITES = frozenset(
         "run send",
         # Declaring a metric range on the agent's own run (the profile admits it, DAEMON_PROFILE_ALLOWED).
         "run expect",
+        # Uploading a file the run's snapshot held back as a possible key (D14 f: the agent may, logged).
+        "run allow-file",
         # ...and of its RL rollouts (rl-next W34): stop, rerun or watch one; the rollout proxy sidecar (W35) a
         # launch starts beside its harness. `samples cancel|retry|tail`: the hidden old names, one release.
         "episodes cancel",
@@ -1702,8 +1704,8 @@ DAEMON_AGENT_WRITES = frozenset(
 #: The agent's writes (`DAEMON_AGENT_WRITES`) that name a run: inside a run (`PROBE_RUN_ID`) they are
 #: its own work only on that run (`write_gate._refuse_records`). `episodes cancel|retry|tail RUN ROLLOUT` (and their
 #: hidden `samples` old names) ask a producer of RUN, so inside r1 a rollout of r2 is gated like any write.
-AGENT_WRITES_NAMING_A_RUN = frozenset({"run send", "run expect", "episodes cancel", "episodes retry", "episodes tail",
-                                       "samples cancel", "samples retry", "samples tail"}) | frozenset(
+AGENT_WRITES_NAMING_A_RUN = frozenset({"run send", "run expect", "run allow-file", "episodes cancel", "episodes retry",
+                                       "episodes tail", "samples cancel", "samples retry", "samples tail"}) | frozenset(
     key for key in FLAG_ONLY_KEYS if key.startswith("run set ")
 )
 
