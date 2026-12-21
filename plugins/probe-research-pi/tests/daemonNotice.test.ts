@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { hostname, tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -21,6 +21,7 @@ import {
   realOutageDeps,
   type DaemonNoticeDeps,
 } from "../src/core/daemonNotice.js";
+import { machineKeyFor, serviceLockFile } from "../src/core/hosted.js";
 
 const SID = "11111111-2222-3333-4444-555555555555";
 
@@ -195,11 +196,23 @@ interface OutageCase {
   pid_namespace?: "child" | "unreadable";
   service_pidns?: "own" | "other" | "stale";
   root_lock?: "empty" | "blank";
+  /** FU1: another computer's `service.lock` in `m2`, on the same home. */
+  other_service_pid?: PidLine;
+  /** FU1: another computer's fresh `workers.hold` in `m2`, its owner alive. */
+  other_update_hold_ago?: number;
+  /** FU1: that hold's owner, as `update_hold_owner`'s (`alive` by default). */
+  other_update_hold_owner?: "alive" | "dead";
+  /** FU1: another computer's folder at the hostname's key (this computer's second candidate lock), not `m2`. */
+  other_folder?: "hostname_key";
+  /** FU1: this computer's folder is not there (an id misread names a key with no folder). */
+  own_folder?: "missing";
+  /** FU1: a lock in a copy's own service root (`PROBE_SERVICE_ROOT`, D13), never the machine's service. */
+  copy_root_service_pid?: PidLine;
   key_held?: boolean;
-  /** The `ended_kind` of the chat's ended row in `m1/recorders.json` (B6). */
+  /** The `ended_kind` of the chat's ended row in this computer's `recorders.json` (B6). */
   kept_down?: string;
-  /** The chat is in `m1/recorders.json`'s `sessions`: the service records it now (B6); `stale`: in `m2`'s, no live
-   * service there. */
+  /** The chat is in this computer's `recorders.json`'s `sessions`: the service records it now (B6); `stale`: in
+   * `m2`'s, another computer's folder, no live service there. */
   recorded?: boolean | "stale" | "root";
   probe_on_restart?: boolean;
   expect: string | null;
@@ -217,15 +230,29 @@ describe("getDaemonOutage", () => {
 
   // A process's start time is read from /proc, which macOS has not: its `alive` and `reused` cases are Linux's.
   const hasProc = existsSync("/proc/self/stat");
-  const needsProc = (c: OutageCase) => [c.service_pid, c.watcher_pid].some((pid) => pid === "alive" || pid === "reused");
+  const needsProc = (c: OutageCase) => [c.service_pid, c.watcher_pid, c.other_service_pid, c.copy_root_service_pid]
+    .some((pid) => pid === "alive" || pid === "reused");
   it.each(OUTAGE_CASES.cases.map((c) => [c.name, c] as const))("decides %s as session_marker does", (_name, c) => {
     if (needsProc(c) && !hasProc) return;
     if (c.pid_namespace === "unreadable" && process.platform !== "linux") return; // Linux's case: elsewhere no /proc
     const at = Date.now() / 1000;
     const state = join(root, ".local", "state", "probe");
     const sessions = join(state, "sessions");
-    const service = join(state, "service", "m1");
-    for (const folder of [sessions, service, join(state, "daemon"), join(root, "watch")]) mkdirSync(folder, { recursive: true });
+    const env = {
+      HOME: root,
+      XDG_STATE_HOME: join(root, ".local", "state"),
+      PROBE_CONFIG_PATH: join(root, "config.json"),
+      PROBE_TAP_WATCHER_DIR: join(root, "watch"),
+    };
+    // This computer's own machine folder, as the machine's first key names it (FU1); `m2` (or the hostname's key) is
+    // another computer's.
+    const ownKey = basename(dirname(serviceLockFile(env)));
+    const service = join(state, "service", ownKey);
+    const otherKey = c.other_folder === "hostname_key" ? machineKeyFor(hostname() || "localhost") : "m2";
+    if (otherKey === ownKey) return; // no machine id here: the hostname's key is this computer's own
+    const other = join(state, "service", otherKey);
+    for (const folder of [sessions, other, join(state, "daemon"), join(root, "watch")]) mkdirSync(folder, { recursive: true });
+    if (c.own_folder !== "missing") mkdirSync(service, { recursive: true });
     const write = (path: string, text: string | Buffer, ago?: number) => {
       writeFileSync(path, text);
       if (ago !== undefined) utimesSync(path, at - ago, at - ago);
@@ -273,6 +300,18 @@ describe("getDaemonOutage", () => {
       const holdFolder = c.update_hold_folder === "root" ? join(state, "service") : service;
       write(join(holdFolder, c.update_hold_name ?? "workers.hold"), JSON.stringify(hold), c.update_hold_ago);
     }
+    if (c.other_update_hold_ago !== undefined) {
+      const [pid, start] = lines[c.other_update_hold_owner ?? "alive"].split(" ");
+      const hold = { token: "t", created_at: at - c.other_update_hold_ago, pid: Number(pid), start_time: start };
+      write(join(other, "workers.hold"), JSON.stringify(hold), c.other_update_hold_ago);
+    }
+    if (c.other_service_pid) write(join(other, "service.lock"), pidFile(c.other_service_pid));
+    if (c.copy_root_service_pid) {
+      const copyRoot = join(state, "service", "copies", "x");
+      mkdirSync(join(copyRoot, ownKey), { recursive: true });
+      write(join(copyRoot, ownKey, "service.lock"), pidFile(c.copy_root_service_pid));
+      Object.assign(env, { PROBE_SERVICE_ROOT: copyRoot });
+    }
     if (c.update_hold_released_ago !== undefined) write(join(service, "workers.released"), "", c.update_hold_released_ago);
     if (c.handover_ask_ago !== undefined) write(join(state, "daemon", `${CASE_SID}.handover`), "", c.handover_ask_ago);
     // A leftover lock in the service root: never read (F1 N1).
@@ -286,18 +325,12 @@ describe("getDaemonOutage", () => {
     }
     if (c.kept_down !== undefined || c.recorded) {
       const dormant = c.kept_down !== undefined ? [{ sid: CASE_SID, ended_kind: c.kept_down }] : [];
-      const folder = c.recorded === "stale" ? join(state, "service", "m2") : c.recorded === "root" ? join(state, "service") : service;
+      const folder = c.recorded === "stale" ? other : c.recorded === "root" ? join(state, "service") : service;
       mkdirSync(folder, { recursive: true });
       write(join(folder, "recorders.json"), JSON.stringify({ v: 1, dormant, sessions: c.recorded ? [{ sid: CASE_SID }] : [] }));
     }
     if (c.watcher_pid) write(join(root, "watch", `probe-research-tap-watcher-${CASE_SID}.pid`), pidFile(c.watcher_pid));
     write(join(root, "config.json"), JSON.stringify(c.key_held ? { companion_token: "key" } : {}));
-    const env = {
-      HOME: root,
-      XDG_STATE_HOME: join(root, ".local", "state"),
-      PROBE_CONFIG_PATH: join(root, "config.json"),
-      PROBE_TAP_WATCHER_DIR: join(root, "watch"),
-    };
     if (c.service_root_unreadable === "not_a_folder") {
       // A file where the folder goes: it won't list as one for root either (a chmod 0 folder does for root).
       rmSync(join(state, "service"), { recursive: true, force: true });
@@ -315,10 +348,12 @@ describe("getDaemonOutage", () => {
       if (c.service_root_unreadable === "denied" && path === join(state, "service")) throw fail("EACCES");
       return real.listDir(path);
     };
-    // A hold that won't read (EACCES, `update_hold_owner: unreadable`): faked, so it holds as root too.
+    // A hold that won't read (EACCES, `update_hold_owner: unreadable`), or anything in a service folder that won't
+    // list (`denied`, as a chmod 0 folder): faked, so it holds as root too.
     const hold = join(service, c.update_hold_name ?? "workers.hold");
     const readHold = (path: string) => {
       if (c.update_hold_owner === "unreadable" && path === hold) throw fail("EACCES");
+      if (c.service_root_unreadable === "denied" && path.startsWith(join(state, "service") + "/")) throw fail("EACCES");
       return real.readFileSync(path);
     };
     const deps = { ...real, readLink, listDir, readFileSync: readHold, now: () => at * 1000 };
@@ -346,7 +381,7 @@ describe("on Windows (F4)", () => {
       const state = join(root, ".local", "state");
       const env = { HOME: root, XDG_STATE_HOME: state, PROBE_TAP_WATCHER_DIR: join(root, "watch") };
       const sessionsDir = join(state, "probe", "sessions");
-      const service = join(state, "probe", "service", "m1");
+      const service = dirname(serviceLockFile(env)); // this computer's own (FU1)
       for (const folder of [sessionsDir, service, join(root, "watch")]) mkdirSync(folder, { recursive: true });
       const at = Date.now() / 1000;
       writeFileSync(join(sessionsDir, `${SID}.state`), "daemon");

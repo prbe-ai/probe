@@ -3854,17 +3854,35 @@ def _mtime(path: Path) -> "float | None":
         return None
 
 
-def _update_hold(now: float) -> "tuple[bool, float]":
-    """`(up, ended_at)`: is an update holding new daemon workers back (its hold
-    or its barrier, fresh, its owner not known gone, in any machine folder of
-    this user's service), and when did the last hold end (0 when never)? Never
+def get_own_service_folder() -> "Path | None":
+    """This computer's own folder of the Probe service: `service_root()` (the machine's, never a copy's
+    `PROBE_SERVICE_ROOT`: a copy's service records no chat, D13) joined with the machine key its one owner names
+    (`paths.get_machine_key_info()`; a home shared by several computers holds one folder per computer): the hooks' copy
+    beside this file (`_service_paths.py`), else the CLI's own package. Never a copy of the key rule here. None when
+    the owner won't load or answer, is older than `get_machine_key_info` (it can't tell a misread id), read this
+    computer's id as its hostname though it has one (FU1-D8), or names no folder that is there (a service that never
+    ran here): the readers then read every machine folder, as before (FU1-D2: no outage claimed on a guess). Never
     raises."""
     try:
-        folders = [p for p in service_root().iterdir() if p.is_dir()]
-    except (OSError, RuntimeError):
-        return False, 0.0
+        paths = _load_hooks_sibling("_service_paths")
+        if paths is None:
+            from probe.foundation.service_api import paths  # noqa: PLC0415
+        info = paths.get_machine_key_info()  # one snapshot: its key and its flag come from one settle
+        if info.is_id_misread:
+            return None
+        folder = service_root() / info.key
+        return folder if folder.is_dir() else None
+    except Exception:  # noqa: BLE001 -- a damaged plugin folder, no home: every folder, as before
+        return None
+
+
+def _update_hold(now: float) -> "tuple[bool, float]":
+    """`(up, ended_at)`: is an update holding new daemon workers back (its hold
+    or its barrier, fresh, its owner not known gone, in this computer's machine
+    folder of this user's service: `_list_service_folders`), and when did the
+    last hold end (0 when never)? Never raises."""
     up, ended = False, 0.0
-    for folder in folders:
+    for folder in _list_service_folders() or []:
         for name, max_age in ((UPDATE_HOLD_NAME, UPDATE_HOLD_MAX_AGE_S), (UPDATE_BARRIER_NAME, UPDATE_BARRIER_MAX_AGE_S)):
             at = _mtime(folder / name)
             if at is not None and now - at < max_age and _is_hold_owner_alive(folder / name) is not False:
@@ -4187,8 +4205,13 @@ def can_probe_on_restart(session_id: str, reason: "str | None") -> bool:
 
 
 def _list_service_folders() -> "list[Path] | None":
-    """`service_root()`'s machine folders (never the root: no service lives there, F1 N1); [] with none; None when
-    the root won't list."""
+    """The machine folders the outage readers read (never the root: no service lives there, F1 N1): this computer's
+    own (`get_own_service_folder`), whose files each reader reads as it is (gone: none there; unreadable: can't
+    tell), so another computer's service on a shared home never answers for this one's. Only when the owner can't
+    say: every one of `service_root()`'s, [] with none, None when the root won't list."""
+    own = get_own_service_folder()
+    if own is not None:
+        return [own]
     try:
         return [p for p in service_root().iterdir() if p.is_dir()]
     except FileNotFoundError:
@@ -4208,8 +4231,8 @@ def _read_recorders(folder: Path) -> dict:
 
 
 def _is_kept_down(session_id: str) -> bool:
-    """Did the chat's ended row in any machine folder's `recorders.json` (`dormant`) end REFUSED or dropped by the
-    server? A service root that won't list says yes (no `/probe on` promised on a guess)."""
+    """Did the chat's ended row in a machine folder's `recorders.json` (`dormant`; `_list_service_folders`) end
+    REFUSED or dropped by the server? A service root that won't list says yes (no `/probe on` promised on a guess)."""
     folders = _list_service_folders()
     if folders is None:
         return True
@@ -4287,19 +4310,13 @@ SERVICE_PIDNS_NAME = "service.pidns"
 
 def _is_service_running(session_id: str) -> "bool | None":
     """Is something running that supervises this chat's Probe daemon: the Probe service (the process its `service.lock`
-    names, `<pid> <start>`, in any machine folder of `service_root()`), or an older tap's own watcher of this chat
+    names, `<pid> <start>`, in this computer's machine folder: `_list_service_folders`), or an older tap's own watcher of this chat
     (`tap watch`, its pid file)? True when one is; False only when each is known gone; None when it can't tell (a
     watcher on Windows, where no pid check is safe; an unreadable service folder or lock, a start time it can't read,
     a pid namespace that hides the process): no "the Probe service isn't running" on a guess. On Windows the Probe
     service is known not to run: it never runs there (service-only D16)."""
-    folders: "list[Path]" = []  # on Windows: none
-    try:
-        if os.name != "nt":
-            root = service_root()  # `_home()` raises RuntimeError with no HOME and no passwd entry
-            folders = [p for p in root.iterdir() if p.is_dir()]  # machine folders: no service lives in the root
-    except FileNotFoundError:
-        pass  # no service ever ran here as this user
-    except (OSError, RuntimeError):
+    folders = [] if os.name == "nt" else _list_service_folders()  # on Windows: none
+    if folders is None:
         return None
     pid_files = [folder / SERVICE_LOCK_NAME for folder in folders]
     given = os.environ.get(WATCHER_DIR_ENV, "")

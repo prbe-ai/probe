@@ -35,6 +35,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 #: A UNIX socket path is at most 108 bytes on Linux and 104 on macOS; past
 #: this the socket moves to a private folder under /tmp (API v1, "Transport").
@@ -135,7 +136,16 @@ HOST_CLAIM_NAME = "host.json"
 BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id"
 _MAX_CLAIM_BYTES = 4096
 
-_machine_key: str | None = None
+#: `get_machine_key_info`'s answer: the key, whether its id is the hostname though this computer has an
+#: OS id (a Mac whose UUID won't read, a Linux id file there but unreadable), and that id. One
+#: tuple, replaced whole: a reader on another thread never sees one settle's key with another's flag.
+class MachineKeyInfo(NamedTuple):
+    key: str
+    is_id_misread: bool
+    machine_id: str
+
+
+_key_info: MachineKeyInfo | None = None
 #: Whether `machine_key` found this home's key claimed by another host (a cloned machine-id).
 _is_key_shared: bool | None = None
 #: The claim `machine_key` left for `ensure_dirs`: no service had made its folder yet.
@@ -220,30 +230,48 @@ def _darwin_uuid() -> str | None:
     return None
 
 
-def _read_machine_id_file() -> str:
-    """Linux's machine-id as its file holds it, or "" (no file, or empty)."""
+def _read_machine_id_files() -> tuple[str, bool]:
+    """`(id, is_unreadable)`: Linux's machine-id as its file holds it, or "" (no file, or empty);
+    `is_unreadable` when a file is there but won't read (EACCES, EIO) and none gave an id."""
+    is_unreadable = False
     for name in MACHINE_ID_FILES:
         try:
             value = Path(name).read_text(encoding="ascii", errors="replace").strip()
+        except FileNotFoundError:
+            continue
         except OSError:
+            is_unreadable = True
             continue
         if value:
-            return value
-    return ""
+            return value, False
+    return "", is_unreadable
+
+
+def _read_machine_id_file() -> str:
+    """Linux's machine-id as its file holds it, or "" (no file, or empty)."""
+    return _read_machine_id_files()[0]
+
+
+def _read_machine_id() -> tuple[str, bool]:
+    """`(machine_id, is_misread)`: the id, and whether it fell back to the hostname though this
+    computer has an OS id (every Mac has a hardware UUID; a Linux whose id file is there but won't
+    read has one too). No id file, or an empty one (systemd's first boot), is a real hostname id."""
+    if sys.platform == "darwin":
+        found = _darwin_uuid()
+        if found:
+            return found, False
+        is_misread = True
+    else:
+        value, is_misread = _read_machine_id_files()
+        if value:
+            return value, False
+    return socket.gethostname() or "localhost", is_misread
 
 
 def machine_id() -> str:
     """This machine's own id as the OS keeps it: Linux's machine-id, macOS's
     hardware UUID, else the hostname (never empty)."""
-    if sys.platform == "darwin":
-        found = _darwin_uuid()
-        if found:
-            return found
-    else:
-        value = _read_machine_id_file()
-        if value:
-            return value
-    return socket.gethostname() or "localhost"
+    return _read_machine_id()[0]
 
 
 def _hash_key(*parts: str) -> str:
@@ -255,6 +283,12 @@ def machine_key() -> str:
     """The folder name of this machine's service (computed once per process): a hash of
     `machine_id`. Only where another host already claimed that key on this home (one image's
     baked machine-id, a cloned VM) is it a hash of the id and this hostname (audit D13)."""
+    return get_machine_key_info().key
+
+
+def get_machine_key_info() -> MachineKeyInfo:
+    """`machine_key`'s key with how its id was read, from one settle (see `MachineKeyInfo`). A key
+    whose id is misread names no service for sure: the real one may run under the OS id's key."""
     claim = _unwritten_claim
     if claim is not None:
         # Read before any folder: each connect looks again, and once one is there settles whose key it is. A job's
@@ -265,9 +299,11 @@ def machine_key() -> str:
             seam.run_home_look(lambda: _settle_if_claimed(claim), False, claim.parent.parent)
         else:
             _settle_if_claimed(claim)
-    if _machine_key is None:
+    info = _key_info
+    if info is None:
         _settle_machine_key()
-    return _machine_key  # type: ignore[return-value]
+        info = _key_info
+    return info  # type: ignore[return-value]
 
 
 def _settle_if_claimed(claim: Path) -> bool:
@@ -277,8 +313,8 @@ def _settle_if_claimed(claim: Path) -> bool:
 
 def _settle_machine_key() -> bool:
     """Compute `machine_key`'s answer from what the home holds now; the key is set last, never None between."""
-    global _machine_key, _is_key_shared, _unwritten_claim
-    machine = machine_id()
+    global _key_info, _is_key_shared, _unwritten_claim
+    machine, is_misread = _read_machine_id()  # one read: the key and how its id was read agree
     key = _hash_key(machine)
     claim = state_dir() / SERVICE_DIRNAME / key / HOST_CLAIM_NAME
     is_claimed = sys.platform != "darwin" and machine == _read_machine_id_file()
@@ -287,7 +323,8 @@ def _settle_machine_key() -> bool:
     is_shared = is_claimed and os.path.isdir(claim.parent) and not _claim_key(claim)
     _unwritten_claim = claim if is_claimed and not os.path.isdir(claim.parent) else None
     _is_key_shared = is_shared
-    _machine_key = _hash_key(machine, socket.gethostname() or "localhost") if is_shared else key
+    settled = _hash_key(machine, socket.gethostname() or "localhost") if is_shared else key  # hostname: only a salt
+    _key_info = MachineKeyInfo(settled, is_misread, machine)  # whole, in one statement
     return True
 
 
@@ -302,7 +339,7 @@ def _settle_unwritten_claim() -> bool:
     """The first service on this key claims it (`machine_key` left the claim: no folder yet). When
     another host claimed it first (two clones starting at once, or the machine itself taking its
     key from this container), this process moves to its own key. True when it moved."""
-    global _unwritten_claim, _machine_key, _is_key_shared
+    global _unwritten_claim, _key_info, _is_key_shared
     claim, _unwritten_claim = _unwritten_claim, None
     if claim is None:
         return False
@@ -313,7 +350,9 @@ def _settle_unwritten_claim() -> bool:
     if _write_claim(claim, _get_host_claim(), should_replace=False) or _claim_key(claim):
         return False
     _is_key_shared = True
-    _machine_key = _hash_key(machine_id(), socket.gethostname() or "localhost")
+    settled = _key_info  # the salt keeps the id, and the flag, the key was settled with
+    machine, is_misread = (settled.machine_id, settled.is_id_misread) if settled else _read_machine_id()
+    _key_info = MachineKeyInfo(_hash_key(machine, socket.gethostname() or "localhost"), is_misread, machine)
     return True
 
 

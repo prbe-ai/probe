@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -9,6 +9,7 @@ import {
   DAEMON_START_GRACE_S, INBOX_PREFIX, KIND_ALERT, Mailbox, MSG_BACK_TO_NORMAL, MSG_READER_FAILING, ORIGIN_HINT,
   ORIGIN_INBOX, SLOT_HINT, SLOT_UNASKED, inboxSafe, oneLabel, rendered,
 } from "../src/core/reads.js";
+import { serviceLockFile } from "../src/core/hosted.js";
 
 /** The inbox delivery rule as the mailbox writes it, shared with agent/tests/test_reads_hook.py. */
 const RULE = JSON.parse(
@@ -49,7 +50,7 @@ function status(state: string, reason = ""): void {
  * /proc (macOS) the start won't read, and a live pid reads as unknown: still no `service_down`. */
 function serviceUp(): void {
   process.env.HOME = tmp;
-  const folder = join(tmp, ".local", "state", "probe", "service", "m1");
+  const folder = dirname(serviceLockFile({ HOME: tmp })); // this computer's own machine folder (FU1)
   mkdirSync(folder, { recursive: true });
   const stat = existsSync("/proc/self/stat") ? readFileSync("/proc/self/stat", "utf-8") : null;
   const start = stat === null ? "1" : stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/)[19];

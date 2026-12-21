@@ -24,6 +24,7 @@ import { DAEMON_START_GRACE_MS, loadWorkerStamp, WorkerState } from "./daemon.js
 import { loadDeviceInstanceId } from "./deviceIdentity.js";
 import { loadMachineKey } from "./machineKey.js";
 import { hasMachineSlots, pickMachineCredentials } from "./machineSlot.js";
+import { serviceLockFile } from "./hosted.js";
 import { probeConfigPath, probeStateDir, watcherDir, type PathEnv } from "./paths.js";
 
 /** `session_marker.DAEMON_CONTEXT`: the one statement of who writes what. */
@@ -369,6 +370,10 @@ export interface OutageDeps {
   platform: NodeJS.Platform;
   /** Milliseconds. */
   now: () => number;
+  /** This computer's service lock (`hosted.serviceLockFile`: the first, authoritative key): its key names the one
+   * folder the readers read (FU1). Throws when the machine's keys won't compute: then every machine folder is read,
+   * as before (FU1-D2). */
+  serviceLockFile: () => string;
 }
 
 /** The real files, this process's clock, `kill(pid, 0)`. ``sessionsDir``: the Mailbox's, when it has its own. */
@@ -392,6 +397,7 @@ export function realOutageDeps(env: PathEnv = process.env, sessionsDir?: string)
     readLink: (path) => readlinkSync(path),
     platform: process.platform,
     now: () => Date.now(),
+    serviceLockFile: () => serviceLockFile(env, process.platform),
   };
 }
 
@@ -413,9 +419,19 @@ function mtimeS(deps: OutageDeps, path: string): number | null {
   }
 }
 
-/** The service root's machine folders (never the root: no service lives there, F1 N1); [] when none exists; null when
- * the root won't read. */
+/** `session_marker._list_service_folders`: this computer's own machine folder (`get_own_service_folder`: the
+ * machine root's folder named by `serviceLockFile`'s key, never another candidate's: a hostname key may be another
+ * computer's), whose files each reader reads as it is, so another computer's service on a shared home never answers
+ * for this one's (FU1; never the root: no service lives there, F1 N1). When the keys won't compute or name no folder
+ * that is there (an id misread, a service that never ran here): every one of the service root's, [] when none exists,
+ * null when the root won't read (FU1-D2: no outage on a guess). */
 function serviceFolders(deps: OutageDeps): string[] | null {
+  try {
+    const own = join(serviceRoot(deps), basename(dirname(deps.serviceLockFile())));
+    if (deps.isDirectory(own)) return [own];
+  } catch {
+    // the machine's keys can't say: every folder, as before (FU1-D2)
+  }
   let root: string;
   let names: string[];
   try {
