@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.958.0
+
+- **One home folder, several computers: each checks only its own Probe service.** On a home folder shared by several
+  computers (containers or pods on one volume, a cluster's shared home), the "Probe is down" notice now checks only
+  this computer's service, so it names the right fix and isn't hidden by another computer's update. The Probe daemon
+  also reads run logs only from this computer's drop folder, never another computer's.
+
 ## 0.957.0
 
 - **A key file stays a key file.** A `.env` that `.probeallow` pins but `.probeignore` leaves out is now reported as held back as a possible key, as it was before the pin, not as left out by `.probeignore`.
