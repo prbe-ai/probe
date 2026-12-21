@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.956.0
+
+- **Upload a file Probe held back as a possible key.** When a code snapshot holds a file back because a line looks
+  like a key, `probe run allow-file RUN PATH` uploads it to that run as it is, whatever rule fired. For a file
+  committed with those bytes it also adds a line to `.probeallow` (at the git top folder), so later runs upload it
+  too; edit the file and it is held back again. The run's warning names the command, `probe run check` lists each
+  held file (why, which lines, the command) and what was let through, and `probe run reproduce --materialize`
+  restores an uploaded file, marked as added after the run. If the file is a real key, rotate it: the uploaded
+  bytes stay on the run.
+
 ## 0.955.0
 
 - **`probe episodes`: what only RL training has gets its own group.** `probe episodes list|show|live|tail|cancel|retry|commands|weights` read an RL run's episodes, its live rollouts and the trainer's weight versions, as the run page's Episodes tab does; `probe samples` keeps saved rows and their totals (`list`, `show`, `stats`, `tasks`, `export`, `proxy`, ...). Same flags and output. The old `probe samples episodes|episode|live|tail|cancel|retry|commands|weights` still work for one release, hidden from help, and say their new name on stderr. The `inspect-rl-runs`, `instrument-code` and `track-work` skills use the new names.
