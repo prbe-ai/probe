@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.959.0
+
+- **A stuck upload is reported while the home folder is still frozen.** When an NFS home stops answering, the Probe service now sends the "stuck uploads" report itself, about 1.5 minutes in, from settings it kept in memory, instead of waiting for the freeze to end. The "recovered" report still follows after the thaw and closes the same alert.
+
 ## 0.958.0
 
 - **One home folder, several computers: each checks only its own Probe service.** On a home folder shared by several
