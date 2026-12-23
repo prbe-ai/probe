@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.970.0
+
+- **A run's code is saved as your last pushed commit plus one small diff, not a copy of every file.** Starting a run
+  no longer reads and uploads the whole folder: on a repository of 100,000 files the start went from 16 seconds to
+  about one. Submodules get a commit and a diff of their own. Your repository is only read. Runs you recorded before
+  restore as they did.
+- **A run says when its code cannot be rebuilt, and how to fix it.** No git, a commit that was never pushed, or
+  changes too large to save (over 50 MB in all): the run starts as usual, prints one line, and `probe run check` repeats it.
+  A folder without git is no longer copied; only the names of its files are kept.
+- **`probe snapshot-restore` gives back exactly what ran or says why not.** It fetches the commit with your own git
+  sign-in, applies the diff and checks the result before it writes a file. Works with SSH and https remotes; a login
+  in the remote's address is never stored.
+- **Restoring a run refuses a git address that is not https or ssh.** The address comes from the run's record, and git can
+  run a program for some of them. git no longer gets Probe's keys in its environment either.
+- **Code you never added to git is not sent to Probe.** When more code files in the folder are new than in git, the run
+  says "code not tracked: N code files were never added to git" and how to fix it. Fewer than ten new files are always
+  saved. Virtual environments, `node_modules` and result folders (`outputs`, `wandb`, `runs`) do not count. A remote that is a folder on your machine now warns too.
+- **What is not saved is named, and the run says so.** A changed file over 1 MB, a Git LFS file, a file git ignores that
+  your command names or your code imports, new code outside the folder you started in, a file git could not read, and a
+  file that looks like a key. Submodules inside submodules are
+  saved too. `probe run allow-file` still uploads a held file, now as its own small diff, and only if it is
+  byte for byte the file the run had.
+- **A job on another machine records its own packages and hardware** next to the code its launcher recorded.
+- **Removed:** `PROBE_CODE_STORAGE`, and `--max-upload-mb` and `--reference-over-mb` on `probe snapshot` (accepted, no
+  effect).
+- **A run whose folder had no git can still say which commit it ran.** When the code is a copy of a repository, name it:
+  `probe snapshot RUN --cwd COPY --git REPO` with the repository on this machine, or
+  `probe snapshot RUN --repo URL --commit SHA [--path FOLDER]` with it elsewhere. Probe compares the files that ran with
+  that commit: all the same clears "code not tracked", files that differ are named, and a repository this machine cannot
+  read is saved as set by hand, not checked. A file git ignores that the run used (`--config local.yaml`, a script, an
+  import) is named and keeps the warning: the commit does not have it. It works after the run ended, and on several runs in one command. A run
+  that recorded a commit of its own keeps it and its changes, unless what you name holds the same files.
+- **What `probe.init()` or `PROBE_GIT_*` names is for that run only and never replaces a commit a run recorded.** A
+  script's own `run.snapshot()` then says so and records the packages and the machine. When Probe does not answer
+  whether the run has one, the run reads "its commit is not checked", unless it does have code.
+- **A commit named at a launch (`probe exec RUN --repo`, `run.execute(repo=...)`) no longer replaces the one a run
+  recorded**, unless it holds the same files: the recorded commit and its changes stay, and Probe says so.
+- **"Its commit is not checked" is a warning of its own**, for a comparison that could not be made: details that came
+  from the environment, a slow repository, no file to compare. It names the command that settles it.
+- **`probe run reproduce --materialize` exits 1 when the code could not be rebuilt.** It said so in the output and exited 0.
+  A run that recorded no code still exits 0.
+- **`probe snapshot-restore` says when nobody checked that the commit is what ran.**
+- **A login in an address on a run's command line is hidden in the recorded command**, for every command. A remote
+  behind a git helper (`gcrypt::https://user:TOKEN@host/repo`) is recorded without its login too.
+- **A launch can say it too:** `probe exec --git REPO` or `--repo URL --commit SHA`,
+  `probe.init(repo=..., commit=..., path=...)`, or `PROBE_GIT_REPO`, `PROBE_GIT_COMMIT` and `PROBE_GIT_PATH` in the
+  job's environment.
+- **The "code not tracked" line names the command for each case**, ready to copy.
+- **A job marks its own code when its launcher recorded none** (the launcher ran with `PROBE_AUTO_SNAPSHOT=0`): before,
+  such a run said nothing.
+- **An output file that looks like it holds a key is named, and you can send it.** When a run finishes, Probe still holds back such a file and uploads the rest. It now says which file, which rule and which line, in the job's output, in `probe run check` and in `probe run get`. If it is not a key, send it with `probe run allow-file <run> <path> --why "<why>"`, or start the job with `PROBE_KEEP_SECRETS="<why>"` to send them all. The reason is recorded. A file that changed since it was held is refused, and held again by the next capture.
+- **You can say a held file stays out.** `probe run allow-file <run> <path> --skip` leaves it out of the run for good and sends nothing. Use it when the file does hold a real key, or when the machine that had it is gone. The run then no longer waits for that file, and `probe run check` lists it under `skipped` with your `--why`.
+- **The same for code files.** A code file held back for its path, or by `PROBE_ARTIFACT_OPAQUE_POLICY=block`, is listed with the others and can be sent the same two ways. `PROBE_KEEP_SECRETS` now covers the code files Probe holds back too, except one in a key folder (`secrets/`, `.ssh/`): that needs `probe run allow-file`. They are listed even when the run's code changes could not be stored.
+- **Files a job writes in a folder called `secrets` are listed.** They were skipped without a word.
+- **A run with a held file is not called complete.** If a script waits for `complete` from `probe run check --verify`: it now says `unverified` while a file is held. Send the file, leave it out for good with `--skip`, or accept `unverified` with `withheld_files` in `advisories`. `probe snapshot-show` counts the held files too.
+- **Request rows Claude Code writes for itself are no longer uploaded.** Newer Claude Code keeps a copy of each model request in the chat's file, with system reminders and instruction files in it. Tap 0.10.113 sends none of those rows, nor any other row that is not part of the conversation; a kind of row it does not know is sent without its text. The saved chat reads the same. In Codex chats, the text of `AGENTS.md` no longer shows as your first message, and turns are counted from your own first one.
+- **`probe session keep-secrets` tells kept values from hidden ones.** A value you kept is listed as `Saved as typed:`, also in `--json` (`kept_ids`). In a chat where Probe is off it says that nothing new is saved.
+
 ## 0.969.0
 
 - **The Probe daemon no longer stops at a file because its name has "token" in it.** A file like `token-admission-measurement.json` uploads; what is inside decides. When something does look like a key, the daemon can send it anyway with a reason, which is recorded, instead of asking you. A key file it may not read (`.env`, an SSH key, a hard link to either), or a file it may have copied itself, it never sends: it tells your agent the command that does, once per file, `probe artifact add <run> <path> --keep-secrets "<why>"`, which your agent can now run while the daemon records. If a command has more than one problem, you hear of all of them at once.
