@@ -125,7 +125,10 @@ unless it is over 64 MB or you ask for async.
 - **`probe run end` is the barrier**: it waits for the queued data, or queues
   the close behind it.
 - **Failures surface** as a stderr `outbox:` banner and in `probe outbox
-  status` / `probe doctor`. `probe outbox retry` requeues dead-lettered items.
+  status` / `probe doctor`. `probe outbox status --failed` says what each
+  dead-lettered write needs and who acts. The main agent or the researcher
+  runs `probe outbox retry` (requeues them); only the researcher runs
+  `discard`; the Probe daemon runs neither.
 
 Relaunch, rewind and fork: `instrument-code`, RELAUNCHING.
 

@@ -11,11 +11,13 @@ options are in `probe <command> --help`.
 No Probe SDK for this language (Python has one): read `other-languages.md`, build a small client, run `probe client check`.
 
 Before the first `import probe`, add `probe-research` to the Python that will run the script, the way the project adds packages
-(`uv add probe-research`, `pip install probe-research`, its requirements file or image; no project environment:
-`uv venv` with Python 3.10 or newer, then `uv pip install probe-research`). Check it with that same Python, from
+(`uv add 'probe-research>=0.886.0'`, `pip install 'probe-research>=0.886.0'`, its requirements file or image; no project
+environment: `uv venv` with Python 3.10 or newer, then `uv pip install 'probe-research>=0.886.0'`). If the install is
+refused, its error names the package that clashes: fix or report that, never drop the
+`>=0.886.0` (an old Probe then installs with no warning). Check it with that same Python, from
 the script's folder (`uv run python` where uv runs the script, `.venv/bin/python` after `uv venv`):
 `python -c "from probe import init; import importlib.metadata as m; print(m.version('probe-research'))"` prints
-its version. Run the script with that Python too. Probe's installer gives the `probe` command its own
+0.886.0 or newer. Run the script with that Python too. Probe's installer gives the `probe` command its own
 environment, so it never makes `import probe` work; `probe` and `probe-agent` on PyPI are other packages.
 
 ```python
@@ -234,10 +236,10 @@ child (a hand-off always gets one), but that export dies at the machine boundary
 
 | Launcher | id + epoch + token | the package |
 |---|---|---|
-| Modal | `secrets=[modal.Secret.from_local_environ(["PROBE_RUN_ID", "PROBE_RUN_EPOCH", "PROBE_TOKEN"])]` (never a literal: the snapshot uploads this script) | `modal.Image.debian_slim().pip_install("probe-research")` |
-| Ray | `probe exec -- ray job submit ... -- python train.py` writes all three into the job's `runtime_env` (merged into `--runtime-env-json` / `--runtime-env`; only ever a run's own token: Ray's dashboard shows it). `submit_job` from Python: `runtime_env=probe.ray.job_runtime_env({...})` under `probe exec --detached-launcher`. In the driver, `ray.init()` before `probe.init()` (Ray's SIGTERM handler replaces Probe's otherwise) | `runtime_env={"pip": ["probe-research"]}` |
+| Modal | `secrets=[modal.Secret.from_local_environ(["PROBE_RUN_ID", "PROBE_RUN_EPOCH", "PROBE_TOKEN"])]` (never a literal: the snapshot uploads this script) | `modal.Image.debian_slim().pip_install("probe-research>=0.886.0")` |
+| Ray | `probe exec -- ray job submit ... -- python train.py` writes all three into the job's `runtime_env` (merged into `--runtime-env-json` / `--runtime-env`; only ever a run's own token: Ray's dashboard shows it). `submit_job` from Python: `runtime_env=probe.ray.job_runtime_env({...})` under `probe exec --detached-launcher`. In the driver, `ray.init()` before `probe.init()` (Ray's SIGTERM handler replaces Probe's otherwise) | `runtime_env={"pip": ["probe-research>=0.886.0"]}` |
 | Slurm | `sbatch --export=ALL,PROBE_TOKEN,PROBE_RUN_ID=...,PROBE_RUN_EPOCH=...` | the venv the job activates |
-| SkyPilot | `probe exec` around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install probe-research` |
+| SkyPilot | `probe exec` around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install 'probe-research>=0.886.0'` |
 | Docker / k8s | `-e PROBE_TOKEN -e PROBE_RUN_ID=...` / `env:` on the pod | the image |
 | SSH host | connected by `probe compute connect --accept-env`: `probe exec --job-token -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
 
@@ -278,7 +280,7 @@ researcher runs in their own terminal and keeps in the platform's secret store w
 `PROBE_PROJECT`. It writes to that project only, reads what its maker reads, and lives 90d
 unless told (at most 365d). The experiment must already exist: an SDK key cannot create one. Under an SDK key `probe exec` hands the
 job that key. Expired mid-job? `probe token extend <id> --ttl 30d` revives the same key, and the metrics queued
-under it send (if the job already ended, run `probe outbox retry --all --run <its run>` on its machine). Recording from the launcher after the job ends loses its curves, logs and data reads: say so
+under it send (if the job already ended, you or the researcher run `probe outbox retry --all --run <its run>` on its machine; the Probe daemon can't). Recording from the launcher after the job ends loses its curves, logs and data reads: say so
 before offering it.
 
 On Kubernetes the outbox and its worker die with the pod. Put `PROBE_OUTBOX_DIR` on a ReadWriteOnce block volume

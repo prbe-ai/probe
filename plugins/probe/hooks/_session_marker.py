@@ -1901,10 +1901,11 @@ def daemon_allows_agent(matched: str) -> bool:
 #: server or folder the daemon records with (`login` -- `PROBE_BASE_URL` in the
 #: environment moves the server, out of the guard's sight -- `logout`, `context
 #: use|delete`, `project use`, `token revoke`, `session
-#: initialize`), what drops, holds or releases queued writes (`outbox
-#: discard|pause|resume`), the team's permissions, printed
+#: initialize`), the team's permissions, printed
 #: secrets (`mcp headers|env`, `token create`), the researcher's agent settings
 #: (`statusline install|uninstall`), and the daemon's own ledger and install.
+#: Nobody's but the researcher's, in their own terminal: what drops, renames, moves or holds queued writes
+#: (`outbox adopt|discard|pause|rename|resume`); the daemon is refused them too (`command_rules.MACHINE`).
 #: `session send` messages one of the researcher's own sessions (an orchestrator
 #: steering its workers, G7): the server takes it only for a session of the same
 #: person and labels it as from an agent session, never as the researcher.
