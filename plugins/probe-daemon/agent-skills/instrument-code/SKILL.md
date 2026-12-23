@@ -190,11 +190,13 @@ cannot be read. A folder with a git of its own keeps its own commit, whatever is
 A changed file over 1 MB and one git ignores are named, not stored. To keep more out of the diff (data, earlier
 outputs), list it in a `.probeignore` there (gitignore syntax; `!` re-includes).
 
-A file whose contents (or name) look like a key is held back whole; the run's warning and `probe run check RUN`
-name the file and its lines, never the value. Not a key: `probe run allow-file RUN PATH` uploads it and, once the
-file is committed, pins its bytes in `.probeallow` so later runs upload it too; tell the person. A real key: move
-it to an environment variable or a gitignored file, and tell the person to rotate it. Never rename, reword or
-`.probeignore` code to get past the check.
+A code or output file whose contents, name or path look like a key is held back whole and the rest uploads; the
+run's warning and `probe run check RUN` name the file and its lines, never the value. Not a key:
+`probe run allow-file RUN PATH --why "<why>"` uploads it and, once a code file is committed, pins its bytes in
+`.probeallow` so later runs upload it too; `PROBE_KEEP_SECRETS="<why>"` on the job uploads every held file of the
+run, except code in a key folder (`secrets/`, `.ssh/`): only `allow-file` sends that. Tell the person. A real key: move it to an environment variable or a gitignored file, and tell the person to rotate it;
+`probe run allow-file RUN PATH --skip` leaves the held file out for good (also when its bytes are gone).
+Never rename, reword or `.probeignore` code to get past the check.
 
 ## THE ONE RULE:
 
