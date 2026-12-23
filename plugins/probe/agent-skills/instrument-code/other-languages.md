@@ -33,6 +33,10 @@ Every field you send and read is in ENDPOINTS below, generated from the server's
   `PROBE_TOKEN`. Prefer `PROBE_TOKEN` in anything deployed.
 - Every request: `Authorization: Bearer <token>`, `Content-Type: application/json` and the
   `Probe-Client` header (below). Keep the token out of every log line and warning.
+- An answer with `X-Probe-Redacted` says Probe hid text that looked like a key: its field and rule, never the
+  value. Log it. To store that text exactly as sent, send that one request again with
+  `X-Probe-Keep-Secrets: <why, URL-encoded>` (the reason is recorded; the answer's `X-Probe-Kept` confirms it).
+  Never send the header by default, and never put the hidden text in the reason.
 - No token, or `PROBE_MODE` set to anything but `online` (`disabled`, `offline`): warn once and
   record nothing; the program runs on.
 

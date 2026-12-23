@@ -131,6 +131,12 @@ limit becomes a pointer (path and size, no bytes), which lasts only on lasting s
 Modal Volume, your machine). On a throwaway disk (container, pod, CI) it is lost, so write checkpoints there
 to a bucket or mounted volume.
 
+Probe hides text that looks like a key (a password field, a vendor's token) and tells the job which field and
+rule, once. When it was not a key, launch again with `PROBE_KEEP_SECRETS="<why>"` in the job's environment, or
+`probe.init(keep_secrets="<why>")`: that run's text is then stored exactly as sent, readable by the whole team, and
+your reason is recorded. On a `probe` command it is `--keep-secrets "<why>"`. Never put the hidden text in the reason.
+The switch never reaches a Harbor task's `env`, Miles' environment variables or ART's API key: those are always hidden.
+
 Still call `probe.log_artifact` for:
 
 | case | why |

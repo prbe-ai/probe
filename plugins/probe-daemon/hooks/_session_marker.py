@@ -1513,6 +1513,9 @@ FLAG_ONLY_KEYS = frozenset(command + " " + flag for command, flags in FLAG_ONLY_
 #: Their value is not a command word: `probe --base-url URL notes push` runs
 #: `notes push`, and reading the URL as the command waved that write through.
 ROOT_VALUE_OPTIONS = frozenset({"--base-url", "--spool-dir"})
+#: Its value is no command word either, and the CLI reads it anywhere before `--` (`command_rules/keep_option.py`):
+#: `probe run --keep-secrets "list" delete R` runs `run delete`.
+KEEP_SECRETS_FLAG = "--keep-secrets"
 
 #: The only help flag the CLI has (`-h` is not registered: click refuses it).
 HELP_FLAG = "--help"
@@ -1552,7 +1555,7 @@ def _may_pass_options_on(args: "list[str]") -> bool:
         if is_value:
             is_value = False
         elif token.startswith("-"):
-            is_value = not found and token in ROOT_VALUE_OPTIONS
+            is_value = token == KEEP_SECRETS_FLAG or (not found and token in ROOT_VALUE_OPTIONS)
         else:
             found += 1
             if found == 2:
@@ -1766,7 +1769,7 @@ def command_words(args: "list[str]") -> "list[str]":
                 break
             continue
         if token.startswith("-"):
-            if not words and token in ROOT_VALUE_OPTIONS:
+            if token == KEEP_SECRETS_FLAG or (not words and token in ROOT_VALUE_OPTIONS):
                 skip_value = True
             continue
         words.append(token)
