@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.972.0
+
+- **The record of a file sent with `--keep-secrets` says what had held it.** When you or the Probe daemon send a file that looks like a key with `probe artifact add ... --keep-secrets "<why>"`, the team's security record now has your reason also when only the file's name or folder looked like a key. Before, such a file left no record there. A big file that the command did not read to the end is in the record too.
+- **A file like `mytoken.txt` that holds one long number is held again.** The Probe daemon no longer sends it without a reason when the number has 16 digits or more. Metric files such as `tokens_per_sec.txt` still go as before.
+- **A job now records its own code when its launcher recorded none.** With code capture off at the launcher, the job took
+  the launcher's hardware details for recorded code: the run had no code and no warning. The job now records its code, or
+  the run says "code not tracked".
+- **Each folder whose code is not in git gets its own message.** Runs of a second folder in the same chat were not told
+  about. Probe now sends a short id of the folder that says nothing of its name or place.
+- **A small edit of a large text file is saved.** One changed line in a text file over 1 MB marked the whole run "code not
+  tracked". The 1 MB limit is now on the change, for up to 10 MB of such files in a run; new and binary files keep the
+  limit on the file. Probe spends at most 1.5 seconds on them as a run starts, and lists those it had no time for.
+- The message about a new file over 1 MB also names `.probeignore`, for data you never want to commit.
+- Probe removes its `probe-hw-*.lock` file from the temporary folder when a run ends. It used to leave one per run.
+- `probe run allow-file` without `--why` no longer says it recorded your reason, and `probe snapshot --git` no longer
+  calls the copy a "detached HEAD".
+- **Code copied by an older Probe restores through one path.** `probe snapshot-restore`, `snapshot-show`, `run reproduce` and `run check` read it from the server's old-copy route. What was stored restores as before. In Python: `client.get_old_code_copy(run_id)`.
+
 ## 0.971.0
 
 - **A held archive says which file inside it, and which line.** When Probe holds back a `.tar`, `.tar.gz` or `.zip`, an output or a changed file of your code, because something in it looks like a key, the job's output, `probe run check` and `probe run get` now name the file inside and the line: `"outputs/runs.tar.gz" (looks like a GitHub token, in "src/config.py" line 12; and 3 more)`. At most 10 files are named, with 20 lines each; a key in a file's name is masked, and names are in quotes. `probe run allow-file` still sends the whole archive; give it a file inside and it answers with the archive's command.
