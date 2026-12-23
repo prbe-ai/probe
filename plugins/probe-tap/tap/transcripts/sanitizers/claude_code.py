@@ -10,6 +10,8 @@ plus a one-line marker for each tool call. Everything else is noise:
       * `stop_hook_summary`, `turn_duration` (system subtypes)
       * `file-history-snapshot` (75% of payload weight; pure backup metadata)
       * `last-prompt`, `ai-title`, `permission-mode` (UI / mode plumbing)
+      * the copies of each model request (`api-request-blob` and its family,
+        since tap 0.10.113) and every other type on `_DROP_EVENT_TYPES`
   - Every top-level field not on `_KEEP_TOP_LEVEL`: the per-event copies of
     `cwd`, `gitBranch`, `sessionId` (already on the doc), CC plumbing, and
     `toolUseResult` (CC's second copy of every tool's OUTPUT).
@@ -39,6 +41,9 @@ block type Claude Code added after this file was written. Claude Code keeps
 adding fields (`wireToolInputs`, an attachment's `rendered` text, a
 `prompt_snapshot` of the whole system prompt), so each level now names what
 ships and drops the rest:
+  - event types         `_CONVERSATION_KEYS`: only these carry text, each
+                        under its own keys; any other type ships at most its
+                        identity (tap 0.10.113)
   - top-level keys      `_KEEP_TOP_LEVEL`
   - `message` keys      `_KEEP_MESSAGE`
   - content blocks      text, thinking, tool_use, tool_result, image
@@ -47,7 +52,7 @@ ships and drops the rest:
   - attachment types    `_KEEP_ATTACHMENTS`, each with its own key list
 
 THE OUTPUT IS A CONTRACT: `probe-events-1.schema.json` beside this file
-describes what all four sanitizers emit, and
+describes what all five sanitizers emit, and
 `tests/test_probe_events_contract.py` holds them to it. An assistant event
 also carries `inference_id` (Anthropic's message id) and `usage` (the four
 token counts in USAGE_KEYS), lifted out of `message` rather than copied.
@@ -68,8 +73,8 @@ We KEEP enough of each tool block to reconstruct what happened:
 `sanitize_event(event)` returns:
   - None        → drop the event entirely (CC bookkeeping with no content)
   - dict        → trimmed copy with the noise fields removed
-  - input as-is → if the input isn't a dict (defensive — non-JSON lines
-                  shouldn't reach here, but if they do we don't mangle them)
+                  (also for input that isn't a dict: a line of bare text names
+                  no type, so nothing says it may be sent)
 
 CANONICAL: src/probe/foundation/transcripts/sanitizers/claude_code.py — the copy under
 plugins/probe-tap/tap/ is vendored by `make sync-tap-core` and must
@@ -85,16 +90,50 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, NamedTuple
 
-# Top-level event types to drop entirely. These are CC-internal bookkeeping
-# with no conversational content. file-history-snapshot dominates payload
-# weight (~75% of typical session bytes); the others are smaller but pure
-# UI/mode plumbing that contribute zero retrieval signal.
+# Top-level event types to drop entirely: Claude Code's own bookkeeping, with no
+# conversational content. A type missing here still ships no text
+# (`_CONVERSATION_KEYS`), only its identity. `api-request-blob` holds what was put
+# in front of the model: system reminders, the person's CLAUDE.md, hook output.
 _DROP_EVENT_TYPES: frozenset[str] = frozenset({
-    "file-history-snapshot",
-    "last-prompt",
+    "agent-name",
     "ai-title",
+    "api-request",
+    "api-request-blob",
+    "api-request-route",
+    "api-request-shape",
+    "artifact-autoreact-ledger",
+    "artifact-comment-monitor",
+    "atis-latch",
+    "bridge-session",
+    "call-started",
+    "cost-state",
+    "custom-title",
+    "data-flow-incomplete",
+    "data-flow-records",
+    "derived-from",
+    "file-history-delta",
+    "file-history-snapshot",
+    "frame-link",
+    "history-suppression",
+    "last-prompt",
+    "mode",
     "permission-mode",
+    "pr-link",
+    "session-owner",
+    "tools-used",
 })
+
+# What any event may ship: which one it is, and when.
+_IDENTITY_KEYS: frozenset[str] = frozenset({"type", "uuid", "parentUuid", "timestamp"})
+# The only event types that carry text, and the keys each carries beside its
+# identity. `queue-operation` is a prompt typed while the agent was busy.
+_CONVERSATION_KEYS: dict[str, frozenset[str]] = {
+    "user": frozenset({"message", "isCompactSummary", "logicalParentUuid"}),
+    "assistant": frozenset({"message", "logicalParentUuid"}),
+    "system": frozenset({"subtype", "content", "logicalParentUuid"}),
+    "queue-operation": frozenset({"content"}),
+    "attachment": frozenset({"attachment", "logicalParentUuid"}),
+}
 
 # `attachment` events are harness plumbing that CC injects around the
 # conversation: 12,217 events and 11.5 MB across ten measured sessions, none of
@@ -116,7 +155,8 @@ _KEEP_ATTACHMENTS: dict[str, tuple[str, ...]] = {
     "compact_file_reference": ("filename", "displayPath"),
 }
 
-# Top-level fields that ship. Everything else on an event is dropped: the
+# Top-level fields that ship, on the types that may carry them
+# (`_CONVERSATION_KEYS`). Everything else on an event is dropped: the
 # per-event copies of cwd / gitBranch / sessionId (already on the doc), CC
 # plumbing (promptId, entrypoint, userType, version, slug, requestId, ...),
 # `toolUseResult`, and whatever Claude Code adds next.
@@ -127,7 +167,7 @@ _KEEP_ATTACHMENTS: dict[str, tuple[str, ...]] = {
 #                       (`claude_code._count_compactions`, extraction)
 #   message             the conversation (its own allow-list below)
 #   content             engine renders a top-level string `content` for system
-#                       events and unknown event types, and reads the first
+#                       events and queue operations, and reads the first
 #                       event's for the document preview (strings only)
 #   isCompactSummary    engine labels it COMPACTION SUMMARY instead of USER
 #   timestamp           engine's session-complete check reads it
@@ -271,8 +311,7 @@ _METADATA_MAX_LEN = 128
 # researcher's own /rename) and `ai-title` (the title Claude Code writes after
 # the first exchange). The name never rides a batch: `Journal.stage` keeps it on
 # the session's state and `Journal.send_title` sends it to its own door. (The
-# lines themselves: `ai-title` is on _DROP_EVENT_TYPES; `custom-title` ships as
-# its bare type, its title dropped with every unlisted key.)
+# lines themselves are on _DROP_EVENT_TYPES.)
 _TITLE_KEYS: dict[str, str] = {"custom-title": "customTitle", "ai-title": "aiTitle"}
 #: Bound on a shipped title, applied AFTER redaction (`Journal.send_title`), so a
 #: cut never splits a credential the redactor would have recognised whole.
@@ -310,19 +349,10 @@ def sanitize_event(event: Any) -> Any:
 
     Returns None for events that should be dropped entirely.
     """
-    if not isinstance(event, dict):
-        return event
-
-    # An event that does not say what it is cannot be put on any allow-list
+    # What does not say what it is cannot be put on any allow-list
     # (probe-events/1 requires `type`). Every real CC line has one.
-    if not isinstance(event.get("type"), str):
-        return None
-
-    # Drop entire bookkeeping event types (file-history-snapshot, last-prompt,
-    # ai-title, permission-mode). These never carry conversational content.
-    # A list or object here would make the set lookups below raise.
-    ev_type = event.get("type")
-    if isinstance(ev_type, str) and ev_type in _DROP_EVENT_TYPES:
+    ev_type = event.get("type") if isinstance(event, dict) else None
+    if not isinstance(ev_type, str) or ev_type in _DROP_EVENT_TYPES:
         return None
 
     # Drop CC-internal system events with no content value.
@@ -335,18 +365,16 @@ def sanitize_event(event: Any) -> Any:
     if ev_type == "user" and event.get("isMeta") is True and _is_skill_body(event.get("message")):
         return None
 
-    out = {k: v for k, v in event.items() if isinstance(v, _KEEP_TOP_LEVEL.get(k, ()))}
+    keys = _IDENTITY_KEYS | _CONVERSATION_KEYS.get(ev_type, frozenset())
+    out = {k: v for k, v in event.items() if k in keys and isinstance(v, _KEEP_TOP_LEVEL[k])}
 
     # An attachment ships only when its type is on _KEEP_ATTACHMENTS, and then
-    # only that type's named keys. The `attachment` key itself is meaningful
-    # on attachment events alone; anywhere else it is an unknown payload.
-    if event.get("type") == "attachment":
+    # only that type's named keys.
+    if ev_type == "attachment":
         attachment = _sanitize_attachment(event.get("attachment"))
         if attachment is None:
             return None
         out["attachment"] = attachment
-    else:
-        out.pop("attachment", None)
 
     # Command output arrives on the user and system channels only; an
     # assistant's text is the model's own words and is left as written.

@@ -146,9 +146,9 @@ def build_batch_body(
     trusting this one.
 
     Each line is parsed JSON, then run through `sanitize` to strip API metadata
-    and drop agent-internal bookkeeping. Lines whose JSON fails to parse are
-    kept as raw strings — a lenient fallback so a malformed line is visible in
-    the transcript rather than silently vanishing.
+    and drop agent-internal bookkeeping. A line whose JSON fails to parse
+    reaches `sanitize` as a string, and no sanitizer sends its text (since tap
+    0.10.113): it may be part of a row that must not be sent.
 
     Returns None if every event was dropped by the sanitizer (e.g. a tick that
     only saw stop_hook_summary + turn_duration). Callers treat None as "nothing

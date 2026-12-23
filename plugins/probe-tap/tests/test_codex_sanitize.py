@@ -339,10 +339,9 @@ def test_compacted_emits_compaction_event_with_replacement_history_in_extras():
     assert out["_codex_extras"] == {"replacement_history_count": 2}
 
 
-def test_non_dict_input_returned_as_is():
-    assert sanitize_event("not a dict") == "not a dict"
-    assert sanitize_event(None) is None  # None is not a dict, returned as None
-    assert sanitize_event(42) == 42
+def test_a_line_that_is_no_object_is_dropped():
+    for line in ("not a dict", None, 42):
+        assert sanitize_event(line) is None
 
 
 def test_unknown_top_type_fails_closed():

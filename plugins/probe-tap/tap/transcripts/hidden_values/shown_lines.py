@@ -48,6 +48,8 @@ GIVE_UP_SECONDS = 24 * 3600.0
 #: ... and how often this uploader asked by then: one failure the day after is not a day of them.
 GIVE_UP_MISSES = 3
 UNANSWERED = "unanswered"
+#: Why, of a line that is here and that this version no longer saves.
+NOT_SAVED = "not-saved"
 
 log = logging.getLogger(__name__)
 
@@ -239,14 +241,16 @@ def _make_requests(
 def _split_lines(
     session_id: str, state: dict, values: list[HiddenValue], source: str, max_lines: int, root: str,
 ) -> Iterator[tuple[list[HiddenValue], list[dict]]]:
-    """The events and their lines as sent. One whose line is gone is settled so."""
+    """The events and their lines as sent. One whose line is gone, or no longer saved, is settled so."""
     sent: list[HiddenValue] = []
     lines: list[dict] = []
     size = 0
     for value in values:
         event = make_typed_event(state, value, source)
         if event is None:
-            save_outcomes(session_id, [value], Outcome.GONE, root=root)
+            is_here = find_source_line(state["path"], value.at, value.digest) is not None
+            outcome, why = (Outcome.REFUSED, NOT_SAVED) if is_here else (Outcome.GONE, "")
+            save_outcomes(session_id, [value], outcome, why=why, root=root)
             continue
         line = {"line_no": value.line_no, "raw": event, "rules": list(value.rules)[:16]}
         length = len(json.dumps(line, ensure_ascii=False).encode())
@@ -261,7 +265,8 @@ def _split_lines(
 
 
 def make_typed_event(state: dict, value: HiddenValue, source: str) -> Any | None:
-    """The event as the batch was staged (`journal.stage`), before its scrub. None: its line is gone."""
+    """The event as the batch was staged (`journal.stage`), before its scrub. None: its line is gone, or is no
+    longer one Probe saves."""
     from ..journal.harness import (  # noqa: PLC0415 -- the journal imports this folder
         CALL_MODELS_STATE,
         _call_model_markers,

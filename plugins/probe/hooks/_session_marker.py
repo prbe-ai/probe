@@ -7703,6 +7703,7 @@ WHY_STILL_HIDDEN = {
     "gone": "its line is no longer on this machine",
     "differs": "the saved chat says something else there",
     "unproven": "the server could not check that this is the text that was hidden",
+    "not-saved": "Probe no longer saves that part of the chat's file",
     "403": "this chat was saved by someone else",
     "410": "the saved chat was deleted",
     "413": "the text is too long",

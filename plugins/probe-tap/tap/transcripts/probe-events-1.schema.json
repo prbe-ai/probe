@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://prbe.ai/schemas/probe-events-1.schema.json",
   "title": "probe-events/1",
-  "description": "One sanitized coding-agent session event: the `raw` of each `{line_no, raw}` in a protocol-2 session batch. All five tap sanitizers emit it (tap_core/sanitize.py for Claude Code, codex_sanitize.py, pi_sanitize.py, kimi_sanitize.py, antigravity_sanitize.py) in Claude Code's user / assistant / system shape. It describes exactly what they emit from tap 0.9.11 on, not what a harness writes: every key is allow-listed and typed, and anything else stays on the researcher's machine. Optional fields are absent, never null, unless their type says null. Out of contract: a transcript line that is not a JSON object. The Claude Code and Codex sanitizers return it unchanged (the legacy batch builder keeps an unparseable line as a raw string on purpose; the protocol-2 journal drops lines that do not parse), and real transcripts have none. Clients from before 0.9.11 send no `inference_id`, `usage` or `origin`, and clients from before 0.9.9 sent more keys than this schema allows; a reader must accept both. Held by agent/tests/test_probe_events_contract.py.",
+  "description": "One sanitized coding-agent session event: the `raw` of each `{line_no, raw}` in a protocol-2 session batch. All five tap sanitizers emit it (tap_core/sanitize.py for Claude Code, codex_sanitize.py, pi_sanitize.py, kimi_sanitize.py, antigravity_sanitize.py) in Claude Code's user / assistant / system shape. It describes exactly what they emit from tap 0.9.11 on, not what a harness writes: every key is allow-listed and typed, and anything else stays on the researcher's machine. Optional fields are absent, never null, unless their type says null. A transcript line that is not a JSON object ships no text (from tap 0.10.113; before, the Claude Code and Codex sanitizers returned it unchanged). Clients from before 0.9.11 send no `inference_id`, `usage` or `origin`, and clients from before 0.9.9 sent more keys than this schema allows; a reader must accept both. Held by agent/tests/test_probe_events_contract.py.",
   "type": "object",
   "required": ["type"],
   "additionalProperties": false,
   "properties": {
     "type": {
       "type": "string",
-      "description": "Codex, pi, Kimi and Antigravity emit `user`, `assistant` or `system`. Claude Code also forwards its own other event types (`attachment`, `queue-operation`, `mode`, ...) reduced to the keys below; the renderer shows only a string `content` for those."
+      "description": "Codex, pi, Kimi and Antigravity emit `user`, `assistant` or `system`. Claude Code also forwards `attachment` and `queue-operation` (a prompt typed while the agent was busy). From tap 0.10.113 its rows for itself (`api-request-blob`, `mode`, ...) do not ship, and a type the sanitizer does not know ships `type`, `uuid`, `parentUuid` and `timestamp` alone."
     },
     "subtype": {
       "type": "string",
@@ -21,7 +21,7 @@
     },
     "content": {
       "type": "string",
-      "description": "Top-level text of a `system` event (a compaction or branch summary, a local command line) or of a forwarded Claude Code event such as `queue-operation`. Conversation text: uncapped. From tap 0.9.13 a command's output in it is withheld as in `text_block`."
+      "description": "Top-level text of a `system` event (a compaction or branch summary, a local command line) or of a Claude Code `queue-operation`. Conversation text: uncapped. From tap 0.9.13 a command's output in it is withheld as in `text_block`."
     },
     "message": { "$ref": "#/$defs/message" },
     "isCompactSummary": {
@@ -48,6 +48,14 @@
     "_kimi_extras": { "$ref": "#/$defs/kimi_extras" }
   },
   "allOf": [
+    {
+      "if": { "required": ["content"] },
+      "then": { "properties": { "type": { "enum": ["system", "queue-operation"] } } }
+    },
+    {
+      "if": { "required": ["message"] },
+      "then": { "properties": { "type": { "enum": ["user", "assistant"] } } }
+    },
     {
       "if": { "required": ["attachment"] },
       "then": { "properties": { "type": { "const": "attachment" } } }

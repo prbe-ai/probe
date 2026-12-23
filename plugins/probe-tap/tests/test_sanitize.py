@@ -517,13 +517,10 @@ def test_user_event_with_text_content_kept_intact() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_non_dict_event_passes_through() -> None:
-    """If a malformed line ends up here as a string (lenient JSON fallback),
-    don't try to sanitize it — pass through so the caller sees raw input."""
-    assert sanitize_event("not a dict") == "not a dict"
-    assert sanitize_event(42) == 42
-    assert sanitize_event(None) is None  # but this collides with "drop entire event" — see note below
-    assert sanitize_event([1, 2, 3]) == [1, 2, 3]
+def test_a_line_that_is_no_object_is_dropped() -> None:
+    """It names no type, so nothing says its text may be sent."""
+    for line in ("not a dict", 42, None, [1, 2, 3]):
+        assert sanitize_event(line) is None
 
 
 def test_message_without_content_list_passes_through() -> None:

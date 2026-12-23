@@ -703,9 +703,8 @@ def test_clean_batch_carries_no_redaction_key() -> None:
     assert "redactions" not in json.loads(body)
 
 
-def test_unparseable_line_is_still_redacted() -> None:
-    """A malformed line is kept as a raw string rather than dropped. That
-    lenient path must not become the way a credential gets through."""
+def test_a_line_that_does_not_parse_sends_nothing() -> None:
+    """It may be part of a row that must not be sent."""
     body = build_batch_body(
         device_id="d",
         session_id="s",
@@ -715,8 +714,7 @@ def test_unparseable_line_is_still_redacted() -> None:
         lines=[f"not json at all: {_AWS_ID}".encode()],
         sanitize=cc_sanitize,
     )
-    assert body is not None
-    assert _AWS_ID not in body.decode()
+    assert body is None
 
 
 # ---------------------------------------------------------------------------

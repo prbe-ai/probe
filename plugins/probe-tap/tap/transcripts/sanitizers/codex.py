@@ -70,7 +70,7 @@ Anthropic does, so `input_tokens` here is what is left. Codex before
 `sanitize_event(event)` returns:
   - None  → drop the event entirely (turn-boundary, duplicates, pure metadata)
   - dict  → translated CC-shape event including `_codex_extras` if any
-  - non-dict input → returned as-is (defensive)
+  - None too for input that is not a dict: a line of bare text names no type
 
 CANONICAL: src/probe/foundation/transcripts/sanitizers/codex.py — the copy under
 plugins/probe-tap/tap/ is vendored by `make sync-tap-core` and must
@@ -185,7 +185,7 @@ _STATUS_MAX_LEN = 64
 def sanitize_event(event: Any) -> Any:
     """Translate a single Codex rollout JSONL object to a CC-shape event."""
     if not isinstance(event, dict):
-        return event
+        return None
 
     rollout_type = event.get("type")
     raw_payload = event.get("payload")
@@ -381,15 +381,15 @@ def _translate_response_item(payload: dict, timestamp: Any) -> Any:
 
 
 def _translate_message(payload: dict, timestamp: Any) -> dict | None:
-    role = payload.get("role") or "user"
-    if role == "developer":
+    cc_role = payload.get("role")
+    if cc_role not in ("user", "assistant"):  # `developer`, none, or a role Codex adds
         return None
-    if role == "user" and _is_startup_context_message(payload):
-        return None
-
-    cc_role = "assistant" if role == "assistant" else "user"
     content = payload.get("content")
-    blocks = [_translate_content_item(c) for c in content] if isinstance(content, list) else []
+    if not isinstance(content, list):
+        return None
+    if cc_role == "user":
+        content = [c for c in content if not _is_startup_context_item(c)]
+    blocks = [_translate_content_item(c) for c in content]
     blocks = [b for b in blocks if b is not None]
     if not blocks:
         return None
@@ -458,12 +458,17 @@ def _content_texts(content: Any) -> list[str]:
     return texts
 
 
+def _is_startup_context_item(item: Any) -> bool:
+    return any(map(_is_startup_context_text, _content_texts([item])))
+
+
 def _is_startup_context_text(text: str) -> bool:
     stripped = text.strip().lower()
     # An AGENTS.md file's contents, which Codex injects as a user turn without a
-    # tag of its own: file content, dropped like Claude Code's CLAUDE.md.
-    if stripped.startswith("# agents.md instructions for") and "<instructions>" in stripped:
-        return True
+    # tag of its own: file content, dropped like Claude Code's CLAUDE.md. Its
+    # first line may name the folder. Text after it is a person's, quoting one.
+    if stripped.startswith(("# agents.md instructions\n", "# agents.md instructions for")):
+        return "<instructions>" in stripped and stripped.endswith("</instructions>")
     return any(
         stripped.startswith(f"<{tag}>") and stripped.endswith(f"</{tag}>")
         for tag in _STARTUP_CONTEXT_TAGS

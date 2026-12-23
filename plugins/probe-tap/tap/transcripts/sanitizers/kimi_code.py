@@ -85,8 +85,8 @@ summary (the full shell `command`), file-mutating tools get counts, never
 content, and an unrecognized schema ships as a bare tool name. Tool OUTPUT
 never ships, only its size.
 
-A record that is not a JSON object is dropped, not passed through: unlike
-Claude Code's, Kimi's wire carries records written for plugins and hooks.
+A record that is not a JSON object is dropped, as in every sanitizer:
+Kimi's wire also carries records written for plugins and hooks.
 
 REDACTION IS NOT DONE HERE (see sanitize.py): `Journal.stage` runs
 `secrets.redact_event` on this output.
