@@ -234,7 +234,11 @@ Two doors for a metric you thought of after the run finished:
 - **Derived metrics** - computed in Python, pushed as points:
     `run.log_derived_series(key, points, producer=…)` for a curve,
     `run.log_derived({...}, step=…, producer=…)` for one step. `producer` and
-    `step` are required; a backfill lands on existing steps.
+    `step` are required; a backfill lands on existing steps. A script reaches a
+    finished run with `run = probe.Client().attach_run("<run>", heartbeat=False)`,
+    never `probe.init(run_id=…)` or `resume=…`: init opens a new run, so it
+    refuses them. From a shell: `probe log <run> <key>=<value> --derived
+    --producer <name> --step N`.
 - **Expression views** - a formula over existing series, evaluated at read
     time so it stays right as a live run advances. `probe.expr` or a spec file
     (`probe views create`). Preview before you create: a spec naming an

@@ -36,7 +36,7 @@ Show the person the diff before each run. Never touch a W&B key, the `.netrc` or
 | `wandb.alert(title=, text=)` | no twin for a message on demand; `probe.expect({"val/acc": (0.5, 1.0)})` emails when a metric leaves its range |
 | `wandb.watch(model)` | **no twin**: Probe keeps no gradient or parameter histograms. Log what you read from them as metrics (`probe.log({"grad/norm": n}, step=i)`) |
 | `wandb.sweep` / `wandb.agent` | **no sweep controller**: keep your own driver (a loop, Optuna, Ray Tune) and open every trial with `probe.init(config=trial)`; name an experiment only when the researcher named one (a Probe daemon groups the trials) |
-| `wandb.init(resume=...)` | `SKILL.md`, RELAUNCHING A RUN |
+| `wandb.init(id=, resume=, resume_from=, fork_from=)` | none of these: `probe.init` refuses them when it would open a new run instead of the one named. Join a live job's run: `PROBE_RUN_ID=<run>` in the job's environment. Add a metric to a finished run: `probe log <run> <key>=<value> --derived --producer <name> --step N`, or `probe.Client().attach_run("<run>", heartbeat=False).log_derived_series(...)`. A relaunch: the same `external_id=<key>` each time (`SKILL.md`, RELAUNCHING A RUN) |
 | `wandb.finish()` | `probe.finish()` |
 | `mode="offline"` | nothing: Probe queues and sends when it can |
 
