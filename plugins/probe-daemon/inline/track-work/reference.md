@@ -56,18 +56,19 @@ when the meaning changes.
 ### Snapshot inputs - the decision record
 
 `probe snapshot` captures a run's code and the inputs you include (paths or
-globs); `probe snapshot-show` lists what was captured; `probe snapshot-restore
+globs): small files, never a dataset or a checkpoint. `probe snapshot-show`
+lists what was captured; `probe snapshot-restore
 --verify-only` (verify only: it writes nothing) says whether it can be rebuilt: want "0 unavailable".
 
 - A glob matching nothing is an error; a path outside the snapshot root is
-  refused; a file already in the manifest is not added twice.
-- Files over the snapshot's threshold (100 MB by default; not the 5 GB
-  artifact limit) are recorded, not stored.
-- A non-git directory is captured whole, skipping lockfile-rebuilt trees and
-  credential-shaped names.
-- Files git cannot supply are stored one artifact row per file
-  (`snapshot-show` labels those `captured`), or as the run's `code-bytes`
-  archive with `PROBE_CODE_STORAGE=archive`. Restore reads both.
+  refused; a file already in the diff is not added twice.
+- Code is stored as the last pushed commit plus one diff: commit and push
+  before a run, so anyone can rebuild it.
+- Named, not stored: a changed file over 1 MB, one git ignores (`--include`
+  stores it, up to 1 MB), one that looks like a key.
+- No git: nothing is stored and the run says "code not tracked". Put the code
+  in git, then run `probe snapshot RUN` from it. The same when ten or more
+  code files are new, and more than git has: `git add` and commit them first.
 
 The decision record is an artifact on the run, `inputs-decision.json` of kind
 `inputs_decision`:
@@ -75,8 +76,8 @@ The decision record is an artifact on the run, `inputs-decision.json` of kind
 ```json
 {
   "included": [
-    {"path": "data/train.jsonl", "why": "training set; regenerating is not deterministic"},
-    {"path": "checkpoints/base.pt", "why": "base weights; referenced, 4.2GB on gpu-node-7"}
+    {"path": "data/train.jsonl", "why": "training set, recorded as dataset:train@3"},
+    {"path": "checkpoints/base.pt", "why": "base weights, 4.2 GB on gpu-node-7, recorded as checkpoint:base@step400"}
   ],
   "excluded": [
     {"path": "data/cache/", "why": "regenerated from train.jsonl on first epoch"},
@@ -162,7 +163,7 @@ record a pointer instead:
   bucket.
 
 Kind, step, span and meta apply to a run's artifacts only. Code is always
-stored, never pointed at (kind `code`, or the snapshot's `code_bytes`).
+stored, never pointed at (kind `code`, or the snapshot's diff).
 Uploads are content-addressed: bytes already held are never re-sent. From the
 SDK, `run.log_artifact(name, path=…, reference=True)` records where the bytes
 are without moving them.
@@ -354,7 +355,7 @@ gets published is an immutable **experiment version** (a manifest of its runs)
 plus results pinned as artifact versions. There is no run-level "official"
 flag; never invent one.
 
-1. `entity(view="reproduce")` on each candidate run: check question and config, that `env_ref` resolves (`missing: ["execution_record"]` = no snapshot, not reproducible), and that `code_snapshot.meta.n_pending_upload` is zero (no `pending_code_bytes` in `completeness.missing`; `execution_record.code.manifest.n_pending_upload` is the frozen pre-upload classification count, not remaining uploads).
+1. `entity(view="reproduce")` on each candidate run: check question and config, that `env_ref` resolves (`missing: ["execution_record"]` = no snapshot, not reproducible), and that `run.code_state.is_warning` is false (when true, its `text` and `fix` say what is wrong) with no `pending_code_diff` or `pending_code_bytes` in `completeness.missing`.
 2. `entity(view="versions")` on the experiment: if a version already covers this set, do not mint a second.
 3. Present the exact experiment + asset versions and get explicit approval for that set. Metrics and exit status are not approval.
 4. `probe artifact version-add` per approved asset, then mint it with `probe version create` and a label, and report the version.
