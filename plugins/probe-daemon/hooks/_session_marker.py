@@ -1437,6 +1437,8 @@ READ_VERBS = frozenset(
         # bibliographies (citation graph, Track C).
         "citations",
         "graph",
+        # `paper details`: one saved paper and its digest.
+        "details",
         # `paper find`: the research literature (the MCP's `find_papers`), an
         # outside index; it adds nothing to the team's records.
         "find",
@@ -2000,8 +2002,9 @@ DAEMON_PROFILE_PANE_READS = frozenset(
 #: through `probe ask` took 40 s at the median (Bucket, 2026-11-16); read directly it
 #: takes about a second. Searches stay the daemon's (`notes find`, `series latest`).
 #: And plain lookups by id, scoped to one project, experiment or run, or paged
-#: (round 3, 2026-11-17): `--query` on `dataset|source list` filters by text, not a
-#: search; `project contributors` reads unless `--add`/`--remove` (`READ_UNLESS_FLAGS`).
+#: (round 3, 2026-11-17; `paper details` and its hidden names `get` and `show`, 2026-12-23):
+#: `--query` on `dataset|source list` filters by text, not a search; `project contributors`
+#: reads unless `--add`/`--remove` (`READ_UNLESS_FLAGS`).
 #: Kept the daemon's for reading a whole inventory or graph, or hiding pages:
 #: `decision list`, `series latest`, `version list`, `project
 #: branches`, `dataset show`, `paper list`, `shared list`, `views data`.
@@ -2023,6 +2026,9 @@ DAEMON_PROFILE_TABLE_READS = frozenset(
         "artifact list",
         "group list",
         "group get",
+        "paper details",
+        "paper get",
+        "paper show",
         "views list",
         "views show",
         "project contributors",

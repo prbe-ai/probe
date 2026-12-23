@@ -246,8 +246,8 @@ Two doors for a metric you thought of after the run finished:
 
 ## 5. PAPERS
 
-`probe paper add` on the project it serves; then `list`, `update`, `tag`,
-`remove`, `edges`. What goes in each field:
+`probe paper add` on the project it serves; then `details`, `list`,
+`update`, `tag`, `remove`, `edges`. What goes in each field:
 
 - source (required): a url or local path.
 - relevance: why it matters to THIS project, one line of at most 15 words;
