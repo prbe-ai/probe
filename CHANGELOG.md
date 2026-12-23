@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.969.0
+
+- **The Probe daemon no longer stops at a file because its name has "token" in it.** A file like `token-admission-measurement.json` uploads; what is inside decides. When something does look like a key, the daemon can send it anyway with a reason, which is recorded, instead of asking you. A key file it may not read (`.env`, an SSH key, a hard link to either), or a file it may have copied itself, it never sends: it tells your agent the command that does, once per file, `probe artifact add <run> <path> --keep-secrets "<why>"`, which your agent can now run while the daemon records. If a command has more than one problem, you hear of all of them at once.
+- **The daemon could read a key file in the session's folder with `probe --sync file preview`.** An option before the command took it past the daemon's own rules. Fixed: options before a command no longer change who answers it.
+- **The daemon's searches and git reads leave key files out.** `rg` over a folder and `git show`, `git diff` or `git log -p` printed a `server.pem` they came across, though the daemon may not open one by name. Now they skip key files, in old commits too, and say so when one was left out.
+- **The daemon uploads hard-linked files again.** A best checkpoint your trainer hard-links, or a file from a uv or pnpm folder, was refused for having two names. Now what is inside decides.
+- **A yes covers only what you were asked about.** If a file list changed after the question, the daemon checks it again and stops when it names a key file or another problem. A log that only grew is still sent.
+- **One list of key file names everywhere.** Code snapshots, output sweeps, folder imports and the daemon now hold back the same files. New for snapshots of files git does not track: `kaggle.json`, `.mcp.json`, `.htpasswd`, `.boto`, `.s3cfg`, Terraform state and password databases. Public keys (`.pub`) and templates (`.env.example`) are never held for their name.
+
 ## 0.968.0
 
 - **Your agent is told when a saved chat hid something that looked like a key.** One line, once, with an id, the turn and the rule, never the value: "Probe hid 1 value that looked like a key in this chat's saved copy (k3f9c2: turn 14, github-token)." If it was no key, `probe session keep-secrets k3f9c2 "<why>"` saves that part as typed (`--all` for everything; no id lists them). Everything else stays hidden, and your reason is recorded. What a Codex helper's chat hid is told in yours. If a part cannot be saved after all, your agent is told that once too, with why. Tap 0.10.112.
