@@ -66,9 +66,25 @@ lists what was captured; `probe snapshot-restore
   before a run, so anyone can rebuild it.
 - Named, not stored: a changed file over 1 MB, one git ignores (`--include`
   stores it, up to 1 MB), one that looks like a key.
-- No git: nothing is stored and the run says "code not tracked". Put the code
-  in git, then run `probe snapshot RUN` from it. The same when ten or more
-  code files are new, and more than git has: `git add` and commit them first.
+- No git, or a commit nobody pushed: the run says "code not tracked", with the
+  command that fixes it, until it is fixed. Fix it, during or after the run:
+
+| the code | do this |
+|---|---|
+| is not in git, or has ten or more new code files and more than git has | `git add`, commit and push it, then `probe snapshot RUN` in its folder |
+| is a frozen copy, its repository on this machine | `probe snapshot RUN --cwd COPY --git REPO` |
+| is a frozen copy, its repository elsewhere | `probe snapshot RUN --repo URL --commit SHA [--path FOLDER]` |
+
+  Several runs of one folder go in one command: `probe snapshot RUN1 RUN2 ...`.
+  The two frozen-copy ways compare the run's files with that commit. All the
+  same clears the mark. Files that differ are named and the mark stays: name
+  the commit that ran, or commit and push the code that ran. A repository this
+  machine cannot read is saved as "set by hand, not checked", which clears the
+  mark too: check the address, and never name a commit you are not sure of. Any
+  other "its commit is not checked" keeps the mark: run the command its message
+  gives where git can read the repository. A run that recorded a commit of its
+  own keeps it, unless what you name holds the same files. Probe never creates a repository or pushes: do
+  that yourself, asking first where the team would want a say.
 
 The decision record is an artifact on the run, `inputs-decision.json` of kind
 `inputs_decision`:

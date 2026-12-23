@@ -167,13 +167,28 @@ A job with a run token sends everything (metrics, images, samples, files) from i
 never from a timer or script started later: once the run has finished and its outbox is sent, the token ends and
 later sends are refused. An uploader started before `finish()` keeps the token open until it is done.
 
-## UPLOAD ONLY WHAT A RERUN NEEDS:
+## COMMIT AND PUSH THE CODE BEFORE A RUN:
 
-Before the first run in a folder, write a `.probeignore` there (gitignore syntax; `!` re-includes) so the code
-capture holds what a fresh sandbox needs to rerun it: the code it executes, its configs, its build and
-dependency files (lockfiles, `pyproject.toml`, `Cargo.toml`). Leave out what those rebuild (build output, venvs,
-caches), data and checkpoints (link them instead), other projects and earlier outputs. Update it when the run
-starts using something new.
+A run's code is recorded as the last pushed commit plus one diff of what differs from it. No file is copied: a folder
+with no git stores no code, and the run says "code not tracked" until you fix it. The run is never stopped.
+
+Where the job runs in a copy of the code with no git (a container image, an upload, an rsync), name the commit it was
+copied from:
+
+| where | how |
+|---|---|
+| the job's environment | `PROBE_GIT_REPO=URL PROBE_GIT_COMMIT=SHA` (`PROBE_GIT_PATH=FOLDER`: the copy is one folder of it) |
+| the script | `probe.init(repo=URL, commit=SHA, path=FOLDER)` |
+| the launch | `probe exec --repo URL --commit SHA -- CMD`; `--git REPO` when the repository is on that machine |
+| after it started | `probe snapshot RUN --repo URL --commit SHA`, several runs at once |
+
+Have the launcher fill SHA with `git rev-parse HEAD`, after the push. Probe compares the files with that commit and
+names any that differ. An address with a login in it is stored without it. Details from the environment that Probe
+could not check keep the mark; a commit you name for that run is taken, marked "not checked", when its repository
+cannot be read. A folder with a git of its own keeps its own commit, whatever is named.
+
+A changed file over 1 MB and one git ignores are named, not stored. To keep more out of the diff (data, earlier
+outputs), list it in a `.probeignore` there (gitignore syntax; `!` re-includes).
 
 A file whose contents (or name) look like a key is held back whole; the run's warning and `probe run check RUN`
 name the file and its lines, never the value. Not a key: `probe run allow-file RUN PATH` uploads it and, once the
