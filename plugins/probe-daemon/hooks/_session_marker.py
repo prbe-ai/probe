@@ -1913,7 +1913,7 @@ def daemon_allows_agent(matched: str) -> bool:
 #: done): the server takes it only for a message of the caller's own session.
 #: `session owed` reads the session's own owed ledger (notes parity N3); the
 #: plugin's end-of-turn hook runs it, and the agent may too. `session home show`
-#: prints where this session's runs go, as `session status` does. `cli search`
+#: prints where this session's runs go, as `session status` does; `session env` prints the session itself. `cli search`
 #: searches this CLI's own commands, on this computer.
 #: Probe's own upkeep the person asks for (install, update, uninstall, imports,
 #: the example, W&B, the new-chat default, the service) is `PROBE_UPKEEP`, read
@@ -1925,7 +1925,7 @@ def daemon_allows_agent(matched: str) -> bool:
 #: `workspace create|use|icon|rename` and a bare `workspace limit` (shows it): workspaces are the person's
 #: own setup, which the daemon never manages.
 DAEMON_PROFILE_ALLOWED = frozenset(
-    {"ask", "session status", "session send", "session answer", "run expect", "paper find",
+    {"ask", "session status", "session env", "session send", "session answer", "run expect", "paper find",
      "docs", "cli search", "feedback send", "approvals", "outbox status", "run check", "sync", "artifact download",
      "daemon status", "context list", "flush", "service check-now",
      "token list", "context show", "outbox drain", "outbox retry", "outbox watch", "statusline status",

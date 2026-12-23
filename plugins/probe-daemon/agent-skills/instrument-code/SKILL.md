@@ -250,6 +250,12 @@ package. A multi-node task's nodes share one run, each writing as its node rank.
 first line says `probe: this job records to Probe run <id>`, or why not (`sky jobs logs <id>`; `sky logs
 <cluster>` after `sky launch`).
 
+A process you start on this machine outside `probe exec` (tmux, nohup, a remote controller) and that opens runs can
+lose which chat it belongs to, and then a run naming no project is refused. Run `eval "$(probe session env)"` in your
+shell first: it exports `PROBE_AGENT_SESSION`. With no session it exports nothing and still returns 0: read the reason
+it prints. In tmux, start a server of your own, `tmux -L <new name> new-session ...`: one already up keeps the chat it
+was started from, and its runs go there.
+
 With them set, `probe.init(config=args)` joins the launcher's run. The token alone joins a run nobody attached
 yet; a retry of a run that already ran (a requeue after a crash) reopens it only with `PROBE_RUN_ID` beside the
 token, and its line says `probe: reopened run <slug> (crashed ... ago) as a new attempt`. A `project` /
@@ -493,7 +499,7 @@ Reusing an `external_id` conflicts with the incumbent; `on_conflict` says what t
 | Intent | Use | What it does |
 |---|---|---|
 | continue past a crash | `"auto"` (default) | resumes a dead incumbent in place; steps at or below the resume point refused. A `completed` one is never appended to: the relaunch resumes its newest retry (`<key>-rN`) if that one died, else opens the next as a retry, with a warning |
-| restart from an EARLIER checkpoint, tail discarded | `on_conflict=probe.Rewind(step=400_000)` (`probe run start` can rewind too) | hides the record from that step on, so the relaunch REWRITES it; the only policy that reopens a `completed` run (except a run the queue ended `completed` before the job attached: its late attach reopens it) |
+| restart from an EARLIER checkpoint, tail discarded | `on_conflict=probe.Rewind(step=400_000)` (`probe run start` can rewind too) | hides the record from that step on, so the relaunch REWRITES it; the only policy that reopens a `completed` run (except a run the queue ended `completed` before the job attached: its late attach reopens it; and `probe run resume --checkpoint none`, below) |
 | keep BOTH curves | `client.fork_run(source, step=400_000)` or `probe run fork <run> --step 400000` | a NEW run from that checkpoint; the source is untouched |
 | repeat from scratch | `"supersede"` | a fresh `external_id-rN` row; the incumbent is tagged `superseded` |
 
@@ -508,10 +514,9 @@ this: no slug is reusable while its old run exists, in any state.
 
 To continue one run by id with no checkpoint (a resubmitted Slurm job): `probe run resume <run> --checkpoint none
 --print > job.env` (chmod 600: it holds the run's token), then source it in the
-job. Its `probe.init()` joins the same run; stderr names the last step, so log from the next one. A failed,
-canceled or crashed run continues with nothing hidden. A `completed` one reopens only under a rewind: the command
-refuses it and prints the exact `--rewind-to <last step + 1>` command to run instead (`--rewind-to STEP` hides every
-step-indexed record from STEP on, an undoable edit). For exact state, resume from a checkpoint
+job. Its `probe.init()` joins the same run; stderr names the last step, so log from the next one. Nothing is
+hidden, on a `completed` run too (an older Probe server refuses that one and prints the `--rewind-to` command to run
+instead). `--rewind-to STEP` hides every step-indexed record from STEP on, an undoable edit. For exact state, resume from a checkpoint
 (`--checkpoint latest|best|STEP`).
 
 `Rewind` needs a server that declares it; the SDK refuses loudly on an older one. Never work around that by
