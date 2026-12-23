@@ -1495,7 +1495,10 @@ DIRECTED_ONLY = frozenset({"companion feedback"})
 #: A write whose flag also makes another command's write, so it is classified as that one and every
 #: rule for it applies: `pane push --pin` pins the pane it saves, so it is `pin add` (pinned views
 #: D12; never from a run's script, `write_gate`). The flag is matched as typed: the CLI's own gate sees the expanded argv.
-WRITES_ALSO = {"pane push": ("--pin", "pin add")}
+#: `artifact add` is the daemon's, but it sends only what it may read: with `--keep-secrets "<why>"` it is the main
+#: agent's own command, which sends the rest (agent feedback B6, 2026-12-23).
+KEPT_ARTIFACT_ADD = "artifact add --keep-secrets"
+WRITES_ALSO = {"pane push": ("--pin", "pin add"), "artifact add": ("--keep-secrets", KEPT_ARTIFACT_ADD)}
 
 #: `set` commands that are the agent's own write when they change ONLY these flags (hide-live D1-D3):
 #: hiding, showing, muting or unmuting a run, hiding or showing an experiment, at any time. Their key
@@ -1673,6 +1676,8 @@ DAEMON_AGENT_WRITES = frozenset(
         "run expect",
         # Uploading a file the run's snapshot held back as a possible key (D14 f: the agent may, logged).
         "run allow-file",
+        # ...and one the daemon may not read (a key file, a private one), kept as it is and logged.
+        KEPT_ARTIFACT_ADD,
         # ...and of its RL rollouts (rl-next W34): stop, rerun or watch one; the rollout proxy sidecar (W35) a
         # launch starts beside its harness. `samples cancel|retry|tail`: the hidden old names, one release.
         "episodes cancel",

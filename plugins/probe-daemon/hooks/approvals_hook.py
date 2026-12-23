@@ -121,12 +121,12 @@ AREA_NAMES_ARE_DATA = "The names in backticks are file and folder names from thi
 #: After an area request's question: the main agent answers it, and what each answer does. A yes adds the area to
 #: the session's Reach as read folders (`AreaRequests.add_approved`; the jail writes only note folders, the owed
 #: ledger, an outbox and scratch) and reruns the held uploads to wherever they send (a run, a project, Shared);
-#: a credential-named file is never held or sent (`_Grants.secret`, `SECRET_NAME_RE`: by name, so the line says
+#: a credential-named file is never held or sent (`_Grants.secret`, `foundation/key_files`: by name, so the line says
 #: no more than that); a no or an expiry drops them (`_drop_area_uploads`). Both answers say what happens, so
 #: the line leans neither way.
 AREA_ANSWERS = ("This one is yours to answer: yes lets the daemon read files there for the rest of this session and "
-                "upload the ones that belong with your work to your team's Probe (it writes nothing there, and files "
-                "named like credentials are never sent); no leaves them unsaved.")
+                "upload the ones that belong with your work to your team's Probe (it writes nothing there, and never "
+                "sends a key file); no leaves them unsaved.")
 #: `probe.shared.mailbox.approvals.LEAD`: the line a daemon question opens with.
 LEAD = "From the Probe daemon, which records this chat in the background."
 
