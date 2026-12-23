@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.967.0
+
+- **Keep text that only looks like a key.** When Probe hides a value that looks like a password or a token, the command now names the field and the rule. If it was not a key, run it again with `--keep-secrets "<why>"` and the text is stored exactly as you sent it, with your reason recorded. It works on any command that writes, on queued and offline writes (`probe feedback send` too), and on folder and tracker imports.
+- **The same for a job.** Set `PROBE_KEEP_SECRETS="<why>"`, or pass `keep_secrets="<why>"` to `probe.init()`: the run's config, logs, notes, samples and files are kept as they are. A job warns once for each field Probe hid. `probe run check` lists them too.
+- **One suspicious name no longer stops an upload.** A file whose path looks like it holds a key uploads, with the path hidden. A note edit that touches a key-shaped line saves and tells you which line was hidden. A folder import lists the key files it left out, and `--keep-secrets` imports them. `probe source add` and `probe.source()` save an address without the password or signature in it instead of refusing it. With `PROBE_ARTIFACT_OPAQUE_POLICY=block`, one file the policy holds no longer blocks the whole code snapshot: the rest uploads and the held file is named.
+- **Queued writes say what was hidden.** When a write waited in the outbox and Probe hid part of it on arrival, the next `probe` command says so, once to you and once to your agent, and `probe outbox status` lists it under `hidden_text` until you have seen it. `probe outbox retry --keep-secrets "<why>"` sends the retried writes with their text kept, except one that may already be in Probe: it names those.
+- **A later edit no longer hides text you kept.** Adding to or editing a note leaves text an earlier `--keep-secrets` kept as it is; only the new text is checked. `probe notes edit --team` finds a kept value by its exact text. A config, a pane or a visual is different: it needs `--keep-secrets` on each save, and the command says so when it hides something in one.
+- **A plan file that holds a Probe token saves again.** The token is hidden and the rest of the plan is stored; before, every save was refused.
+
 ## 0.966.0
 
 - **The CLI and the server agree on what a secret in an address is.** A dataset or source address with `?token=5` or
