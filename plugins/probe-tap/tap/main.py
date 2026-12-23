@@ -90,7 +90,7 @@ from tap.hosted import (
 )
 from tap.outbox import HaltError
 from tap.server_messages import forward_refusal
-from tap.transcripts.session_identity import IdentityMismatch, validate_identity
+from tap.transcripts.session_identity import IdentityMismatch, ReviewerChat, validate_identity
 from tap.transcripts.journal import (
     DeliveryPending,
     Journal,
@@ -603,6 +603,15 @@ def _prove_source(state: dict, source: str, proven: dict) -> None:
     proven.pop(state["session_id"], None)
     validate_identity(path, source, state["session_id"])
     proven[state["session_id"]] = key
+
+
+def _drop_reviewer_chat(journal: Journal, session_id: str, path: Path) -> None:
+    """Codex's own reviewer's chat is never uploaded: what waits of it goes, and no pass looks at it again."""
+    try:
+        if journal.mark_deleted(session_id, path):
+            log.info("session %s is Codex's own reviewer's chat; not uploaded", session_id)
+    except (sqlite3.Error, OSError) as err:
+        log.warning("session %s: could not drop it yet: %s", session_id, err)
 
 
 def _reservation_cwd(journal: Journal, state: dict, storage: Storage) -> Path:
@@ -1219,6 +1228,8 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                             recorder.settled(int((journal.get(c.session_id) or {}).get("source_byte_end") or 0))
                     except SessionDeleted as exc:
                         _settle_deleted(journal, exc, deleted)
+                    except ReviewerChat:
+                        _drop_reviewer_chat(journal, state["session_id"], Path(state["path"]))
                     except SourceRewritten as exc:
                         look = capture_gate.get_file_signature(c.transcript_path)
                         refused = _restart_own_chat(journal, c, wire, state["session_id"], exc, is_stopping=stopping)
@@ -1271,6 +1282,8 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                             )
                         except SessionDeleted as exc:
                             _settle_deleted(journal, exc, deleted, gap.path)
+                        except ReviewerChat:
+                            _drop_reviewer_chat(journal, gap.session_id, gap.path)
                         except (
                             DeliveryPending,
                             ReconciliationRequired,

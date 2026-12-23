@@ -63,6 +63,12 @@ class IdentityMismatch(ReconciliationRequired):
         self.other = _to_uuid(other)
 
 
+class ReviewerChat(IdentityMismatch):
+    """A chat Codex keeps with its own reviewer ("guardian"), which checks a chat's next action: it copies that
+    chat's tool output in as the person's messages. Never uploaded, by a recorder or an import; `other` is the
+    chat it reviews."""
+
+
 def _to_uuid(value: object) -> str | None:
     """`value` as a normalized UUID string, else None: never a raw object from the file."""
     try:
@@ -243,7 +249,7 @@ def _identify(path: Path, source: str, session_id: str, *, verdict_only: bool) -
             native = payload.get("id")
             source_cwd = payload.get("cwd")
             lineage = _get_lineage(payload)
-            _check_headers(headers, nested)
+            _check_headers(headers, nested, expected)
     try:
         matches = str(UUID(native)) == expected
     except (ValueError, TypeError, AttributeError):
@@ -284,11 +290,23 @@ def _get_lineage(payload: dict) -> list[str]:
     return lineage
 
 
-def _check_headers(headers: list[dict], is_nested: bool) -> None:
+def _is_reviewer_header(payload: dict) -> bool:
+    """Codex Desktop 0.169 writes both; an older one may write only the `source`."""
+    source = payload.get("source")
+    subagent = source.get("subagent") if isinstance(source, dict) else None
+    return payload.get("thread_source") == "guardian_review" or (
+        isinstance(subagent, dict) and subagent.get("other") == "guardian")
+
+
+def _check_headers(headers: list[dict], is_nested: bool, expected: str) -> None:
     """Every header names the first one's session, or one the first says it came from: Codex
     (seen 0.147-0.166) writes a sub-agent spawned with its parent's context as its own header, then
-    a copy of the parent's rollout, the parent's header first. Any other id is another chat's."""
+    a copy of the parent's rollout, the parent's header first. Any other id is another chat's. The
+    reviewer's chat is refused here (`ReviewerChat`), only when it is the `expected` one: a refused
+    chat is dropped for good, and an ordinary chat's file can come to hold another's."""
     first = _header_fields(headers[0], is_nested)
+    if is_nested and _is_reviewer_header(first) and _same_uuid(first.get("id"), expected):
+        raise ReviewerChat("Codex's own reviewer's chat, not a person's", other=first.get("parent_thread_id"))
     known = (first.get("id"), *_get_lineage(first))
     if any(_header_fields(r, is_nested).get("id") not in known for r in headers):
         raise IdentityMismatch("conflicting native session headers")

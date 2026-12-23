@@ -316,7 +316,8 @@ class Journal(
         return bool(state and state.get("deleted"))
 
     def mark_deleted(self, session_id: str, path: Path | None = None) -> bool:
-        """The server deleted this session: forget everything still owed to it.
+        """The server deleted this session, or it is one Probe never uploads
+        (Codex's reviewer's): forget everything still owed to it.
 
         One transaction drops the pending batch and marks the session done
         (`deleted`, finalized, history complete, no live capture), so no path

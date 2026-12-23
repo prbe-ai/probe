@@ -880,8 +880,8 @@ def test_a_non_string_top_level_content_does_not_ship() -> None:
     shape there is a payload nobody named."""
     from tap.transcripts.sanitizers.claude_code import sanitize_event
 
-    assert sanitize_event({"type": "system", "subtype": "x", "content": "kept"})["content"] == "kept"
-    assert "content" not in sanitize_event({"type": "system", "subtype": "x", "content": {"a": 1}})
+    assert sanitize_event({"type": "system", "subtype": "informational", "content": "kept"})["content"] == "kept"
+    assert "content" not in sanitize_event({"type": "system", "subtype": "informational", "content": {"a": 1}})
     out = sanitize_event({"type": "user", "message": {"role": "user", "content": {"a": 1}}})
     assert out["message"] == {"role": "user"}
 

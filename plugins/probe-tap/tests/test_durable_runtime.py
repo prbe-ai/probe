@@ -1020,6 +1020,65 @@ def test_a_recovered_reservation_whose_file_is_another_sessions_sends_nothing(se
         journal.close()
 
 
+@pytest.mark.parametrize("found", ["journal", "gap"])
+def test_codexs_reviewers_chat_is_dropped_at_the_first_look_and_said_once(setup, monkeypatch, caplog, found):
+    """It was looked at, warned about and marked with an error on every pass."""
+    config, storage, wire = setup
+    wire.source = "codex"
+    config.transcript_path.write_text(json.dumps(dict(type="session_meta", payload=dict(id=config.session_id))) + "\n")
+    sid, path = _other_source(config)
+    header = dict(id=sid, cwd=OTHER_CWD)
+    path.write_text(json.dumps(dict(type="session_meta", payload=header)) + "\n")
+    if found == "journal":  # a batch of it waits since before the tap knew such a chat
+        journal = Journal(wire.base_url, "synthetic", "codex")
+        journal.ensure(sid, path, wire.receipts(sid), historical=False, cwd=OTHER_CWD)
+        assert journal.stage(sid, cwd=OTHER_CWD)
+        journal.close()
+    else:
+        gap = tapmain.reconcile.Gap(path, sid, "/x", path.stat().st_size, 0, 0, False, int(time.time()))
+        monkeypatch.setattr(tapmain.reconcile, "find_gaps", lambda *a, **kw: [gap])
+        monkeypatch.setattr(tapmain.reconcile, "RECONCILE_EVERY_TICKS", 1)
+    path.write_text(json.dumps(dict(type="session_meta", payload=header | {"thread_source": "guardian_review"})) + "\n")
+    passes = []
+
+    def stop_after_three(_):
+        passes.append(1)
+        tapmain._shutdown_requested = len(passes) >= 3
+
+    monkeypatch.setattr(tapmain.time, "sleep", stop_after_three)
+    with caplog.at_level("INFO"):
+        assert tapmain._run_durable_loop(config, storage) == 0
+    assert not any(key[0] == sid for key in wire.accepted)
+    assert [r.levelname for r in caplog.records if sid in r.getMessage()] == ["INFO"]
+    journal = Journal(wire.base_url, "synthetic", "codex")
+    try:
+        assert journal.is_deleted(sid) and journal.pending(sid) is None and not journal.get(sid).get("error")
+    finally:
+        journal.close()
+
+
+def test_a_chat_whose_file_now_holds_a_reviewers_chat_keeps_its_row_and_its_batch(setup):
+    """Its row was marked done for good and its batch dropped."""
+    config, storage, wire = setup
+    wire.source = "codex"
+    config.transcript_path.write_text(json.dumps(dict(type="session_meta", payload=dict(id=config.session_id))) + "\n")
+    sid, path = _other_source(config)
+    path.write_text(json.dumps(dict(type="session_meta", payload=dict(id=sid, cwd=OTHER_CWD))) + "\n")
+    journal = Journal(wire.base_url, "synthetic", "codex")
+    journal.ensure(sid, path, wire.receipts(sid), historical=False, cwd=OTHER_CWD)
+    waiting = journal.stage(sid, cwd=OTHER_CWD)
+    journal.close()
+    path.write_text(json.dumps(dict(type="session_meta", payload=dict(
+        id=str(uuid4()), cwd=OTHER_CWD, thread_source="guardian_review"))) + "\n")
+    assert tapmain._run_durable_loop(config, storage) == 0
+    assert not any(key[0] == sid for key in wire.accepted)
+    journal = Journal(wire.base_url, "synthetic", "codex")
+    try:
+        assert not journal.is_deleted(sid) and journal.pending(sid) == waiting
+    finally:
+        journal.close()
+
+
 # -- Probe off (tap 0.10.19, `tap/capture_gate.py`): another session the pass drains ----------
 
 

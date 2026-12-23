@@ -28,7 +28,10 @@ plus a one-line marker for each tool call. Everything else is noise:
     `<local-command-stdout>`/`<local-command-stderr>` keep their tags, and
     the text inside becomes OUTPUT_WITHHELD (`withhold_output`).
   - A loaded skill's body: the `isMeta` user turn Claude Code injects when a
-    skill fires, starting "Base directory for this skill:" (tap 0.9.13).
+    skill fires, starting "Base directory for this skill:" (tap 0.9.13), or
+    naming the tool call that put it there (tap 0.10.114).
+  - What a hook printed: its size stays (`_trim_hook_output`), and Claude
+    Code's `<system-reminder>`s inside a user turn go (tap 0.10.114).
 
 ALLOW-LISTS, NOT DENY-LISTS (tap 0.9.10). The consent screen promises that file
 contents, command output and search results are not sent
@@ -44,6 +47,8 @@ ships and drops the rest:
   - event types         `_CONVERSATION_KEYS`: only these carry text, each
                         under its own keys; any other type ships at most its
                         identity (tap 0.10.113)
+  - system subtypes     `_TEXT_SYSTEM_SUBTYPES`: only these carry text (tap
+                        0.10.114)
   - top-level keys      `_KEEP_TOP_LEVEL`
   - `message` keys      `_KEEP_MESSAGE`
   - content blocks      text, thinking, tool_use, tool_result, image
@@ -254,6 +259,31 @@ OUTPUT_WITHHELD = "[output not sent: {:,} chars]"
 # `_INJECTED_DOCUMENT`), so it was uploaded and never read. Since tap 0.9.13
 # it is not uploaded.
 _SKILL_BODY_PREFIX = "Base directory for this skill:"
+# A skill that ships with Claude Code has no such line. Its row names the tool
+# call that put it in the chat (`sourceToolUseID`), as whatever a tool puts there
+# does. Only Claude Code's short note about a skill already loaded stays (213
+# characters at most, seen 2026-12-23).
+_SKILL_NOTE = re.compile(r"\s*(?:\(Re-invocation of |Skill \S+ was loaded earlier)[^\n]{0,300}\Z")
+
+# What a hook printed, as Claude Code opens it (2.0-2.1): "Stop hook feedback:",
+# "PostToolUse:Bash hook additional context: ", 'Stop hook blocking error from
+# command "x": '. On a row of its own (`isMeta`), or inside a `<system-reminder>`.
+# The match ends before the command, which can hold anything.
+_HOOK_OUTPUT = (
+    r"\s*[^\s<]{1,200} hook (?:feedback|blocking error|error|additional context"
+    r"|(?:stopped|prevented) continuation)\b(?: from command)?:?"
+)
+_HOOK_ROW = re.compile(_HOOK_OUTPUT)
+_HOOK_REMINDER = re.compile("<system-reminder>" + _HOOK_OUTPUT)
+_REMINDER_END = "</system-reminder>"
+_WHOLE_HOOK_REMINDER = re.compile(f"({_HOOK_REMINDER.pattern})(.*?){_REMINDER_END}", re.DOTALL)
+# The row Claude Code writes when a Stop hook wakes the agent: its own, though not marked so.
+_HOOK_WAKE = re.compile(
+    r"\s*<task-notification>\s*<summary>[^<\n]{1,200} hook feedback</summary>\s*</task-notification>\s*"
+    + _HOOK_REMINDER.pattern
+)
+#: Claude Code's words to the agent inside a person's turn: no reader shows them.
+_REMINDER = re.compile(r"<system-reminder>.*?</system-reminder>", re.DOTALL)
 
 # `system` events with these subtypes have no content — drop entirely.
 # stop_hook_summary  = CC's per-hook timing/output; pure bookkeeping.
@@ -261,6 +291,20 @@ _SKILL_BODY_PREFIX = "Base directory for this skill:"
 _DROP_SYSTEM_SUBTYPES: frozenset[str] = frozenset({
     "stop_hook_summary",
     "turn_duration",
+})
+
+# The `system` subtypes whose text ships: Claude Code's own notes in the chat, and
+# `local_command`, whose output is withheld. Any other says only which it is
+# (`post_tool_hook_feedback` is a hook's output, `file_snapshot` holds files).
+_TEXT_SYSTEM_SUBTYPES: frozenset[str] = frozenset({
+    "away_summary",
+    "bridge_status",
+    "compact_boundary",
+    "informational",
+    "local_command",
+    "model_refusal_fallback",
+    "permission_retry",
+    "scheduled_task_fire",
 })
 
 # When summarizing a tool_use's `input`, pick the FIRST key from this list
@@ -356,16 +400,18 @@ def sanitize_event(event: Any) -> Any:
         return None
 
     # Drop CC-internal system events with no content value.
-    if ev_type == "system":
-        sub = event.get("subtype")
-        if isinstance(sub, str) and sub in _DROP_SYSTEM_SUBTYPES:
-            return None
+    subtype = event.get("subtype") if isinstance(event.get("subtype"), str) else None
+    if ev_type == "system" and subtype in _DROP_SYSTEM_SUBTYPES:
+        return None
 
     # A loaded skill's body is a file, not a turn (see _SKILL_BODY_PREFIX).
-    if ev_type == "user" and event.get("isMeta") is True and _is_skill_body(event.get("message")):
+    is_meta = event.get("isMeta") is True
+    if ev_type == "user" and is_meta and _is_skill_body(event):
         return None
 
     keys = _IDENTITY_KEYS | _CONVERSATION_KEYS.get(ev_type, frozenset())
+    if ev_type == "system" and subtype not in _TEXT_SYSTEM_SUBTYPES:
+        keys -= {"content"}
     out = {k: v for k, v in event.items() if k in keys and isinstance(v, _KEEP_TOP_LEVEL[k])}
 
     # An attachment ships only when its type is on _KEEP_ATTACHMENTS, and then
@@ -380,7 +426,7 @@ def sanitize_event(event: Any) -> Any:
     # assistant's text is the model's own words and is left as written.
     withhold = out["type"] != "assistant"
     if withhold and "content" in out:
-        out["content"] = withhold_output(out["content"])
+        out["content"] = _trim_hook_output(withhold_output(out["content"]), is_own=ev_type == "system")
 
     msg = out.get("message")
     if isinstance(msg, dict):
@@ -393,9 +439,9 @@ def sanitize_event(event: Any) -> Any:
             if withhold:
                 for block in msg_out["content"]:
                     if block.get("type") == "text":
-                        block["text"] = withhold_output(block["text"])
+                        block["text"] = _trim_user_text(block["text"], is_own=is_meta)
         elif withhold and isinstance(content, str):
-            msg_out["content"] = withhold_output(content)
+            msg_out["content"] = _trim_user_text(content, is_own=is_meta)
         out["message"] = msg_out
         if out["type"] == "assistant":
             # One model call (Anthropic's message id) and what it cost. Claude
@@ -561,8 +607,37 @@ def withhold_output(text: str) -> str:
     return text[:start] + withheld + text[end:]
 
 
-def _is_skill_body(message: Any) -> bool:
-    """True when a user message's text is a skill's injected SKILL.md."""
+def _replace_reminders(pattern: re.Pattern[str], replacement: Any, text: str) -> str:
+    """`pattern.sub` up to the last closing tag: past it no tag closes, and looking for an end from each is slow."""
+    end = text.rfind(_REMINDER_END) + len(_REMINDER_END)
+    return pattern.sub(replacement, text[:end]) + text[end:] if _REMINDER_END in text else text
+
+
+def _trim_hook_output(text: str, *, is_own: bool) -> str:
+    """`text` with what a hook printed replaced by its size. In a row of Claude Code's own (`is_own`) that runs to
+    the last reminder's end, since the output can hold that tag, or to the row's; elsewhere a person may have
+    typed what stands outside the tags, so only what is inside each goes."""
+    if is_own and (row := _HOOK_ROW.match(text)):
+        return f"{row.group(0)} {output_withheld(len(text) - row.end())}"
+    if not is_own and not _HOOK_WAKE.match(text):
+        return _replace_reminders(
+            _WHOLE_HOOK_REMINDER, lambda m: f"{m[1]} {output_withheld(len(m[2]))}{_REMINDER_END}", text)
+    reminder = _HOOK_REMINDER.search(text)
+    if reminder is None:
+        return text
+    end = text.rfind(_REMINDER_END)
+    end = end if end >= reminder.end() else len(text)
+    return f"{text[:reminder.end()]} {output_withheld(end - reminder.end())}{text[end:]}"
+
+
+def _trim_user_text(text: str, *, is_own: bool) -> str:
+    """A user turn's text without what a command or a hook printed, and without Claude Code's reminders."""
+    return _replace_reminders(_REMINDER, " ", _trim_hook_output(withhold_output(text), is_own=is_own))
+
+
+def _is_skill_body(event: dict) -> bool:
+    """True when an `isMeta` user turn's text is a skill's: its SKILL.md, or what a tool call put in the chat."""
+    message = event.get("message")
     if not isinstance(message, dict):
         return False
     content = message.get("content")
@@ -572,7 +647,10 @@ def _is_skill_body(message: Any) -> bool:
         texts = [b.get("text") for b in content if isinstance(b, dict) and b.get("type") == "text"]
     else:
         return False
-    return any(isinstance(t, str) and t.lstrip().startswith(_SKILL_BODY_PREFIX) for t in texts)
+    texts = [t for t in texts if isinstance(t, str)]
+    if any(t.lstrip().startswith(_SKILL_BODY_PREFIX) for t in texts):
+        return True
+    return isinstance(event.get("sourceToolUseID"), str) and not all(map(_SKILL_NOTE.match, texts))
 
 
 def _sanitize_attachment(attachment: Any) -> dict[str, Any] | None:
