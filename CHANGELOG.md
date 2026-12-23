@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.968.0
+
+- **Your agent is told when a saved chat hid something that looked like a key.** One line, once, with an id, the turn and the rule, never the value: "Probe hid 1 value that looked like a key in this chat's saved copy (k3f9c2: turn 14, github-token)." If it was no key, `probe session keep-secrets k3f9c2 "<why>"` saves that part as typed (`--all` for everything; no id lists them). Everything else stays hidden, and your reason is recorded. What a Codex helper's chat hid is told in yours. If a part cannot be saved after all, your agent is told that once too, with why. Tap 0.10.112.
+- **`probe outbox retry --keep-secrets` says what it did not change.** A write that was already waiting its turn goes as it was queued, without your reason. The command now says how many there are and what to do if Probe hides text in one (`waiting_without_reason` with `--json`).
+
 ## 0.967.0
 
 - **Keep text that only looks like a key.** When Probe hides a value that looks like a password or a token, the command now names the field and the rule. If it was not a key, run it again with `--keep-secrets "<why>"` and the text is stored exactly as you sent it, with your reason recorded. It works on any command that writes, on queued and offline writes (`probe feedback send` too), and on folder and tracker imports.
