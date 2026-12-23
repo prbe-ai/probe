@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.971.0
+
+- **A held archive says which file inside it, and which line.** When Probe holds back a `.tar`, `.tar.gz` or `.zip`, an output or a changed file of your code, because something in it looks like a key, the job's output, `probe run check` and `probe run get` now name the file inside and the line: `"outputs/runs.tar.gz" (looks like a GitHub token, in "src/config.py" line 12; and 3 more)`. At most 10 files are named, with 20 lines each; a key in a file's name is masked, and names are in quotes. `probe run allow-file` still sends the whole archive; give it a file inside and it answers with the archive's command.
+- **A broken or hostile archive costs a job little memory.** A 1 KB zip could take 2 GB to check, a small tar 1.4 GB; a zip or tar now needs a few MB, and one that needs a big decompression window at most 256 MB. A log full of key-shaped values no longer takes minutes. A zip with a file Probe cannot read, such as an encrypted one, now always counts as not read whole, and so does one whose list of files hides something it holds.
+- **`probe run check` says which archives could not be checked whole.** An output archive that is damaged, or over 64 MB, goes up after a check of what could be read, and nothing said so. The check now has one line for it, `partly_checked`: `2 output archives could not be checked whole for secrets: "outputs/logs.tar.gz", "outputs/model.pt"`. It is information only: the result and the exit code stay the same.
+- **What a hook or a tool printed stays on your machine in more places.** Tap 0.10.114: a hook's output in a Claude Code chat is sent as its size, as command output is. A skill that ships with Claude Code and a system note of a kind Probe does not know are sent without their text. The chats Codex keeps with its own action reviewer, which copy tool output, are no longer uploaded or offered for import.
+
 ## 0.970.0
 
 - **A run's code is saved as your last pushed commit plus one small diff, not a copy of every file.** Starting a run
