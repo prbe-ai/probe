@@ -283,7 +283,9 @@ before offering it.
 
 On Kubernetes the outbox and its worker die with the pod. Put `PROBE_OUTBOX_DIR` on a ReadWriteOnce block volume
 (EBS, PD, local PV), not NFS/EFS/RWX, set `PROBE_FINISH_TIMEOUT_SEC=600`, a `terminationGracePeriodSeconds` at
-least that long, and raise `PROBE_SIGTERM_FLUSH_SECONDS` with it.
+least that long, and raise `PROBE_SIGTERM_FLUSH_SECONDS` with it. Before deleting a pod's outbox, wait until
+`probe outbox status` exits 0 and its `waiting` is 0 (a run waiting for its chat's project also exits 0). `after_finish`
+there is only what printed after the run finished, never a reason to wait.
 Keep `PROBE_OUTBOX_DIR` off a shared filesystem (NFS, EFS, CephFS, a shared workspace): every `log()` takes a
 file lock there, which becomes a network round trip and can wait on other pods. Use that block volume (or
 pod-local `/tmp` when losing queued writes with the pod is acceptable) and keep your own durable results on the

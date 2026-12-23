@@ -120,6 +120,8 @@ unless it is over 64 MB or you ask for async.
 - `probe outbox status` exits 0 when everything is delivered, or when the rest
   only waits for its chat's project (in `waiting`, as `waiting_for_project`:
   those writes are still only on this machine); MCP reads lag the same way.
+  `after_finish` is what a run printed after it finished: a later drain sends
+  it, and it never holds a job or a cleanup.
 - **`probe run end` is the barrier**: it waits for the queued data, or queues
   the close behind it.
 - **Failures surface** as a stderr `outbox:` banner and in `probe outbox
