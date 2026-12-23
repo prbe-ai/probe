@@ -2035,6 +2035,8 @@ DAEMON_PROFILE_TABLE_READS = frozenset(
         "project code list",
         # One project's plan stages: the keys an agent passes as a run's stage (plan stages R21).
         "plan show",
+        # Which projects have a plan, where each file is and how far it got: one page, like `project list`.
+        "plan list",
     }
 )
 

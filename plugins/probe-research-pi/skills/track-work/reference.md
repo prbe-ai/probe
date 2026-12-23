@@ -388,6 +388,7 @@ each `###` under `## Steps` is a stage with a `Stage: <key>` and a `Done when:` 
 
 ```bash
 probe plan save research-plans/2026-11-27-rl.md        # again after each edit or approval
+probe plan list                                         # every project's plan: file, state, stages by status
 probe plan show --project folding                       # keys, status, done-when
 probe exec --project folding --stage training -- python train.py   # or: probe run set <run> --stage training
 probe plan update training --project folding --status complete \
