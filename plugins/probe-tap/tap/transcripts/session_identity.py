@@ -334,6 +334,21 @@ def _get_antigravity_identity(path: Path, head_lines: list[bytes], expected: str
     return proof
 
 
+def read_spawning_session(path: Path, source: str) -> str | None:
+    """The chat that started this sub-agent's chat, as the file's own first lines name it; None for a person's chat (a
+    fork's source is not it). Codex and Antigravity: the agents whose sub-agents have live chats of their own."""
+    fmt = _harness(source).transcripts["format"]
+    if fmt == FORMAT_ANTIGRAVITY:
+        return _to_uuid(read_antigravity_parent(path))
+    if fmt != FORMAT_CODEX:
+        return None
+    with open_transcript(path) as handle:
+        lines = _window(handle, handle.seek(0, 2), SAMPLE_BYTES, tail=False)
+    kind = _HEADER_TYPE[fmt]
+    header = next((r for r in _records(lines, kind.encode()) if r.get("type") == kind), {})
+    return _to_uuid(_spawn_parent(_header_fields(header, True)))
+
+
 def read_antigravity_parent(path: Path) -> str | None:
     """The chat that started an Antigravity subagent (its step 0's sender), or None: a person's own chat."""
     try:

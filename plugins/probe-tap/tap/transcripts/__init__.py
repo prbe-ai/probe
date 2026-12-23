@@ -16,6 +16,7 @@ byte-identical, at `tap/transcripts/` by `make sync-tap-core`:
     render.py          a merged transcript as the prose that gets read
     journal/           the session journal (protocols 2 and 3), split by job
     credential_scan/   the credential scanner every batch passes through
+    hidden_values/     what that scan hid, told to the agent and kept on request
 
 tests/test_tap_core_sync.py fails when the copies drift. Edit the canonical
 files here, never the plugin copies. Cross-module imports inside these files

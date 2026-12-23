@@ -21,6 +21,11 @@ from pathlib import Path
 
 import pytest
 
+from tap.transcripts.capture_gate import sessions_dir
+
+#: Read before any test moves HOME.
+DEVELOPER_SESSIONS = sessions_dir()
+
 #: Real Kimi Code 2.1.1 sessions, recorded once for the whole monorepo
 #: (agent/tests/fixtures/kimi_code/README.md). Not copied here: two copies of
 #: one recording drift.
@@ -50,6 +55,19 @@ def _probe_on_unless_a_test_says_otherwise(monkeypatch):
     a test of Probe off still writes its session's `.state` (or sets this)."""
     monkeypatch.setenv("PROBE_SESSION_STATE", "full")
     monkeypatch.delenv("PROBE_SESSION_TRACKING", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _keep_hidden_records_out_of_real_state(monkeypatch, tmp_path_factory):
+    """A batch that hides a value writes `<sid>.hidden` beside the chat's switch: elsewhere while a test keeps the
+    developer's HOME."""
+    from tap.transcripts.hidden_values import hidden_values
+
+    get_sessions, own = hidden_values._get_sessions, tmp_path_factory.mktemp("sessions")
+    monkeypatch.setattr(
+        hidden_values, "_get_sessions",
+        lambda given: own if get_sessions(given) == DEVELOPER_SESSIONS else get_sessions(given),
+    )
 
 
 @pytest.fixture(autouse=True)

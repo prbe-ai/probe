@@ -21,6 +21,8 @@ MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 #: The most read of an error's body or a storage PUT's answer: only its first bytes are ever used.
 _SHORT_ANSWER_BYTES = 8192
 _RESPONSE_CHUNK_BYTES = 64 * 1024
+#: Why this request's text is kept as sent (contracts `keep_secrets.KEEP_SECRETS_HEADER`; a test pins it).
+KEEP_SECRETS_HEADER = "X-Probe-Keep-Secrets"
 #: An answer's body is read within this many `timeout`s of its headers: `timeout` alone is per socket
 #: read, so a server sending a byte at a time could hold the recorder's thread for hours.
 RESPONSE_DEADLINE_TIMEOUTS = 2
@@ -172,7 +174,7 @@ class Wire:
         except Exception:  # noqa: BLE001 -- telling the agent is best effort; delivery goes on
             log.debug("refusal not forwarded", exc_info=True)
 
-    def _request(self, path: str, body: bytes | None = None) -> tuple[int, dict]:
+    def _request(self, path: str, body: bytes | None = None, headers: dict[str, str] | None = None) -> tuple[int, dict]:
         sent = body
         self.last_request_retryable = self.is_last_request_unreached = False
         self.last_request_error = None
@@ -183,6 +185,7 @@ class Wire:
                 **get_auth_headers(self.token),
                 "Content-Type": "application/json",
                 "User-Agent": "probe-transcript/2",
+                **(headers or {}),
             },
         )
         try:
@@ -247,6 +250,13 @@ class Wire:
         `capture_session_title`): `{"status": "ok"}`."""
         body = json.dumps({"title": title}, separators=(",", ":"), ensure_ascii=False).encode()
         return self._request(f"/ingest/v1/sessions/{self.source}/{session_id}/title", body)
+
+    def show_lines(self, session_id: str, stream_id: str, lines: list[dict], reason: str) -> tuple[int, dict]:
+        """Save lines of this session again as typed (research-os `show_session_lines`): what was hidden in them
+        is no key, for `reason` (`X-Probe-Keep-Secrets`, already as the wire has it)."""
+        body = json.dumps({"stream_id": stream_id, "lines": lines}, separators=(",", ":"), ensure_ascii=False).encode()
+        return self._request(f"/ingest/v1/sessions/{self.source}/{session_id}/shown-lines", body,
+                             {KEEP_SECRETS_HEADER: reason})
 
     def media(self, session_id: str, sha256: str, size_bytes: int, media_type: str) -> tuple[int, dict]:
         """Ask the gateway's media door where one pasted image goes

@@ -192,13 +192,16 @@ class StageMixin:
                 if module is None:
                     if not final:
                         body["events"] = events
-                    encoded = canonical_payload(_scrub_content(body))
+                    content = _scrub_content(body)
+                    saved = content.get("events", [])
+                    encoded = canonical_payload(content)
                     # One event that could not be packed is allowed the route's budget;
                     # anything packed stays inside the smaller target.
                     envelope_limit = solo_limit if len(events) <= 1 else max_body_bytes
                     break
                 envelope_limit = solo_limit if records <= 1 else max_body_bytes
                 if final:
+                    saved = []
                     encoded = canonical_payload(_scrub_content(body))
                     break
                 # The batch's events are scrubbed TOGETHER first (adjacent
@@ -207,7 +210,7 @@ class StageMixin:
                 # are then scrubbed to their own fixed point. Scrubbing a body
                 # without its events gives the same fragments: the scrubber
                 # never joins text across keys.
-                scrubbed = _scrub_content({"events": events})["events"]
+                saved = scrubbed = _scrub_content({"events": events})["events"]
                 body["fragments"] = [_fragment(module, event, version) for event in scrubbed]
                 content = _scrub_content(body)
                 if send_events:
@@ -257,6 +260,10 @@ class StageMixin:
                     "at": end,
                     "models": kept_models[-1] if kept_models else models_at_start,
                 }
+            if events and not historical_only:
+                record_hidden_values(session_id, state, path, events, saved,
+                                     [(mark.events, mark.end) for mark in marks], sanitize,
+                                     lambda: find_root_chat(session_id, path, self.source, self._find_path))
             if kept_offs and get_restart_vouch(state) is not None:
                 save_timed_off(state, end, kept_offs[-1])
             # The reservation is represented by this row. It is committed together
@@ -264,6 +271,10 @@ class StageMixin:
             self._save(state)
             return encoded
 
+    def _find_path(self, session_id: str) -> Path | None:
+        """A chat's file, None when this journal has never held it."""
+        state = self.get(session_id)
+        return Path(state["path"]) if state is not None else None
 
     def _read_batch_lines(
         self, *, end, event_no, events, extract, get_ordinal, historic, kept_models, kept_offs, lines,
@@ -536,6 +547,7 @@ from .harness import (  # noqa: E402 -- pieces need each other; the front door l
     _sanitizer,
     _title_reader,
 )
+from ..hidden_values import find_root_chat, record_hidden_values  # noqa: E402 -- the front door loads this one first
 from ..line_identity import get_canonical_digest  # noqa: E402 -- stdlib only
 from .integrity import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     _require_safe_pending,

@@ -111,6 +111,7 @@ from tap.transcripts.journal import (
 )
 from tap.storage import FileOffset, Storage
 from tap.transcripts import off_times, pinned
+from tap.transcripts.hidden_values.shown_lines import ShownLineSender
 from tap.transcripts.transcripts import read_new, validate_json
 from tap import machine_key
 from tap.transcripts.journal import wire as journal_wire
@@ -921,6 +922,8 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
     # Its own chat parked for a reason a later write can change (`_update_parked`): (reason, its file's look
     # before that try). Tried once more each time the file looks otherwise: the write is the event, no timer.
     parked: tuple[str, tuple | None] | None = None
+    # `probe session keep-secrets`: the lines a person asked to have saved as typed.
+    shown_lines = ShownLineSender()
     # Recovered sessions whose source proved, in this process, that it is
     # theirs: {session: the file's (device, inode)} (`_prove_source`).
     proven: dict[str, tuple[int, int]] = {}
@@ -1204,6 +1207,8 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                                 continue
                             sent_bytes += len(body)
                         journal.release_snapshot(state["session_id"])
+                        if not capture_gate.verdict(state["session_id"]).blocked:
+                            shown_lines.send(journal, state["session_id"], wire)
                         if (
                             recorder is not None
                             and state["session_id"] == c.session_id
@@ -1332,6 +1337,8 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
             probe_every = max(1, round(handback.SOON_S))
             slept = 0
             while slept < cadence and not _shutdown_observed(c) and not _paused(c):
+                if slept and journal is not None and shown_lines.is_new_ask(c.session_id):
+                    break  # the person waits on it (`probe session keep-secrets`)
                 if (
                     slept
                     and slept % probe_every == 0
