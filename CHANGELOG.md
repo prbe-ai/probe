@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.963.0
+
+- **A completed run continues where it stopped, with nothing hidden.** `probe run resume RUN --checkpoint none` on a completed run reopens it after its last step of any kind and says that step. An older Probe server still refuses and prints the `--rewind-to` command.
+- **`probe session env` keeps a process your agent starts in its chat.** Run `eval "$(probe session env)"` before you start a script with nohup, from a remote controller or in a new tmux server (`tmux -L <new name>`), and its runs go to the chat's project.
+- `probe exec --job-token` around a launcher that returns at once now says the run closed with it, to use `--detached-launcher`, and how to continue the run.
+- Messages now name only commands that exist: how to continue an ended run a job could not join, how to send a sample file that was kept (`probe artifact add`), and how to give a SkyPilot queue an address.
+- **Worker processes of a job that could not join its launcher's run no longer stop on leftover `run_id=` or
+  `resume=`.** Workers started with `spawn` or `forkserver` now warn and go on, as the job itself does.
+- The offline refusal of `run_id=` and `resume=` no longer offers `external_id=`, which `probe sync` would refuse.
+- `probe.init()` that returns a run another thread just closed now says it was closed.
+- `probe exec --cwd link/..` starts the program in the same folder with and without the Probe service, and the run
+  records that folder, its code and its files.
+- **Installing the SDK on Python 3.15 gets the newest release.** It could silently install 0.140.0, because no
+  newer release allowed the first tiktoken with Python 3.15 wheels. Probe's skills now also ask for
+  `probe-research>=0.886.0`, so a package that clashes is an install error naming it, not an old SDK.
+- **A failed queued write says who fixes it.** Each row of `probe outbox status --failed` now names who acts and the
+  exact command, with `--spool-dir` when the write is in another outbox, and what to check first when a resend could
+  change newer work. The `outbox:` notice points there. The Probe daemon is told that the main agent or the researcher
+  runs `probe outbox retry`, not that the run's own code does. `probe outbox watch` sends queued writes, so the daemon
+  can no longer run it as a read.
+- **`probe outbox retry` works on a write whose run token ended.** It went straight back to the failed ones, because
+  the outbox sent it with the ended token again. It now waits for the login of the account that made the token, or
+  `probe outbox adopt` sends it at once. `probe outbox status` with `--spool-dir` says its commands need that flag too.
+
 ## 0.962.0
 
 - **A finished run's last printed lines no longer hold up your next job.** What a script prints after `finish()` is sent
