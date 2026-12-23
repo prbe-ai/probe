@@ -64,8 +64,9 @@ lists what was captured; `probe snapshot-restore
   refused; a file already in the diff is not added twice.
 - Code is stored as the last pushed commit plus one diff: commit and push
   before a run, so anyone can rebuild it.
-- Named, not stored: a changed file over 1 MB, one git ignores (`--include`
-  stores it, up to 1 MB), one that looks like a key.
+- Named, not stored: a new or binary file over 1 MB, a text file whose change
+  is over 1 MB, one git ignores (`--include` stores it, up to 1 MB), one that
+  looks like a key. Large data you never commit: list it in `.probeignore`.
 - No git, or a commit nobody pushed: the run says "code not tracked", with the
   command that fixes it, until it is fixed. Fix it, during or after the run:
 

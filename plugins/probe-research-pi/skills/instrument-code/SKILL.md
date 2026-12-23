@@ -187,7 +187,7 @@ names any that differ. An address with a login in it is stored without it. Detai
 could not check keep the mark; a commit you name for that run is taken, marked "not checked", when its repository
 cannot be read. A folder with a git of its own keeps its own commit, whatever is named.
 
-A changed file over 1 MB and one git ignores are named, not stored. To keep more out of the diff (data, earlier
+A new or binary file over 1 MB, a text change over 1 MB and a file git ignores are named, not stored. To keep more out of the diff (data, earlier
 outputs), list it in a `.probeignore` there (gitignore syntax; `!` re-includes).
 
 A code or output file whose contents, name or path look like a key is held back whole and the rest uploads; the
