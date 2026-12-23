@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.964.0
+
+- **Alerts about untracked code never hide a crash.** When many alerts reach an agent at once, crashes are listed first.
+- **A link or an accent no longer hides a whole text.** A multi-line text with one key-like value and a `%20` link or a
+  `\u00e9` escape became only `<redacted>`. Now only the key-like value is hidden, or its
+  line when the escape is on the same line. The whole text is still hidden when a key shows only once the text is decoded
+  (`%70`, `\u0070`, `\x70`) or cannot be matched to its own lines, and when a text with a key is made mostly of escapes:
+  Japanese or Russian JSON written with `\u`, a progress bar, URL-encoded JSON.
+- **A long list with colons can be saved.** A value such as a `CLASSPATH` with more than about 330 entries failed.
+
 ## 0.963.0
 
 - **A completed run continues where it stopped, with nothing hidden.** `probe run resume RUN --checkpoint none` on a completed run reopens it after its last step of any kind and says that step. An older Probe server still refuses and prints the `--rewind-to` command.
