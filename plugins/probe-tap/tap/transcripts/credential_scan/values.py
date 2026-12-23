@@ -350,4 +350,39 @@ def _character_classes(value: str) -> int:
         + any(c.isupper() for c in value)
         + any(c.isdigit() for c in value)
     )
+
+
+#: The shortest value read as a machine-made token: the vendor formats we know are at least this long.
+_TOKEN_MIN_LEN = 16
+#: A run of the characters tokens are written in: base64, base64url, hex, JWT (`.`), Telegram (`:`), URL-encoded (`%`).
+_TOKEN_RUN = re.compile(r"[A-Za-z0-9+/=_\-.~:%]{" + str(_TOKEN_MIN_LEN) + r",}")
+_LETTER_RUN = re.compile(r"[A-Za-z]{" + str(_TOKEN_MIN_LEN) + r",}")
+_CAMEL_PIECE = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
+#: CamelCase words average at least this many letters; random letters change case about every second one.
+_WORD_MIN_AVERAGE = 3.5
+
+
+def is_token_shaped(value: str) -> bool:
+    """Whether ``value``, as written or with its escapes decoded, could be or hold a machine-made token: it is one
+    run of token characters, or a run with a digit or random-looking letters sits among other text
+    (`Token a8Kd...`, `12|a8Kd...`). `FinalAnswer`, `C4'-C1'-N9` and prose are not."""
+    return _holds_token_run(value) or ((decoded := decode_escapes(value)) != value and _holds_token_run(decoded))
+
+
+def _holds_token_run(value: str) -> bool:
+    value = value.strip()
+    return any(
+        run == value or any(c.isdigit() for c in run) or any(map(_has_random_case, _LETTER_RUN.findall(run)))
+        for run in _TOKEN_RUN.findall(value)
+    )
+
+
+def _has_random_case(letters: str) -> bool:
+    """Whether mixed-case ``letters`` change case too often to be CamelCase words (`aBcDeFgH`, not `FinalAnswer`)."""
+    if letters.islower() or letters.isupper():
+        return False
+    return len(letters) < _WORD_MIN_AVERAGE * len(_CAMEL_PIECE.findall(letters))
+
+
 from .credential_scan import _is_indirect  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .decoding import decode_escapes  # noqa: E402 -- pieces need each other; the front door loads this one first

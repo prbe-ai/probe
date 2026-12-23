@@ -149,6 +149,17 @@ def _decoded_view(
         return start, end
 
     return "".join(parts), original
+
+
+def decode_escapes(text: str) -> str:
+    """``text`` with its escapes decoded (`_ENCODED_CHAR`), twice: `\\u200b` decodes to a zero-width character,
+    which is itself removed."""
+    for _ in range(2):
+        matches = list(_ENCODED_CHAR.finditer(text))
+        if not matches:
+            break
+        text = _decoded_view(text, matches, 0, len(text))[0]
+    return text
 from .credential_scan import Accelerator, Finding, Windows, scan  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .values import low_diversity  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .windows import _matches  # noqa: E402 -- pieces need each other; the front door loads this one first

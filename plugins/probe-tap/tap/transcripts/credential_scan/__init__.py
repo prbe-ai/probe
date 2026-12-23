@@ -10,6 +10,7 @@ from .decoding import (
     _snap as _snap,
     _encoded_findings as _encoded_findings,
     _decoded_view as _decoded_view,
+    decode_escapes as decode_escapes,
 )
 from .events import (
     _replaced as _replaced,
@@ -130,6 +131,7 @@ from .values import (
     _PART_SEPARATORS as _PART_SEPARATORS,
     _is_word_like as _is_word_like,
     _character_classes as _character_classes,
+    is_token_shaped as is_token_shaped,
 )
 from .windows import (
     _WINDOW_OVERLAP as _WINDOW_OVERLAP,
