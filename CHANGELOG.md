@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.965.0
+
+- **`probe run resume` and `probe exec` hide more secrets in the commands they print back.** Also hidden now: a value
+  under a dotted name (`db.password=`), a key typed as `--name=value`, and a password in a URL or in JSON. A number under
+  a model setting such as `num_key_value_heads=8` is shown.
+- **A write whose run token ended is never sent with that token again.** `probe outbox retry` soon after a job ended put
+  such writes back for a worker that sent them with the dead token, and they failed again. They now wait for the login
+  of the account that made the token. `probe outbox adopt` sends them right away, also from the job's own shell.
+
 ## 0.964.0
 
 - **Alerts about untracked code never hide a crash.** When many alerts reach an agent at once, crashes are listed first.
