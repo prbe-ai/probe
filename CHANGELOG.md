@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.962.0
+
+- **A finished run's last printed lines no longer hold up your next job.** What a script prints after `finish()` is sent
+  as it exits. If the pod died first, `probe outbox status` counted that copy as `pending` and exited 2 for good, so a
+  job waiting for a clean outbox never moved on. It is now listed as `after_finish`, never `pending`, never changes the
+  exit code or stops `probe run end`, and any later drain still sends it. One Probe refuses is kept in the outbox's
+  `discarded/after_finish/` folder; one that failed to send is listed with the `probe outbox retry` command for it. Update both the job's SDK and the CLI that reads the outbox.
+- **`probe.init(run_id=..., resume=...)` no longer opens a second run in silence.** `probe.init()` and `client.run()`
+  now stop, before anything is sent, when `run_id`, `id`, `resume`, `resume_from` or `fork_from` names an
+  existing run and the call would open a new one. The message says how to join a live job's run (`PROBE_RUN_ID`),
+  continue a job's own run on a relaunch (`external_id=`) and add a metric to a finished run (`probe log <run> ...
+  --derived`, or `run.log_derived_series`). A job that joins its launcher's run, a relaunch with `external_id=`,
+  `resume="allow"` with no id and a disabled Probe carry on with a warning.
+- **An unset `id=None` or `resume=None` no longer costs a Hugging Face, Lightning or `client.run()` job its run.** It is
+  dropped with a warning.
+- `probe exec --slug` with a slug that a failed, crashed or canceled run holds now says how to start a new attempt linked to that run (`--parent`, `--relation retry`), or how to continue it.
+- **`probe compute idle` links to the idle-alert setting.** It prints the dashboard page where a team's owners and admins change what Probe does when a machine goes idle; `--json` and the MCP `compute` tool's idle view carry it as `settings_url`.
+- **`probe paper details <paper id>` opens one saved paper.** It prints what was written about the paper, its abstract, and its digest when it has one. It takes the id as Probe prints it: `<uuid>`, `id:<uuid>` or `paper:<uuid>`. `--fields` keeps only the fields you name. Your coding agent can run it itself, from a sandbox too.
+- **`probe plan list` finds every project's plan.** One line per plan: project, plan file, state, revision and stages
+  by status, then the command for the next page. `--project` and `--state` narrow it; `--json` prints the page.
+  Agents get the same list from `browse(mode="plans")`, and Python from `client.list_plans()`.
+- **`probe run get` and `probe run check` say when an old Probe SDK recorded the run.** A job image keeps the SDK it was built with, so bugs fixed since still show in its runs. When that SDK is 50 or more releases, or a major version, older than your CLI, one line on stderr names both versions and what to upgrade. The JSON adds `sdk_version` and `sdk_releases_behind`.
+- **Code snapshots keep more of your source files.** A file is no longer held back because a name like `token`,
+  `ANSWER_TOKEN` or `atom_to_token` has a short value or plain text after it: a docstring line, an atom name, a
+  SMILES string, `"FinalAnswer"`. A value that could be a key (16 or more key characters in a row, anywhere in
+  the value on that line) still holds the file, and so does any value under a password, secret or API-key name.
+  What now uploads with the file, under a plain `token` name only: a real key shorter than 16 characters, one
+  split into short pieces, one broken up by spaces or symbols, one that starts on a later line than the name, and
+  one with no digits next to other text when its letters are all one case or read as words.
+
 ## 0.961.0
 
 - No user-facing changes.
