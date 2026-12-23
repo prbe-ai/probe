@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.966.0
+
+- **The CLI and the server agree on what a secret in an address is.** A dataset or source address with `?token=5` or
+  `?c_token=128` was refused before it was sent; a plain number is now fine. An address with any other value the scrubber
+  hides (`?db_password=...`, `?auth_token=...`) is refused before it leaves the machine.
+- **A text of repeated `-eyJ` no longer slows the secret check.**
+- **A key-like value written in escapes hides only its line.** One line such as `control run: sk%2Dbaseline` turned a whole note,
+  plan or log into `<redacted>`.
+
 ## 0.965.0
 
 - **`probe run resume` and `probe exec` hide more secrets in the commands they print back.** Also hidden now: a value
