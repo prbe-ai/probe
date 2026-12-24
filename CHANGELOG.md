@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.980.0
+
+- **The "code not tracked" warning no longer starts with a lone dot.** What it says of no single file, such as "3 more new files outside the launch folder", now stands by itself.
+- **A job killed on a machine that has only `PROBE_TOKEN` (a pod) is reported at once, and its next attempt closes without a wait.** Probe's watcher had no key there: its note about the death could not be sent and stood in the run's line, so the next `finish()` of the same run waited up to 10 minutes, and that attempt's output files were lost when the container ended first. The watcher now sends with the key the run's own queue keeps, and it never queues a note.
+- **`probe exec` ends a run within seconds when its job is killed.** It read `running` for 3 to 5 minutes.
+- **A job killed together with its log helper no longer looks complete.** `probe run check` says that output files are pending, Probe sends the ones it had already listed, and the run says when nobody can name the rest. When the whole machine is gone (a deleted pod), it says that Probe does not know which files are missing.
+- **`probe outbox drain --run RUN` sends everything one run left**: large files and writes set aside for a retry too, and it exits 0 once that run has nothing left. On a machine with no login: `PROBE_TOKEN=... probe outbox drain --run RUN`, also after the job is dead.
+- **Writes that can still go read "not sent yet", not "lost with this machine".** The message prints that command, and the run's mark goes away once all of them have arrived. `probe outbox status` no longer tells a machine that works with a token to sign in.
+- **`probe exec` in a container no longer ends before the job's output files are sent.** When the script closed its own run, the launcher could return while files were still going up; a container that ended with it lost them, and nothing said so. It now waits for them while they move, gives up after 10 seconds with no answer from Probe, and then prints how many writes are left and the command that sends them.
+- **`probe exec` tells an out-of-memory kill from a `kill -9` when the job has a memory limit of its own.** It looked at the Probe service's memory group, not the job's (a `systemd-run` scope, a SLURM step), so a job that ran out of memory there could end `canceled`, with no alert.
+
 ## 0.979.0
 
 - **A slow git no longer costs a run its commit.** When reading a big checkout took over 10 seconds as a run started,
