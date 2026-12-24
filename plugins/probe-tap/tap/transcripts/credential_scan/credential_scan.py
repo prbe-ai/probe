@@ -56,7 +56,7 @@ positive costs a mangled string, never a transcript.
 
 from __future__ import annotations
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 #: Hard cap on text handed to one scan. A `time.monotonic()` check cannot
@@ -101,10 +101,11 @@ _MARKER = re.compile(r"<redacted:[a-z0-9_-]+>")
 
 
 def _unmarked(
-    pattern: re.Pattern[str], text: str, windows: Windows | None = None
+    pattern: re.Pattern[str], text: str, windows: Windows | None = None,
+    skip_values: Sequence[tuple[int, int]] = (),
 ) -> Iterator[re.Match[str]]:
     """`_matches` minus any match touching a redaction marker. See there."""
-    return _matches(pattern, text, windows, skip_markers=True)
+    return _matches(pattern, text, windows, skip_markers=True, skip_values=skip_values)
 
 
 def _is_indirect(value: str) -> bool:
@@ -113,7 +114,7 @@ def _is_indirect(value: str) -> bool:
 
 
 def scan(
-    text: str, *, _decode: bool = True, _accel: Accelerator | None = None
+    text: str, *, _decode: bool = True, should_read_markdown: bool = True, _accel: Accelerator | None = None
 ) -> list[Finding]:
     """Every credential-shaped span in `text`, ordered by position.
 
@@ -130,12 +131,15 @@ def scan(
     worth reading (see `Windows`). Given one that can index the text, the whole
     text is scanned in one pass, reading only those stretches; the answer is the
     same set of credentials, found without reading the rest.
+
+    `_decode`: read `%XX`, `\\uXXXX` and base64 decoded too. `should_read_markdown`: read Markdown's
+    escapes decoded too (`_encoded_findings`).
     """
     if not isinstance(text, str) or not text:
         return []
     windows = _accel(text) if _accel is not None and len(text) >= _ACCEL_MIN_CHARS else None
     if windows is None and len(text) > MAX_SCAN_CHARS:
-        return _scan_windowed(text, _decode=_decode)
+        return _scan_windowed(text, _decode=_decode, should_read_markdown=should_read_markdown)
 
     lowered = ""
     findings: list[Finding] = []
@@ -197,8 +201,9 @@ def scan(
             findings.append(Finding("anchored-secret", start, start + len(value)))
 
     # [3] anchored entropy: a credential-shaped key name introduces the value.
+    counts = _find_counts(text, windows) if present(("token",), _COUNT_ASSIGNMENT) else []
     if present(_LONG_ANCHOR_KEYWORDS, _ANCHORED):
-        for match in _unmarked(_ANCHORED, text, windows):
+        for match in _unmarked(_ANCHORED, text, windows, counts):
             if _model_token_anchor(text, match.start()):
                 continue
             value = match.group("value")
@@ -239,7 +244,7 @@ def scan(
                 Finding("anchored-secret", match.start("value"), match.end("value"))
             )
     if present(_ANCHOR_KEYWORDS, _SHORT_ANCHORED):
-        for match in _unmarked(_SHORT_ANCHORED, text, windows):
+        for match in _unmarked(_SHORT_ANCHORED, text, windows, counts):
             if _model_token_anchor(text, match.start()):
                 continue
             group = next(name for name in ("double", "single", "bare") if match.group(name) is not None)
@@ -294,7 +299,10 @@ def scan(
             name = next((match.group(n) for n in names if match.group(n)), "")
             # `--wandb-api-key` is the option for `wandb_api_key`.
             name = name.lstrip("-").replace("-", "_")
-            if _credential_name(name) and _loose_value_ok(match.group("value")):
+            value = match.group("value")
+            if _credential_name(name) and _loose_value_ok(value) and not _is_env_count(
+                name, text, match.start("value"), value
+            ):
                 findings.append(Finding(rule, match.start("value"), match.end("value")))
 
     if present(("setdefault", "getenv", ".get("), _ENV_DEFAULT):
@@ -362,9 +370,11 @@ def scan(
                 continue
             findings.append(Finding("paired-secret", match.start(), match.end()))
 
-    if _decode:
-        findings.extend(_encoded_findings(text, windows, _accel))
-    return _dedupe(findings)
+    if _decode or should_read_markdown:
+        findings.extend(_encoded_findings(
+            text, windows, _accel, should_read_encoded=_decode, should_read_markdown=should_read_markdown))
+    # `password: &lt;...`: as written the value is `&lt`, no secret, and hiding it cuts the entity in two.
+    return _dedupe([found for found in findings if text[found.start:found.end] + ";" not in _ENTITIES])
 
 
 def redact(text: str) -> tuple[str, list[str]]:
@@ -374,7 +384,8 @@ def redact(text: str) -> tuple[str, list[str]]:
     identity cheaply.
     """
     return _replaced(text, scan(text))
-from .decoding import _encoded_findings  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .counts import _COUNT_ASSIGNMENT, _find_counts, _is_env_count  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .decoding import _ENTITIES, _encoded_findings  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .events import _replaced  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .quick import _ASCII_LOWER  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .rules import (  # noqa: E402 -- pieces need each other; the front door loads this one first

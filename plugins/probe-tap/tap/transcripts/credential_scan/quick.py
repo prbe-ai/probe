@@ -44,6 +44,7 @@ def _quick_reach() -> dict[re.Pattern[str], tuple[tuple[str, ...], int]]:
         return (_QUICK_TAIL if width >= sre_constants.MAXREPEAT else width) + 2
 
     reach = {rule.pattern: (rule.keywords, tail(rule.pattern)) for rule in _RULES if rule.keywords}
+    reach[_COUNT_ASSIGNMENT] = (("token",), tail(_COUNT_ASSIGNMENT))
     reach[_PASSWORD_ASSIGNMENT] = (("password", "passwd"), _QUICK_TAIL)
     reach[_ANCHORED] = (_LONG_ANCHOR_KEYWORDS, _QUICK_TAIL)
     reach[_SHORT_ANCHORED] = (_ANCHOR_KEYWORDS, _QUICK_TAIL)
@@ -312,6 +313,7 @@ from .shapes import (  # noqa: E402 -- pieces need each other; the front door lo
     _XML_PASSWORD,
     _YAML_WANDB_KEY,
 )
+from .counts import _COUNT_ASSIGNMENT  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .values import _LONG_ANCHOR_KEYWORDS  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .decoding import _BASE64  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .starts import BASE64_MIN_RUN, FOLDS_TO_ASCII, Lead, find_base64_runs, get_leads, is_run_only  # noqa: E402 -- pieces need each other; the front door loads this one first

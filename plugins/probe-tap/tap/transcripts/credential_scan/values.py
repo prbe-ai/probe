@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
+from .counts import _NAME_WORDS as _NAME_WORDS, _is_plain
 from .shapes import _ANCHOR_KEYWORDS, _CREDENTIAL_NAME, _STRING_PREFIX
 
 
@@ -48,7 +49,6 @@ _KEY_OWNERS = (
     "nvidia", "databricks", "cloudflare", "sentry", "datadog", "mapbox", "runpod", "langsmith",
     "langchain", "together", "anyscale",
 )
-_NAME_WORDS = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|[0-9]+")
 #: `_ANCHORED` also reads a camelCase `...Key` (`openaiKey`), which counts only
 #: when its name holds an owner (`_owned_key_name`). The prefilter looks for the
 #: most common VENDORS a few characters before `Key` -- not `key` itself, which
@@ -365,8 +365,12 @@ _WORD_MIN_AVERAGE = 3.5
 def is_token_shaped(value: str) -> bool:
     """Whether ``value``, as written or with its escapes decoded, could be or hold a machine-made token: it is one
     run of token characters, or a run with a digit or random-looking letters sits among other text
-    (`Token a8Kd...`, `12|a8Kd...`). `FinalAnswer`, `C4'-C1'-N9` and prose are not."""
-    return _holds_token_run(value) or ((decoded := decode_escapes(value)) != value and _holds_token_run(decoded))
+    (`Token a8Kd...`, `12|a8Kd...`). `FinalAnswer`, `C4'-C1'-N9`, prose and a number under 16 digits (`1.2345678901e-05`)
+    are not."""
+    if len(value) < _TOKEN_MIN_LEN:
+        return False  # and none is longer decoded
+    decoded = decode_markdown(decode_escapes(value))
+    return _holds_token_run(value) or (decoded != value and _holds_token_run(decoded))
 
 
 def _holds_token_run(value: str) -> bool:
@@ -374,6 +378,7 @@ def _holds_token_run(value: str) -> bool:
     return any(
         run == value or any(c.isdigit() for c in run) or any(map(_has_random_case, _LETTER_RUN.findall(run)))
         for run in _TOKEN_RUN.findall(value)
+        if not _is_plain(run)
     )
 
 
@@ -385,4 +390,4 @@ def _has_random_case(letters: str) -> bool:
 
 
 from .credential_scan import _is_indirect  # noqa: E402 -- pieces need each other; the front door loads this one first
-from .decoding import decode_escapes  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .decoding import decode_escapes, decode_markdown  # noqa: E402 -- pieces need each other; the front door loads this one first

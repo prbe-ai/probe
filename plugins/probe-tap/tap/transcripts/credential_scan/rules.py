@@ -53,6 +53,13 @@ class _Rule:
 PRIVATE_KEY_BEGIN = r"-----BEGIN(?:[ A-Z0-9]{0,30})PRIVATE KEY(?: BLOCK)?-----"
 
 
+#: A JSON Web Token up to its signature: a header (a certificate chain makes one of several KB) and a payload, each
+#: base64url of JSON. A header stops at the next `-eyJ`, once let through, so a text of `-eyJ...` is not read again
+#: from every start; with the signature, all of it is shorter than a scan window's overlap.
+JWT_START = (r"\beyJ(?=[A-Za-z0-9_\-]{8})(?:(?!-eyJ)[A-Za-z0-9_\-]){0,8000}(?:-eyJ(?:(?!-eyJ)[A-Za-z0-9_\-]){0,2000})?"
+             r"\.eyJ[A-Za-z0-9_\-]{8,16000}\.")
+
+
 def _r(name: str, pattern: str, keywords: tuple[str, ...], *, pairs: bool = False) -> _Rule:
     return _Rule(name, re.compile(pattern), keywords, pairs)
 
@@ -130,7 +137,7 @@ _RULES: tuple[_Rule, ...] = (
        PRIVATE_KEY_BEGIN + r"[^-]{16,32768}?-----END(?:[ A-Z0-9]{0,30})PRIVATE KEY(?: BLOCK)?-----",
        ("-----begin",)),
     # JSON Web Token: three base64url segments, the first two JSON-shaped.
-    _r("jwt", r"\beyJ[A-Za-z0-9_\-]{8,2000}\.eyJ[A-Za-z0-9_\-]{8,2000}\.[A-Za-z0-9_\-]{8,2000}",
+    _r("jwt", JWT_START + r"[A-Za-z0-9_\-]{8,7000}",
        ("eyj",)),
     # An Authorization header carrying a real value.
     _r("bearer-token", r"(?i)authorization[\"']?\s*[:=]\s*[\"']?bearer\s+[A-Za-z0-9._~+/=\-]{8,4096}",

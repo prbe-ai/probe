@@ -38,8 +38,9 @@ def redact_event(event: Any) -> tuple[Any, list[str]]:
             redacted, rules = redact(node)
             fired.extend(rules)
             if context and not context.startswith('<redacted:') and not rules:
-                prefix = context + '='
-                findings = scan(prefix + node)
+                quote = '"' if is_count(context, node) else ''  # a number sent as text can still be a key
+                prefix = f'{context}={quote}'
+                findings = scan(prefix + node + quote)
                 spans = [Finding(f.rule, max(0, f.start-len(prefix)), f.end-len(prefix))
                          for f in findings if f.end > len(prefix)]
                 for finding in reversed(spans):
@@ -268,4 +269,5 @@ def _redact_fragment_run(
             joined.setdefault((id(container), key), original)
         cursor = end
 from .credential_scan import Finding, MAX_SCAN_CHARS, _MARKER, redact, scan  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .counts import is_count  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .windows import _WINDOW_OVERLAP, _dedupe  # noqa: E402 -- pieces need each other; the front door loads this one first

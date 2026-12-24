@@ -2,6 +2,8 @@
 
 from .decoding import (
     _ENCODED_CHAR as _ENCODED_CHAR,
+    _MARKDOWN_ESCAPE as _MARKDOWN_ESCAPE,
+    _ANY_ESCAPE as _ANY_ESCAPE,
     _BASE64 as _BASE64,
     _ESCAPE_REACH as _ESCAPE_REACH,
     _SNAP as _SNAP,
@@ -11,6 +13,8 @@ from .decoding import (
     _encoded_findings as _encoded_findings,
     _decoded_view as _decoded_view,
     decode_escapes as decode_escapes,
+    decode_markdown as decode_markdown,
+    read_markdown as read_markdown,
 )
 from .events import (
     _replaced as _replaced,
@@ -50,6 +54,7 @@ from .rules import (
     _r as _r,
     _RULES as _RULES,
     PRIVATE_KEY_BEGIN as PRIVATE_KEY_BEGIN,
+    JWT_START as JWT_START,
 )
 from .shapes import (
     _ANCHOR_WORDS as _ANCHOR_WORDS,
@@ -87,6 +92,12 @@ from .shapes import (
     _WANDB_BLOCK_REACH as _WANDB_BLOCK_REACH,
     _AUTH_PLACEHOLDERS as _AUTH_PLACEHOLDERS,
     _docker_auth_decodes as _docker_auth_decodes,
+)
+from .counts import (
+    _COUNT_ASSIGNMENT as _COUNT_ASSIGNMENT,
+    is_count as is_count,
+    read_count as read_count,
+    read_pair_count as read_pair_count,
 )
 from .values import (
     _PUBLISHABLE_KEY_PREFIXES as _PUBLISHABLE_KEY_PREFIXES,

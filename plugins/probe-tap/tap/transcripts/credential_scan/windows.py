@@ -3,7 +3,8 @@
 from __future__ import annotations
 import bisect
 import re
-from collections.abc import Iterator
+from operator import itemgetter
+from collections.abc import Iterator, Sequence
 
 #: Overlap between consecutive scan windows. Must exceed the longest span any
 #: rule can match (the private-key block, at ~33K) plus the pair window, so a
@@ -17,6 +18,7 @@ def _matches(
     windows: Windows | None = None,
     *,
     skip_markers: bool = False,
+    skip_values: Sequence[tuple[int, int]] = (),
 ) -> Iterator[re.Match[str]]:
     """`pattern.finditer(text)`, read only where `windows` says to look.
 
@@ -40,6 +42,10 @@ def _matches(
     anchors the one after, one more value per pass. A skipped match resumes the
     search just past the marker, so a real key name that the skipped match's
     gap covered is still seen.
+
+    `skip_values` drops any match whose value (its last group) starts in one of
+    these stretches (sorted, apart) and resumes past it: a plain number under a
+    `token` name (`_find_counts`).
     """
     spans = windows(pattern) if windows is not None else None
     if spans and sum(hi - lo for lo, hi in spans) * 2 >= len(text):
@@ -55,7 +61,7 @@ def _matches(
     starts = get_starts(pattern) if get_starts is not None else None
     search = pattern.search if starts is None else _StartSearch(pattern, starts).search
     end = len(text)
-    if spans is None and not markers:
+    if spans is None and not markers and not skip_values:
         if starts is None:
             yield from pattern.finditer(text)
             return
@@ -81,6 +87,11 @@ def _matches(
                 (stop for start, stop in markers if start < match.end() and stop > match.start()),
                 None,
             )
+            if crossed is None and skip_values:
+                value_start = match.start(match.lastgroup or 0)
+                last = bisect.bisect_right(skip_values, value_start, key=itemgetter(0)) - 1
+                if last >= 0 and value_start < skip_values[last][1]:
+                    crossed = skip_values[last][1]
             if crossed is None:
                 yield match
                 pos = max(match.end(), match.start() + 1)
@@ -110,11 +121,11 @@ class _StartSearch:
         return None
 
 
-def _scan_windowed(text: str, *, _decode: bool = True) -> list[Finding]:
+def _scan_windowed(text: str, *, _decode: bool = True, should_read_markdown: bool = True) -> list[Finding]:
     """`scan` over overlapping windows, with spans mapped back to absolute
     offsets. Linear in input length; one 64K window costs a few milliseconds.
 
-    `_decode` passes through: a decoded view longer than one window used to be
+    `_decode` and `should_read_markdown` pass through: a decoded view longer than one window used to be
     decoded AGAIN here, so a doubly-escaped credential was found or missed
     depending on whether its decoded neighbourhood crossed 64K characters."""
     findings: list[Finding] = []
@@ -122,7 +133,8 @@ def _scan_windowed(text: str, *, _decode: bool = True) -> list[Finding]:
     for base in range(0, len(text), step):
         window = text[base:base + MAX_SCAN_CHARS]
         findings.extend(
-            Finding(f.rule, f.start + base, f.end + base) for f in scan(window, _decode=_decode)
+            Finding(f.rule, f.start + base, f.end + base)
+            for f in scan(window, _decode=_decode, should_read_markdown=should_read_markdown)
         )
         if base + MAX_SCAN_CHARS >= len(text):
             break
@@ -150,4 +162,22 @@ def _dedupe(findings: list[Finding]) -> list[Finding]:
             continue
         kept.append(finding)
     return kept
+def find_neighbourhoods(
+    matches: Iterator[re.Match[str]], length: int, reach: int
+) -> Iterator[tuple[int, int]]:
+    """`quick._merge` of each match's span widened by `reach`, for matches in text order, one merged span at a time. Never a
+    list: a text of escapes has a match per three characters, ~260 bytes each (343 MB for 4 MiB of `%41`)."""
+    lo = hi = -1
+    for match in matches:
+        start, end = max(0, match.start() - reach), min(length, match.end() + reach)
+        if hi >= 0 and start <= hi:
+            hi = max(hi, end)
+            continue
+        if hi >= 0:
+            yield lo, hi
+        lo, hi = start, end
+    if hi >= 0:
+        yield lo, hi
+
+
 from .credential_scan import Finding, MAX_SCAN_CHARS, Windows, _MARKER, scan  # noqa: E402 -- pieces need each other; the front door loads this one first
