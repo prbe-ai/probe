@@ -68,9 +68,14 @@ pending when you finish is a blocker: say so in your final message, never report
 
 ## NAME THE RUN FOR A PERSON:
 
-Pass `name`: a few plain words saying what the run does ("Calibration run", "Base model, before training"), with
-no numbers, settings, model names or dates: the page shows those. Siblings differ in words ("Higher learning
+Pass `name`: 4 plain words at most saying what the run does ("Calibration run", "Base model, before training"), with
+no numbers, model names or dates: the page shows those. Siblings differ in words ("Higher learning
 rate"). It is kept as given. An RL trainer takes it where its `rl-frameworks.md` section says.
+
+A sweep script that builds names keeps the same limit: only what differs between its runs, in words, never what
+they share. "Decoder, high LR, half-hour", not "Fine-tune on narrator, lr 3e-4, 30 min, decoder only, seed 1".
+No two runs share a name (SkyRL and verl file a reused one as a retry): runs that differ only by seed say so
+("High LR, second seed").
 
 Pass the run's whole config object as is (`args`, a Hydra `DictConfig` never resolved, a dataclass, a dict), not
 picked keys, and no credentials. A trainer integration that records config needs none.
