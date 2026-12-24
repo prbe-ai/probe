@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.977.0
+
+- **A job killed while it sends its output files no longer loses them.** When a job was killed (`SIGKILL`, out of memory) during its last seconds, the files not yet sent were lost and nothing said so. The part of Probe that outlives the job now stays until every output file is sent, queued or named as held back, and finishes the rest itself: each file goes up once, and the run reads `crashed` within seconds. Files held back as possible keys are named while the uploads go on, not after them. A job killed while it trains is covered too: its files are listed the moment it dies, so a `chmod`, a moved folder or a launch script that goes on writing to the log loses none of them. A file that a later job writes in the same folder is not taken for the killed one's, except in the first moment after the death, or while a process that the killed job started still holds its output. `PROBE_KEEP_SECRETS` is not used for such a file: one that may hold a key is held back and named. If a machine's disk goes away with the job, what it had not sent cannot be recovered.
+- **`probe run check` says when output files are not all stored yet.** `missing` then has `pending_outputs`, and one line names the machine that was sending them, and says so when a process the job started still holds its output. It used to say `missing: []`.
+- **`probe run check` names the output files that Probe will not send any more.** When a file of a killed job was changed or removed before it was sent, or nobody could list the job's files, `missing` has `missing_outputs`. The field names the folder, the machine and the files, and gives the commands: `probe run allow-file RUN outputs/FILE --cwd FOLDER` sends one by hand, `--skip` leaves it out, and `outputs/` with `--skip` leaves out all of them. When nobody could list the files, only that last command ends it, since nobody knows how many there were.
+- **Output files sent with `PROBE_KEEP_SECRETS` are listed with your reason.** `probe run check` and `probe run get` show them under `allowed`, as they do for a file sent with `probe run allow-file`.
+- **The command that sends a held file is always a plain command.** While the run's code was still uploading, it ended with a comment that zsh and the Probe daemon do not take. `command_note` now says when the command works.
+- **`probe run allow-file` in the wrong folder says so.** For an output file it could answer that the run's code is not in git. It now names the run's folder, and `--cwd` to use it from elsewhere.
+- **`probe import` tells Probe which files a tracker wrote.** Each file of an imported folder now says whether MLflow, W&B or you made it, read from the file and the folder it was in. A shared link hides theirs and shows yours, whatever the name is. It works with an older server as before.
+
 ## 0.976.0
 
 - **Asking to keep a value in text the server does not keep now says so.** What a hook printed, for one, is not saved, so there is nothing to show there.
