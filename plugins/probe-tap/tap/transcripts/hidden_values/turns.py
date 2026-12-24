@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ..pinned import open_transcript
+from .queued_prompts import is_waiting_prompt
 
 #: Where a session's state keeps how far its prompts were counted: `{"stream", "at", "turns"}`.
 TURNS_STATE = "hidden_turns"
@@ -33,7 +34,8 @@ def find_turns(state: dict, path: Path, starts: Iterable[int], sanitize: Callabl
         while at <= last and (raw := handle.readline(MAX_SOURCE_LINE + 1)):
             turns += _is_prompt(raw, sanitize)
             if at in wanted:
-                found[at] = max(turns, 1)  # before the first prompt: the turn it opens
+                # A prompt in the queue: the turn it opens. So is what comes before the first prompt.
+                found[at] = turns + 1 if is_waiting_prompt(raw) else max(turns, 1)
             at += len(raw)
     state[TURNS_STATE] = {"stream": state.get("stream_id"), "at": at, "turns": turns}
     return found

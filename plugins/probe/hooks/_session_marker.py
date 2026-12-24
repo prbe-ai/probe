@@ -7728,7 +7728,8 @@ def take_hidden_values_notice(session_id: str) -> "str | None":
     except (OSError, ValueError):
         return None
     new = {entry["key"]: entry for entry in _drop_replaced(entries) if entry["key"] not in told["keys"]}
-    lost = [failure for mark, failure in failures.items() if mark not in told["keys"]]
+    # Once for each value: a prompt is written twice, and both rows may have failed.
+    lost = list(dict.fromkeys(failure for mark, failure in failures.items() if mark not in told["keys"]))
     keys = sorted(told["keys"] | set(new) | set(failures))
     if not _publish_atomically(told_path, json.dumps({"size": size, "keys": keys})):
         return None
@@ -7800,11 +7801,13 @@ def _load_hidden_entries(session_id: str) -> "tuple[list[dict], dict[str, tuple[
             except (ValueError, KeyError, TypeError):
                 continue  # still being written, or cut by a crash; or when an answer was first missing
     newest = {entry["chat"]: entry["stream"] for entry in entries}
+    latest = {entry["key"]: entry for entry in entries}
     failures = {}
     for place, (outcome, why, at) in outcomes.items():
         entry = by_place.get(place)
         if entry is not None and outcome != "shown" and entry["stream"] == newest[entry["chat"]]:
-            event = say_hidden_event(entry["id"], entry["turn"], entry["is_helpers"], tuple(entry["rules"]))
+            turn = latest[entry["key"]]["turn"]
+            event = say_hidden_event(entry["id"], turn, entry["is_helpers"], tuple(entry["rules"]))
             failures[_make_failure_mark(*place, at)] = (event, "gone" if outcome == "gone" else why)
     return entries, failures
 

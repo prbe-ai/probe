@@ -34,6 +34,16 @@ refuses a number. A line with no uuid or time says the same as its twin; its str
 sent again in a new stream it is told again and its keep is not carried over. The command answers its old id with the
 new one (`find_replaced`).
 
+**A prompt Claude Code writes twice** (`queued_prompts.py`): a `queue-operation` row as it is typed, then its own turn,
+or a second `queue-operation` row when it joins the turn that runs. Both have the key of the first, so it is told and
+counted once and one keep shows both rows; the turn told is the last row's. The first row says "the next turn", which is
+one too few while others wait before it, until its copy is saved. The same words typed again are another value. Two
+rows share a key only when the values they hide are the same ones, all in the text a person reads: read again from the
+chat's own file and compared in memory, never written, logged or hashed. In doubt they are two, told twice: one keep
+must never show a value its person was not told of. Sent again, a row keeps the key on record for it, so a keep still
+holds when the first row is gone from the file. A keep is done when every row with its key is shown (`get_all_settled`);
+asked again, it sends the ones that failed.
+
 **Turn** is a description only: the count of the person's prompts up to the line, from 1 (`turns.py`). It is counted only
 in a chat that had something hidden, from where the last count stopped.
 

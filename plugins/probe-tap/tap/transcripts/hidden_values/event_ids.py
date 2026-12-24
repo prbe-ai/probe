@@ -22,12 +22,13 @@ def make_event_key(raw: bytes, digest: str, index: int, stream: str, line_no: in
     """The key of event `index` of the line `raw`. A line that says the same as another and has nothing of its own is
     named by its stream and place too: sent again in a new stream, it is a new event."""
     parts = [digest, str(index)]
-    if not _has_own_field(raw):
+    if not has_own_field(raw):
         parts += [stream, str(line_no)]
     return hashlib.sha256(":".join(parts).encode()).hexdigest()
 
 
-def _has_own_field(raw: bytes) -> bool:
+def has_own_field(raw: bytes) -> bool:
+    """Is the line told apart from every other by itself?"""
     try:
         line = json.loads(raw)
     except (ValueError, RecursionError):

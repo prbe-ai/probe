@@ -44,7 +44,8 @@ class Settled:
 class HiddenValue:
     """One saved event that had a value hidden, in one stream of its chat."""
 
-    #: The same event wherever it is sent again, and never another (`event_ids.make_event_key`).
+    #: The same event wherever it is sent again, and never another (`event_ids.make_event_key`); a prompt written twice
+    #: has one key (`queued_prompts`).
     key: str
     #: The chat that saved it: the record's own, or a helper agent's.
     chat: str
@@ -110,6 +111,23 @@ class HiddenRecord:
         """When the server first gave no answer for it, asked back at `since`."""
         first = self.unanswered.get(value.place)
         return first if first is not None and first >= since else None
+
+    def get_rows(self, value: HiddenValue) -> list[HiddenValue]:
+        """Every row with its key in the newest stream that has one: a prompt written twice has two."""
+        rows = [row for row in self.values if (row.chat, row.key) == (value.chat, value.key)]
+        return [row for row in rows if row.stream == rows[-1].stream]
+
+    def get_all_settled(self, value: HiddenValue, since: float = 0) -> Settled | None:
+        """What became of all its rows (`get_rows`): none while one is open, a failure when one failed."""
+        settled = [self.get_settled(row, since) for row in self.get_rows(value)]
+        if not settled or None in settled:
+            return None
+        return next((one for one in settled if one.outcome is not Outcome.SHOWN), settled[-1])
+
+    def get_failures(self, value: HiddenValue, since: float = 0) -> list[tuple[str, int, float]]:
+        """Its rows that stay hidden, as (stream, line_no, when it was settled)."""
+        settled = [(row, self.get_settled(row, since)) for row in self.get_rows(value)]
+        return [(*row.place, one.at) for row, one in settled if one and one.outcome is not Outcome.SHOWN]
 
     def get_outcome(self, value: HiddenValue, since: float = 0) -> Outcome | None:
         settled = self.get_settled(value, since)
@@ -246,8 +264,8 @@ def save_keep_requests(
         standing = {}
         for key, request in requests.items():
             first = keeps.get(key)
-            outcome = record.get_outcome(latest[key], since=first.asked_at) if first and key in latest else None
-            is_first_kept = first is not None and outcome in (None, Outcome.SHOWN)
+            settled = record.get_all_settled(latest[key], since=first.asked_at) if first and key in latest else None
+            is_first_kept = first is not None and (settled is None or settled.outcome is Outcome.SHOWN)
             standing[key] = replace(request, reason=first.reason) if is_first_kept else request
         keeps.update(standing)
         partial = path.with_name(f"{path.name}.{os.getpid()}.tmp")

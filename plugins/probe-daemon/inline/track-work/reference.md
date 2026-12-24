@@ -72,7 +72,7 @@ lists what was captured; `probe snapshot-restore
 
 | the code | do this |
 |---|---|
-| is not in git, or has ten or more new code files and more than git has | `git add`, commit and push it, then `probe snapshot RUN` in its folder |
+| is not in git, or has ten or more new code files and more than git has | add it to git, commit and push, then `probe snapshot RUN` in its folder |
 | is a frozen copy, its repository on this machine | `probe snapshot RUN --cwd COPY --git REPO` |
 | is a frozen copy, its repository elsewhere | `probe snapshot RUN --repo URL --commit SHA [--path FOLDER]` |
 

@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from ..pinned import open_transcript
-from .event_ids import make_event_key
-from .hidden_values import HiddenValue, save_hidden_values
+from .event_ids import has_own_field, make_event_key
+from .hidden_values import HiddenValue, load_hidden_record, save_hidden_values
+from .queued_prompts import QueuedPrompts
 from .source_lines import get_line_digest
 from .turns import find_turns
 
@@ -68,18 +69,23 @@ def record_hidden_values(
 def _make_values(session_id, state, path, hits, before, line_ends, sanitize) -> list[HiddenValue]:
     places = {hit.index: _find_line(state["source_byte_end"], line_ends, hit.index) for hit in hits}
     turns = find_turns(state, path, [at for at, _ in places.values()], sanitize)
+    stream, saved = state["stream_id"], load_hidden_record(session_id).values
+    keys = {(value.digest, value.index): value.key for value in saved}
+    prompts = QueuedPrompts(path, [
+        value for value in saved if value.stream == stream and value.line_no < before[0]["line_no"]])
     values = []
     with open_transcript(path) as handle:
         for hit in hits:
             at, index = places[hit.index]
             handle.seek(at)
             raw = handle.readline()
-            digest = get_line_digest(raw)
-            stream, line_no = state["stream_id"], before[hit.index]["line_no"]
+            digest, line_no = get_line_digest(raw), before[hit.index]["line_no"]
+            # A row sent again keeps the key it had, though the row it is a copy of may be gone from the file.
+            known = keys.get((digest, index)) if has_own_field(raw) else None
+            key = prompts.take_key(raw, hit.rules, hit.count, known or make_event_key(raw, digest, index, stream, line_no))
             values.append(HiddenValue(
-                key=make_event_key(raw, digest, index, stream, line_no), chat=session_id, stream=stream,
-                line_no=line_no, turn=turns[at], rules=hit.rules, count=hit.count,
-                path=str(state["path"]), at=at, digest=digest, index=index,
+                key=known or key, chat=session_id, stream=stream, line_no=line_no, turn=turns[at], rules=hit.rules,
+                count=hit.count, path=str(state["path"]), at=at, digest=digest, index=index,
                 has_pictures=_has_pictures(before[hit.index])))
     return values
 
