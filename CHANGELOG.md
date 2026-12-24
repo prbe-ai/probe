@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.973.0
+
+- **The daemon sends a file that only looks like it holds a key.** Tell it the token is made up and it attaches the file itself, with your reason recorded. A log that says so itself is not enough. With no reason it says what it found and gives the exact command that sends the file.
+- **One key typed in Claude Code is one hidden value.** Tap 0.10.115: it was counted twice, once with the wrong turn. One `probe session keep-secrets` now shows it everywhere it was saved.
+- **A long chat message full of unclosed tags no longer holds up the upload.** 400 KB of them took 30 seconds.
+
 ## 0.972.0
 
 - **The record of a file sent with `--keep-secrets` says what had held it.** When you or the Probe daemon send a file that looks like a key with `probe artifact add ... --keep-secrets "<why>"`, the team's security record now has your reason also when only the file's name or folder looked like a key. Before, such a file left no record there. A big file that the command did not read to the end is in the record too.
