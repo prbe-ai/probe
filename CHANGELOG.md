@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.982.0
+
+- No user-facing changes.
+
 ## 0.981.0
 
 - **`probe ask` no longer says the Probe daemon is down while it is starting.** Right after an update restarted Probe, or at the start of a chat, it said the daemon "is not running for this chat" and would not start on its own. It now says that the daemon is starting and will answer.
