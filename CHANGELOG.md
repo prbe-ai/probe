@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.974.0
+
+- **A code file held back as a possible key gets the right advice.** The job's warning, `probe run get` and `probe run check` said "commit and push the changes", which would publish the key. They now give the command that sends the file if it holds no real key (`probe run allow-file RUN PATH --why "..."`), and the one that leaves it out if it does (`probe run allow-file RUN PATH --skip`). Once every held file is sent or left out, the run counts as tracked.
+
 ## 0.973.0
 
 - **The daemon sends a file that only looks like it holds a key.** Tell it the token is made up and it attaches the file itself, with your reason recorded. A log that says so itself is not enough. With no reason it says what it found and gives the exact command that sends the file.
