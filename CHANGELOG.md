@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.975.0
+
+- **A number is no longer taken for a key because its name says `token`.** `c_token = 384`, `use_token: true` and `loss_per_token: 1.5e-05` are recorded as written, in configs, logs, files and addresses. A number under a password's, secret's or API key's name is still hidden, and so are digits sent as text (`"access_token": "493021"`) and codes whose name says so (`pin_token`, `otp_token`, `sms_token`, `verification_token`). A short number under a plain `token:` (`token: 123456`) is shown: keep a numeric code under a name that says what it is.
+- **A key written with Markdown's backslashes (`ghp\_...`) is hidden**, and so are login tokens with a long header or payload.
+- **Long texts of repeated `x://` or `a=1/` no longer slow the secret check** (50 KB took five seconds).
+- **`probe summary push` names the text to change again** when a `%XX` escape makes Probe hide one line of a page. After a push, a draft keeps its own text where the server hid some of it, and the message says so.
+- **`probe feedback send --keep-secrets` no longer says nothing looked like a key** when it kept one.
+
 ## 0.974.0
 
 - **A code file held back as a possible key gets the right advice.** The job's warning, `probe run get` and `probe run check` said "commit and push the changes", which would publish the key. They now give the command that sends the file if it holds no real key (`probe run allow-file RUN PATH --why "..."`), and the one that leaves it out if it does (`probe run allow-file RUN PATH --skip`). Once every held file is sent or left out, the run counts as tracked.
