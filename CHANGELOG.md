@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.983.0
+
+- **`probe outbox drain` waits for writes another Probe process is sending.** With or without `--run`, it ended at once with "N remaining" and no reason when Probe's background sender had the run at that moment, so a pod that stopped right after it lost those files. It now goes on until what was queued at its start is sent, and says on stderr what it does. It stops 30 seconds after it started, `--all` included, once a request in flight has ended; with `--run` for a run that is over, it goes on until none of its writes has moved for 10 minutes. Exit code 0 means that nothing is left. Otherwise it ends with exit code 2 and says why and what to do: also when only newer writes wait, which it does not wait for, or when the run is still going and its own sender delivers the rest.
+- **A machine that has only `PROBE_TOKEN` is no longer told to sign in after its key was refused.** The notice on every command and the reason on the queued writes now name what sends them: the job's own key. `probe outbox drain` tries a refused key again at once, so it works as soon as the key has its access back; it sent nothing for five minutes.
+- **Logging many metrics at once is several times faster.** `probe.log()` prepares a call's metrics together instead of
+  one by one, so a training loop waits less: a call with 1,000 metrics took about 27 ms and now takes about 6 ms on our
+  test machine. What is recorded is exactly the same.
+- **Run names are 4 words at most.** The `instrument-code` skill now gives a limit, and says a sweep script names each run
+  by what sets it apart, in words, never by every setting.
+
 ## 0.982.0
 
 - No user-facing changes.
