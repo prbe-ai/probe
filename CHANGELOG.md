@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.979.0
+
+- **A slow git no longer costs a run its commit.** When reading a big checkout took over 10 seconds as a run started,
+  Probe recorded nothing of its code. The run now has its commit, remote and branch at once, and Probe reads the changes
+  again in the background, for up to two minutes, while your program runs. It stores a file only when it is sure that the
+  file is what your run started with, also when the run writes results beside its code; any other file is named. Reading a
+  checkout whose files were copied or restored is also faster: with 100,000 files, 2.8 seconds instead of 3.5.
+
 ## 0.978.0
 
 - **More of MLflow 3's own files stay with your team on a shared page.** The small `meta.yaml` files that tie a run to a dataset it read or a model it logged are now known as MLflow's when you import a folder.
