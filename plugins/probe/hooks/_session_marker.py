@@ -1439,7 +1439,7 @@ READ_VERBS = frozenset(
         # bibliographies (citation graph, Track C).
         "citations",
         "graph",
-        # `paper details`: one saved paper and its digest.
+        # `paper details`: one saved paper.
         "details",
         # `paper find`: the research literature (the MCP's `find_papers`), an
         # outside index; it adds nothing to the team's records.
