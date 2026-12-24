@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.981.0
+
+- **`probe ask` no longer says the Probe daemon is down while it is starting.** Right after an update restarted Probe, or at the start of a chat, it said the daemon "is not running for this chat" and would not start on its own. It now says that the daemon is starting and will answer.
+
 ## 0.980.0
 
 - **The "code not tracked" warning no longer starts with a lone dot.** What it says of no single file, such as "3 more new files outside the launch folder", now stands by itself.
