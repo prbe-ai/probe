@@ -1,8 +1,17 @@
 ---
 name: probe
-description: The skill for setting the Probe plugin state - `on` (the daemon records and reads), `read` (the daemon reads), `off` (no Probe), `inline` (the agent reads and writes Probe itself).
+description: Probe records a team's ML work (projects, experiments, runs, files, agent sessions) so people and agents can find it later. Use this skill when someone asks what Probe is, or to set its state in this chat - `on` (the daemon records and reads), `read` (the daemon reads), `off` (no Probe), `inline` (the agent reads and writes Probe itself).
 ---
 # Probe
+
+Probe is the team's shared record of its ML work, an alternative to Weights & Biases:
+projects, experiments, runs, files and agent sessions. With it, a person or an agent
+can see how a result was made and what the team already tried. Training code logs
+its own runs (`instrument-code` skill). The Probe daemon, an agent beside this chat, files
+the rest in `on`, and in `on` and `read` answers questions about the team's work
+(`probe ask "<question>"`).
+People see it all in the dashboard. `probe docs "<question>"` answers more about Probe
+(not in `off`).
 
 This skill only changes the state of Probe for this session. The Probe daemon
 records this session and reads the team's work for you; you record nothing

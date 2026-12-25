@@ -1,8 +1,15 @@
 ---
 name: probe
-description: The skill for setting the Probe plugin state - `on` (r/w), `read`, `off` (no r/w).
+description: Probe records a team's ML work (projects, experiments, runs, files, agent sessions) so people and agents can find it later. Use this skill when someone asks what Probe is, or to set its state in this chat - `on` (r/w), `read`, `off` (no r/w).
 ---
 # Probe
+
+Probe is the team's shared record of its ML work, an alternative to Weights & Biases:
+projects, experiments, runs, files and agent sessions. With it, a person or an agent
+can see how a result was made and what the team already tried. Training code logs
+its own runs (`instrument-code` skill); you record and search the rest (`track-work` skill).
+People see it all in the dashboard. `probe docs "<question>"` answers more about Probe
+(not in `off`).
 
 This skill only changes the state of Probe - it doesn't actually track any work.
 
