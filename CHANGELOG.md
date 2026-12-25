@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.984.0
+
+- **`probe exec` carries on when the Probe service restarts, whenever that happens.** An update restarts Probe's local service. If that landed before your program started, `probe exec` stopped with exit 70 and the run waited for a job that never came; now it still starts your program. If it landed just after your program ended, `probe exec` said 70 for a program that exited 0, so a script could submit the same job twice; now you get your program's own exit status. The message also says plainly whether your run is still being recorded.
+- **Chats keep working with the Probe daemon after this computer's key changes.** A chat that was open when Probe moved to one key per computer stopped sending the daemon's traces and its question notices for good. Such a chat now picks up again the next time it is resumed. Lines from before then stay on your computer unless Probe knows they were yours, and a chat last used under a different account still stays on your computer.
+- **Logging metrics no longer waits for the database, and large metric uploads are compressed.** 8,205 metrics went from 1.85 MB to 0.14 MB in our test. A `strict=True` log still waits until its points are stored, and if Probe later refuses a point, `finish()` tells you, as before.
+- **Papers no longer come with a digest.** `probe paper details` and the paper card agents open over MCP show the recorded
+  paper: what your team wrote about it, its abstract and its links. The AI-written digest and its `digest`,
+  `digest_status`, `digest_stale` and `digest_generated_at` fields are gone, and naming one in `--fields` is an unknown
+  field. In the SDK, a script that calls `get_paper_digest()` or `get_paper(..., should_include_digest=True)` now fails;
+  call `get_paper(id)` instead.
+
 ## 0.983.0
 
 - **`probe outbox drain` waits for writes another Probe process is sending.** With or without `--run`, it ended at once with "N remaining" and no reason when Probe's background sender had the run at that moment, so a pod that stopped right after it lost those files. It now goes on until what was queued at its start is sent, and says on stderr what it does. It stops 30 seconds after it started, `--all` included, once a request in flight has ended; with `--run` for a run that is over, it goes on until none of its writes has moved for 10 minutes. Exit code 0 means that nothing is left. Otherwise it ends with exit code 2 and says why and what to do: also when only newer writes wait, which it does not wait for, or when the run is still going and its own sender delivers the rest.
