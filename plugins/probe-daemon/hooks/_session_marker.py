@@ -1726,7 +1726,7 @@ _COMMAND_SETS = {
         "dataset list",
         "experiment get", "experiment list",
         "group get", "group list",
-        "notes list", "notes show",
+        "notes list", "notes show", "notes versions",
         "paper details", "paper get", "paper show",
         "plan list", "plan show",
         "project code list", "project contributors", "project get", "project list",
