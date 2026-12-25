@@ -1607,9 +1607,9 @@ def is_help_flag(word: str, args: "list[str]") -> bool:
 
 #: Groups whose whole job is READING research content. Refused only under `off`.
 #: `docs` reads Probe's own docs, not the team's record: a read so that `off`
-#: refuses it as it refuses `paper find`.
+#: refuses it as it refuses `paper find`. `snapshot-restore` reads a run's code back, as `artifact download` does a file.
 READ_GROUPS = frozenset(
-    {"metrics", "shared", "provenance", "docs", "samples", "episodes", "watch"}
+    {"metrics", "shared", "provenance", "docs", "samples", "episodes", "watch", "snapshot-restore"}
 )
 
 #: Commands inside a `READ_GROUPS` group that record rather than print:
@@ -1667,6 +1667,7 @@ _COMMAND_SETS = {
         "compute usage",
         "context list", "context show",
         "daemon status",
+        "dataset download",
         "docs",
         "draft edit",
         "feedback flush", "feedback install", "feedback send",
@@ -1680,6 +1681,7 @@ _COMMAND_SETS = {
         "service check-now",
         "session answer", "session env", "session home show", "session keep-secrets", "session owed", "session send",
         "session status",
+        "snapshot-restore",
         "statusline show", "statusline status",
         "sync",
         "token list",
@@ -2034,7 +2036,9 @@ def daemon_allows_agent(matched: str) -> bool:
 #: the agent to -- `outbox status` (the banner on every command, a `run end`
 #: that could not close), `run check` (the SDK's capture warning), `sync` (an
 #: offline run's "deliver it with `probe sync`"), `artifact download`
-#: (`instrument-code`: a checkpoint back, bytes `probe ask` cannot hand over) --
+#: (`instrument-code`: a checkpoint back, bytes `probe ask` cannot hand over),
+#: `dataset download` and `snapshot-restore` (a stored dataset, a run's code: both
+#: only into a new or empty folder, which the commands themselves hold an agent to) --
 #: and this machine's diagnostics: `daemon status` (is the daemon `probe ask`
 #: waits on alive), `whoami` and `context list` (which team the runs land in).
 #: And this machine's delivery (`service check-now`, `outbox drain|retry|watch`,
@@ -2132,7 +2136,7 @@ DAEMON_PROFILE_TABLE_READS = _COMMAND_SETS["table_reads"]
 DAEMON_PROFILE_TABLE_UNBOUNDED = {"run list": frozenset({"--all"})}
 
 #: ...but not where a flag writes what it read: `run reproduce --materialize`
-#: restores the run's captured tree, as the kept `snapshot-restore` does, and
+#: restores the run's captured tree over the files already in its folder, and
 #: `--export` writes a file, as `run logs --output` does. A word the shell still
 #: expands may be either. `pane get --out` is admitted (agent-friendly B3): it writes
 #: the agent's own pane as the two files `pane push` takes, as `| jq -r .html > f` would.
