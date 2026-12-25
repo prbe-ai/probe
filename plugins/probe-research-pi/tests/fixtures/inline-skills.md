@@ -76,7 +76,7 @@ Create them first (an experiment only when runs share one question), each with a
 - Projects are flat. A phase of a bigger effort is an experiment in that project; it inherits the project's access. Separate work that drew on another project is its own project, linked to it with `probe project reference add`, with a reason. A repo: `probe project code attach`.
 - No question: a project-direct run. `probe experiment freeze` pins an experiment's runs.
 - No headline metric yet? Choose one from the code and runs, set it and its goal (higher or lower is better) with `probe project set`, and tell the researcher in one line.
-- Create a project with a one-line `--description`.
+- Give every project a one-line `--description`.
 - Name the project in each command; `probe project use` is machine-wide.
 - Inline, you file the runs: scripts name no project. Before the first run, `probe session home set <project>`: the researcher's project, or one that fits (`probe project list`); create one only when none fits. A run joins an experiment only when it answers its question.
 
@@ -100,10 +100,10 @@ When the researcher names or links a paper they read, want to try or cite for th
 
 Every run needs an owner that keeps it alive:
 1. `probe.init()` in the script (`instrument-code`; also for remote jobs).
-2. `probe exec -- CMD` for code you can't edit. A submit-only launcher (`sbatch`, `ray job submit`, `modal deploy`) opens the run awaiting attach; tell `probe exec` when a launcher it does not know only submits.
+2. `probe exec --name "<title>" -- CMD` for code you can't edit. A submit-only launcher (`sbatch`, `ray job submit`, `modal deploy`) opens the run awaiting attach; tell `probe exec` when a launcher it does not know only submits.
 3. W&B: the project attached in the dashboard, or `probe import review` on the W&B project or folder, then `probe import start`.
 
-- Name and describe every run when it starts, each one when many start together, with `probe run set`: a plain title, and what it tests in one sentence. Leave out a field `probe run get RUN` shows locked (`name_customized`, `description_customized` true): the server refuses an agent's change to it (409) and writes nothing from that call.
+- Name and describe every run when it starts, each one when many start together, with `probe run set`: a plain title, and what it tests in one sentence. Probe writes neither. Leave out a field `probe run get RUN` shows locked (`name_customized`, `description_customized` true): the server refuses an agent's change to it (409) and writes nothing from that call.
 - Under a CLI `run start`, run the work with `probe exec RUN -- cmd` or nothing it reads or writes is recorded.
 - `--slug` on `probe exec` / `run start`: a few words saying what this run changes. Taken: nothing is created or launched; run it again yourself with a slug that says what is different about this run (or the `<slug>-N` it names), even when the person asked for the taken one, and tell them the slug it got and why.
 - Code: commit and push before the run; `probe snapshot` stores the commit and a small diff, never data. Only a small config git ignores (up to 1 MB) goes in with `--include`. A run marked "code not tracked" stays marked until you run the command its message names; a frozen copy of a repository names it with `--git` or `--repo --commit` (reference §3).

@@ -71,6 +71,7 @@ pending when you finish is a blocker: say so in your final message, never report
 Pass `name`: 4 plain words at most saying what the run does ("Calibration run", "Base model, before training"), with
 no numbers, model names or dates: the page shows those. Siblings differ in words ("Higher learning
 rate"). It is kept as given. An RL trainer takes it where its `rl-frameworks.md` section says.
+Pass `description` too: one line on what the run tests. Probe writes neither. Same for a project or experiment you create.
 
 A sweep script that builds names keeps the same limit: only what differs between its runs, in words, never what
 they share. "Decoder, high LR, half-hour", not "Fine-tune on narrator, lr 3e-4, 30 min, decoder only, seed 1".
@@ -184,7 +185,7 @@ copied from:
 |---|---|
 | the job's environment | `PROBE_GIT_REPO=URL PROBE_GIT_COMMIT=SHA` (`PROBE_GIT_PATH=FOLDER`: the copy is one folder of it) |
 | the script | `probe.init(repo=URL, commit=SHA, path=FOLDER)` |
-| the launch | `probe exec --repo URL --commit SHA -- CMD`; `--git REPO` when the repository is on that machine |
+| the launch | `probe exec --name "<title>" --repo URL --commit SHA -- CMD`; `--git REPO` when the repository is on that machine |
 | after it started | `probe snapshot RUN --repo URL --commit SHA`, several runs at once |
 
 Have the launcher fill SHA with `git rev-parse HEAD`, after the push. Probe compares the files with that commit and
@@ -265,11 +266,11 @@ child (a hand-off always gets one), but that export dies at the machine boundary
 | Launcher | id + epoch + token | the package |
 |---|---|---|
 | Modal | `secrets=[modal.Secret.from_local_environ(["PROBE_RUN_ID", "PROBE_RUN_EPOCH", "PROBE_TOKEN"])]` (never a literal: the snapshot uploads this script) | `modal.Image.debian_slim().pip_install("probe-research>=0.886.0")` |
-| Ray | `probe exec -- ray job submit ... -- python train.py` writes all three into the job's `runtime_env` (merged into `--runtime-env-json` / `--runtime-env`; only ever a run's own token: Ray's dashboard shows it). `submit_job` from Python: `runtime_env=probe.ray.job_runtime_env({...})` under `probe exec --detached-launcher`. In the driver, `ray.init()` before `probe.init()` (Ray's SIGTERM handler replaces Probe's otherwise) | `runtime_env={"pip": ["probe-research>=0.886.0"]}` |
+| Ray | `probe exec --name "<title>" -- ray job submit ... -- python train.py` writes all three into the job's `runtime_env` (merged into `--runtime-env-json` / `--runtime-env`; only ever a run's own token: Ray's dashboard shows it). `submit_job` from Python: `runtime_env=probe.ray.job_runtime_env({...})` under `probe exec --detached-launcher`. In the driver, `ray.init()` before `probe.init()` (Ray's SIGTERM handler replaces Probe's otherwise) | `runtime_env={"pip": ["probe-research>=0.886.0"]}` |
 | Slurm | `sbatch --export=ALL,PROBE_TOKEN,PROBE_RUN_ID=...,PROBE_RUN_EPOCH=...` | the venv the job activates |
-| SkyPilot | `probe exec` around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install 'probe-research>=0.886.0'` |
+| SkyPilot | `probe exec --name "<title>"` around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install 'probe-research>=0.886.0'` |
 | Docker / k8s | k8s, from the Python launcher: `env=[{"name": k, "value": v} for k, v in probe.job_env().items()]` on the container (KUBERNETES, below); Docker: `-e PROBE_TOKEN -e PROBE_RUN_ID -e PROBE_RUN_EPOCH` | the image |
-| SSH host | connected by `probe compute connect --accept-env`: `probe exec --job-token -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
+| SSH host | connected by `probe compute connect --accept-env`: `probe exec --name "<title>" --job-token -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
 
 SKYPILOT: `PROBE_PROJECT` names a project or experiment that already exists in this team, by slug or id; a name
 it can't find still launches the job, unrecorded. A `PROBE_RUN_ID` from `probe exec` wins over it. Each task of a
@@ -280,7 +281,7 @@ first line says `probe: this job records to Probe run <id>`, or why not (`sky jo
 
 KUBERNETES, SLURM BY API, YOUR OWN LAUNCHER: call `probe.job_env()` in the launcher before it submits (the Python that
 runs the launcher needs `probe-research>=0.985.0`, first to have it; the job's image, `>=0.886.0`). Start the launcher with
-`probe exec --detached-launcher -- python launch.py`: it returns the run and its token, and every pod of the job joins
+`probe exec --name "<title>" --detached-launcher -- python launch.py`: it returns the run and its token, and every pod of the job joins
 that run. When the job's spec brings its own `PROBE_TOKEN` from a Secret (the only way outside `probe exec`, or when you
 are signed in with an SDK key), call `probe.job_env(has_own_token=True)`: outside `probe exec` it returns the project, and each
 pod opens its own run. A `TypeError` on `has_own_token` means the launcher's SDK is older than it: update `probe-research`
@@ -304,7 +305,7 @@ AWAITING ATTACH and this call takes ownership.
 
 THE TEAM'S OWN LAUNCHER: when jobs start through a team tool (a submit command, a queue, a shared entrypoint or
 image), wire Probe into that shared code and commit it to the team's repo; your own job's files record only
-your jobs. The launcher wraps each submit in `probe exec` as a detached launcher, naming the project (a
+your jobs. The launcher wraps each submit in `probe exec` as a detached launcher, naming the run (`--name`, required for a new one) and the project (a
 teammate's shell has no session project), and forwards all three (`PROBE_TOKEN`, `PROBE_RUN_ID`,
 `PROBE_RUN_EPOCH`) from that submit's `probe exec --job-token` into that one job's spec. Never keep a run's token in
 a shared secret, an env file or a profile: the next job would write into that old run. A job whose runs share one question also names its experiment,
@@ -413,8 +414,7 @@ Spans have no heartbeat. In the two-call form (`run.span(...)`, then a second ca
 before the work leaks on every raise: record it AFTER, with real timestamps. `with probe.span(...)` closes on
 every path (`failed` when an exception escapes).
 
-`span_type="rollout"` marks one attempt: the run's RL tabs count it. Pass a real `name=` and rich `attributes`:
-its description is generated FROM them once the run ends.
+`span_type="rollout"` marks one attempt: the run's RL tabs count it. Pass a real `name=` and rich `attributes`.
 
 Per-task eval results are one rollout span per task, its scores in `attributes`, its output files linked to it.
 From a shell, `probe span add` prints the span id; attach each output to it with `probe artifact add`.
@@ -546,7 +546,7 @@ Reusing an `external_id` conflicts with the incumbent; `on_conflict` says what t
 |---|---|---|
 | continue past a crash | `"auto"` (default) | resumes a dead incumbent in place; steps at or below the resume point refused. A `completed` one is never appended to: the relaunch resumes its newest retry (`<key>-rN`) if that one died, else opens the next as a retry, with a warning |
 | restart from an EARLIER checkpoint, tail discarded | `on_conflict=probe.Rewind(step=400_000)` (`probe run start` can rewind too) | hides the record from that step on, so the relaunch REWRITES it; the only policy that reopens a `completed` run (except a run the queue ended `completed` before the job attached: its late attach reopens it; and `probe run resume --checkpoint none`, below) |
-| keep BOTH curves | `client.fork_run(source, step=400_000)` or `probe run fork <run> --step 400000` | a NEW run from that checkpoint; the source is untouched |
+| keep BOTH curves | `client.fork_run(source, step=400_000)` or `probe run fork <run> --step 400000 --name "<title>"` | a NEW run from that checkpoint; the source is untouched |
 | repeat from scratch | `"supersede"` | a fresh `external_id-rN` row; the incumbent is tagged `superseded` |
 
 To restart from a checkpoint with new settings in one step: `probe run resume` (or print its exports for
@@ -554,7 +554,7 @@ sbatch). The script loads `run.resume_checkpoint` (HF `resume_from_checkpoint=`,
 and Lightning integrations apply the new values after the load, a plain script applies `run.resume_overrides`
 itself and calls `run.confirm_resume_overrides()`.
 
-A job you may relaunch gets a key: `probe exec --external-id <key>` (the same key again resumes a failed,
+A job you may relaunch gets a key: `probe exec --name "<title>" --external-id <key>` (the same key again resumes a failed,
 canceled or crashed incumbent in place, and after a `completed` one opens `<key>-r2`). A `--slug` never does
 this: no slug is reusable while its old run exists, in any state.
 

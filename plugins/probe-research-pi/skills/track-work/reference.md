@@ -273,8 +273,7 @@ Two doors for a metric you thought of after the run finished:
 `update`, `tag`, `remove`, `edges`. What goes in each field:
 
 - source (required): a url or local path.
-- relevance: why it matters to THIS project, one line of at most 15 words;
-  left out, Probe writes one.
+- relevance: why it matters to THIS project, one line of at most 15 words.
 - authors: free text, "Vaswani et al."; repo: the repository read alongside
   the paper.
 - summary: the main idea in YOUR words. discrepancies: what the repo does that
@@ -293,7 +292,7 @@ Two doors for a metric you thought of after the run finished:
 Amend, never re-add:
 
 - `paper update` leaves omitted fields alone; an empty value clears any field
-  but title and source (a cleared relevance is rewritten by Probe).
+  but title and source.
 - `paper tag` adds, removes or replaces concepts.
 - `paper add` refuses a source this project already records and names that
   paper; `--again` records a second reading.
@@ -411,7 +410,7 @@ each `###` under `## Steps` is a stage with a `Stage: <key>` and a `Done when:` 
 probe plan save research-plans/2026-11-27-rl.md        # again after each edit or approval
 probe plan list                                         # every project's plan: file, state, stages by status
 probe plan show --project folding                       # keys, status, done-when
-probe exec --project folding --stage training -- python train.py   # or: probe run set <run> --stage training
+probe exec --project folding --stage training --name "Longer training" -- python train.py   # or: probe run set <run> --stage training
 probe plan update training --project folding --status complete \
   --note "reward 0.81 > 0.8 at 20k steps" --evidence run:<run id>
 ```
