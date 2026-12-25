@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.991.0
+
+- **The Probe daemon can shorten more of what it reads.** After a `probe` read it may now use `grep -o`, `rg -o`, `cut -d` with any delimiter, `sed -n` line ranges, and byte cuts after any of these, so fewer of its reads are refused. Keys are hidden before the filter runs, as before; a filter that decodes text after a cut, or reads another file, is still refused.
+- Internal: the rule for "was the key refused, or just this request?" moved to `probe.foundation.credential_refusal`, below both callers. Nothing behaves differently.
+
+Stop the daemon reader, run alerts, and audit lanes immediately when an agent session ends (while letting the writer finish recording), and close unpicked and in-flight asks as `cancelled` so ended sessions do not trip the 60 s ask alert.
+- **Chats whose shell sets its own Probe key now get hints.** Until now a chat started with `PROBE_TOKEN`,
+  `PROBE_MCP_TOKEN`, `PROBE_DAEMON_KEY` or `PROBE_BASE_URL` set got none, and nothing said so. Hints now use the key
+  that chat already works with. A key saved on this computer only ever goes to the address it was signed in to.
+- **`probe doctor` says why a chat gets no hints.** The new "Hints off" row names the chat and the reason: no Probe key,
+  a `PROBE_BASE_URL` this computer isn't signed in to, or a key Probe refused.
+- **The `probe` skill now says what Probe is.** Every version of it opens with what Probe records and who uses it, so an agent asked "what is Probe?" can answer. Before, it only explained the on/off switch.
+
 ## 0.990.0
 
 - **Antigravity CLI keeps its built-in status bar alongside Probe.** Installing Probe's status line without an existing custom status line now sets `stack_with_default: true` in `~/.gemini/antigravity-cli/settings.json` so `agy`'s mode, model, and effort row stays visible above Probe's indicator instead of being replaced. Existing Antigravity installs without a chained custom command are updated automatically once on upgrade.
