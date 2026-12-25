@@ -1452,6 +1452,12 @@ def _notified_path(session_id: str):
     return _session_marker.sessions_dir() / (session_id + _session_marker.NOTIFIED_SUFFIX)
 
 
+def _is_start_told(session_id: str, daemon: tuple, state: str) -> bool:
+    """`session_marker.is_start_told`; a warm host may hold an older `_session_marker` without it: no."""
+    told = getattr(_session_marker, "is_start_told", None)
+    return told is not None and told(session_id, daemon, state)
+
+
 def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
     """The notice for a CHANGE in who is recording, once per change, or None.
 
@@ -1461,6 +1467,8 @@ def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
     live-to-degraded lapse says "recording is back with you", and a recovery says
     so too. A first prompt may beat the worker's first lease (it is spawned at
     session start), so `not-started` is announced only from the second prompt on.
+    While the Probe service's `starting` stamp stands, it says the daemon is
+    starting, never that recording is back (`session_marker.is_start_told`).
     """
     path = _notified_path(session_id)
     try:
@@ -1504,6 +1512,12 @@ def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
         if previous not in (_session_marker.DAEMON_DEGRADED, reason):
             notice = _session_marker.daemon_degraded_notice(reason)
         current = previous if previous == _session_marker.DAEMON_DEGRADED else reason
+    elif _is_start_told(session_id, (kind, reason), state):
+        # Said once, as a hand-over is, and its return to live says nothing.
+        starting = _session_marker.WORKER_STARTING
+        if previous not in (_session_marker.DAEMON_DEGRADED, starting):
+            notice = _session_marker.DAEMON_STARTING_NOTICE
+        current = previous if previous == _session_marker.DAEMON_DEGRADED else starting
     else:
         if previous != _session_marker.DAEMON_DEGRADED:
             notice = _session_marker.daemon_degraded_notice(reason)

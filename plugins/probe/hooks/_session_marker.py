@@ -3829,6 +3829,10 @@ DAEMON_HANDOVER_NOTICE = (
     "Probe's daemon is handing over to a new daemon process and keeps recording this session. "
     "Nothing for you to do."
 )
+#: The Probe service's `starting` stamp stands (`is_start_told`): the agent is told so, never to record meanwhile.
+DAEMON_STARTING_NOTICE = (
+    "Probe's daemon is starting and records this session once it is up. Nothing for you to do."
+)
 #: In each of the Probe service's machine folders (`service_root()/<key>`): the update's hold on new daemon workers
 #: (`probe.service.barrier.HOLD_NAME`), stamped when it ends (`barrier.HOLD_RELEASED_NAME`), and its barrier
 #: (`probe.service.paths.BARRIER_NAME`; never the root's: no service lives there, F1 N1). Older than these they
@@ -4046,6 +4050,35 @@ def is_daemon_starting(session_id: str, daemon: "tuple | None", config: "dict | 
     if daemon is None or daemon[1] != DAEMON_NOT_STARTED or not companion_key_held(config):
         return False
     return _is_worker_on_its_way(session_id)
+
+
+def is_start_told(session_id: str, daemon: "tuple | None", state: "str | None" = None) -> bool:
+    """Do the agent's notices say `DAEMON_STARTING_NOTICE` for `daemon` (`daemon_status`'s answer), not that recording is
+    back with it? Only while the Probe service's `starting` stamp stands (at most DAEMON_START_GRACE_S old), it is no
+    outage (`get_daemon_outage`: what the worker wrote after the stamp counts) and the daemon's key is held. A
+    hand-over has its own words. (`is_daemon_starting` is the status line's, which also takes a chat with no stamp.)"""
+    if daemon is None or daemon[0] == DAEMON_LIVE or daemon[1] == DAEMON_HANDOVER:
+        return False
+    return (is_worker_starting(session_id) is True and get_daemon_outage(session_id, state) is None
+            and companion_key_held())
+
+
+def write_daemon_told(session_id: str, status: str) -> None:
+    """The guard's once-per-change record (NOTIFIED_SUFFIX) after another hook told the agent `status` (`live`,
+    `starting`, `handover`, `degraded`), so its next prompt announces only a change from that. Its prompt count
+    stays. Never raises."""
+    if not valid_session_id(session_id):
+        return
+    path = sessions_dir() / (session_id + NOTIFIED_SUFFIX)
+    try:
+        last = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last = {}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({**(last if isinstance(last, dict) else {}), "status": status}), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def get_line_outage(session_id: str, state: "str | None" = None, config: "dict | None" = None) -> "str | None":

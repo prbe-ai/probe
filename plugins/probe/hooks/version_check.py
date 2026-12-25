@@ -619,11 +619,24 @@ def _start_context() -> str | None:
     elif state == _session_marker.STATE_DAEMON and os.environ.get(SESSION_SOURCE_ENV) == COMPACT_SOURCE:
         # Mid-session the worker is already running or it is not: say only what
         # is true NOW. A dead daemon must not be re-announced as recording.
-        status = _session_marker.daemon_status(os.environ.get(SESSION_ID_ENV) or "", state)
+        # One still starting is said to be (`is_start_told`; a warm host may hold an older marker without it).
+        sid = os.environ.get(SESSION_ID_ENV) or ""
+        status = _session_marker.daemon_status(sid, state)
+        is_start_told = getattr(_session_marker, "is_start_told", None)
         if status is not None and status[0] == _session_marker.DAEMON_LIVE:
             parts.extend((_daemon_context(), COMPACT_CONTEXT_DAEMON))
+            told = _session_marker.DAEMON_LIVE
+        elif is_start_told is not None and is_start_told(sid, status, state):
+            # Its return to live says nothing at a prompt, so the split of duties goes with it, as at a fresh start.
+            parts.extend((_daemon_context(), _session_marker.DAEMON_STARTING_NOTICE))
+            told = _session_marker.WORKER_STARTING
         else:
-            parts.append(_session_marker.daemon_degraded_notice(status[1] if status else None))
+            reason = status[1] if status else None
+            parts.append(_session_marker.daemon_degraded_notice(reason))
+            told = reason if reason == getattr(_session_marker, "DAEMON_HANDOVER", "") else _session_marker.DAEMON_DEGRADED
+        write_daemon_told = getattr(_session_marker, "write_daemon_told", None)
+        if write_daemon_told is not None:
+            write_daemon_told(sid, told)  # the next prompt's notice is for a change from THIS (`_daemon_notice`)
     elif state == _session_marker.STATE_DAEMON:
         # The swapped literal: an install that never chooses `daemon` never sees
         # it, and `COMPACT_CONTEXT` below stays byte-identical. At a fresh start
