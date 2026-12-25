@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.995.0
+
+- **A chat keeps its Probe daemon while Probe updates itself.** The old daemon goes on recording and answering until the new one has loaded; before, it left first and the chat had none for up to half a minute. On a slow Mac the first start no longer gives up after 10 s and loads everything a second time.
+- **`/probe on` after `/probe read` brings the daemon back at once.** It used to wait for a look through the project folder, up to a minute in a big one. Files changed while Probe only read are never reported as new work, even when that look runs out of time; files you write after turning it back on are.
+- **Chats that start together no longer trip over each other.** Two daemons loading at the same moment could each get half-loaded code, and one crashed and had to start again.
+- **A new run now needs `--name`.** `probe run start`, `probe run child`, `probe run fork` and a `probe exec` that opens a run stop with exit code 2 when an agent or a person at a terminal gives no name (4 plain words at most, what the run tries); nothing is sent or started, so run the command again with one. A job in a scheduler (Slurm, Ray, LSF, PBS, SGE, HTCondor, Flux), a pod or CI is never stopped for it, nor is `probe exec RUN -- cmd`, a `probe exec` inside a job that joins its launcher's run, `--external-id`, or `probe.init()`. Probe no longer writes names, descriptions or a paper's relevance line: a new run, project or experiment that lacks one says so in one line on stderr, with the command that sets it. A fork with no name is no longer called `<source>-fork`. The Probe daemon names the runs nobody named, once when they start and once when they end, and fills a project's blank description without ever changing one.
+- **Commands run while importing past runs start a little faster.** They no longer load code that only a refusal needs.
+- **Your agent can fetch a dataset and rebuild a run's code while Probe records.** `probe dataset download` and
+  `probe snapshot-restore` were refused in those chats; both now run, into a new or empty folder only.
+  With Probe off in the chat, `snapshot-restore` is refused like every other read.
+- **`probe snapshot-restore` never writes over files unless you run it yourself.** An agent, a script or anything else
+  without a terminal is refused when the folder has files in it, also when they appear while the code is being fetched.
+  In your own terminal it still replaces the run's files and leaves the rest. `--verify-only` works anywhere.
+- **`probe run list` and `probe run count` take `--owner`, `--since`, `--until`, `--active` and `--query`.** Whose runs,
+  in what period, live right now, or by name. `run list --all` takes them too; a name search that matches more runs than
+  its one page holds says so and lists none. A page of `--query` that was cut off, or is empty, says why in `query_note`.
+- **`probe run logs RUN --attempt N` reads one attempt of a restarted run.** It works with `--tail` and `--output`, and
+  not with `--follow`.
+- **`probe dataset download` keeps a file that turns up in the folder while it downloads.**
+- **Fewer commands, one name each.** `probe get`, `events`, `coordinates` and `bundle` are now `probe run get`, `run events`,
+  `run coordinates` and `run bundle`; `flush` is `outbox drain`; `series latest` is `metrics latest`; `companion ...` is
+  `daemon ...`. Every old name still works and prints the same, plus one line on stderr that names the new command (a script
+  that merges stderr into JSON sees that line).
+- **Removed commands say what to use.** `views rename` is gone: use `probe views update ID --name NAME`. `shared
+  add|share|unshare`, `trial list|get|set`, `wandb import-local|import-hosted`, `artifact set`, `experiment tag` and `pane
+  preview` already did nothing; now they exit 2 and name the replacement.
+- **Get an old note back.** `probe notes versions` lists a note's saved versions, newest first, with who saved each one and when. `probe notes show --version N` (`probe notes team --version N` for the team note) prints one, and `probe notes revert --to N` puts it back as a new version, so nothing is erased and the command it prints undoes it. It works for project, experiment, run, titled and team notes. Probe keeps the last 200 versions of a note and 1,000 of the team note.
+- **`probe doctor` names an address this computer isn't signed in to.** A chat started with such a `PROBE_BASE_URL` gets no
+  hints. The "Hints off" row was meant to say so, but never did: Probe does not record a chat until the server at that
+  address accepts it, and only recorded chats were looked at.
+- **Choose a pane’s dot color at creation** with `probe pane push --color "#16B889"`. Add `--pin` to pin it. Agents create panes only when helpful, and empty comparison drafts stay empty.
+- **A signal handler that logs no longer hangs training.** A timer, SIGTERM or Ctrl-C handler that calls `run.log()`, `run.log_artifact()` or `run.finish()` could land in the middle of the training loop's own Probe call and wait for it forever. It now always returns: a handler that saves and finishes on a preempted machine ends its run, and every point logged before it is sent once and in order.
+
 ## 0.994.0
 
 - **`probe outbox drain` finds the files of a killed pod.** A job killed before its output files were sent leaves them on
