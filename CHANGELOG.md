@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.986.0
+
+- **Agents now say which Probe a launcher needs for `probe.job_env()`.** It is new in 0.985.0, and agents told people 0.886.0 was enough, where the launcher would fail with an `AttributeError`. The note `job_env()` prints when it has no token no longer tells a launcher already under `--detached-launcher` to start with it.
+- **A much lighter `log()`, to try with `PROBE_ROW_LOG=1`.** Each `log()` call of plain numbers then adds one line to one file, where it used to open, rename and lock several: about a fifth of the time for a call of 10 metrics. A background thread of your run queues the lines, once each and in order, and `finish()` still waits for all of them; a killed process loses none. It is off unless you set the variable, and is not used on a network disk, on Windows, or beside an older Probe version on the same machine. Logging many numpy or torch values also costs a third less, with or without it.
+
 ## 0.985.0
 
 - `probe exec` started just after Probe's local service itself started now outlives that service's restart too. It used to be stopped with it: your program never ran (exit 70), or its run read `crashed` instead of how the program ended.
