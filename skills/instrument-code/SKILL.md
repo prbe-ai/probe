@@ -279,10 +279,14 @@ first line says `probe: this job records to Probe run <id>`, or why not (`sky jo
 <cluster>` after `sky launch`).
 
 KUBERNETES, SLURM BY API, YOUR OWN LAUNCHER: call `probe.job_env()` in the launcher before it submits (the Python that
-runs the launcher needs `probe-research>=0.985.0`, first to have it; the job's image, `>=0.886.0`). It returns Probe's variables only, never an SDK key. A job of several pods, or one that
-outlives the launcher, needs `probe exec --detached-launcher -- python launch.py`, else each pod opens its own run; there
-it returns the run and its token. Outside `probe exec` it returns the project, and the job needs its own `PROBE_TOKEN`
-from a Secret. With no project set it raises before anything is submitted: set `PROBE_PROJECT`, never catch it.
+runs the launcher needs `probe-research>=0.985.0`, first to have it; the job's image, `>=0.886.0`). Start the launcher with
+`probe exec --detached-launcher -- python launch.py`: it returns the run and its token, and every pod of the job joins
+that run. When the job's spec brings its own `PROBE_TOKEN` from a Secret (the only way outside `probe exec`, or when you
+are signed in with an SDK key), call `probe.job_env(has_own_token=True)`: outside `probe exec` it returns the project, and each
+pod opens its own run. A `TypeError` on `has_own_token` means the launcher's SDK is older than it: update `probe-research`
+there, or call plain `probe.job_env()`, which on that SDK returns the same. It never returns an SDK key. With no project it
+raises before anything is submitted, and so it does with no token (an older SDK submits anyway, outside `probe exec` without a
+word: check that the job's spec sets `PROBE_TOKEN`): fix that (`PROBE_PROJECT` sets the project), never catch it.
 
 A process you start on this machine outside `probe exec` (tmux, nohup, a remote controller) and that opens runs can
 lose which chat it belongs to, and then a run naming no project is refused. Run `eval "$(probe session env)"` in your
@@ -323,17 +327,25 @@ job that key. Expired mid-job? `probe token extend <id> --ttl 30d` revives the s
 under it send (if the job already ended, you or the researcher run `probe outbox retry --all --run <its run>` on its machine; the Probe daemon can't). Recording from the launcher after the job ends loses its curves, logs and data reads: say so
 before offering it.
 
-On Kubernetes the outbox and its worker die with the pod. Put `PROBE_OUTBOX_DIR` on a ReadWriteOnce block volume
-(EBS, PD, local PV), not NFS/EFS/RWX, set `PROBE_FINISH_TIMEOUT_SEC=600`, a `terminationGracePeriodSeconds` at
-least that long, and raise `PROBE_SIGTERM_FLUSH_SECONDS` with it. Before deleting a pod's outbox, wait until
-`probe outbox status` exits 0 and its `waiting` is 0 (a run waiting for its chat's project also exits 0). `after_finish`
-there is only what printed after the run finished, never a reason to wait.
-Keep `PROBE_OUTBOX_DIR` off a shared filesystem (NFS, EFS, CephFS, a shared workspace): every `log()` takes a
-file lock there, which becomes a network round trip and can wait on other pods. Use that block volume (or
-pod-local `/tmp` when losing queued writes with the pod is acceptable) and keep your own durable results on the
-shared disk; a training process warns once when its outbox is on one. A `log()` waits at most
-`PROBE_OUTBOX_LOCK_TIMEOUT_SEC` (default 10) for a busy lock, then drops the point with a warning; a hung NFS
-server still blocks it.
+KUBERNETES OUTBOX: writes not sent yet wait in the outbox, on the pod's own disk. Leave `PROBE_OUTBOX_DIR` unset (with
+the home on NFS, Probe picks the pod's own disk by itself), or point it at an `emptyDir` volume: every cluster has one, and
+it survives a container restart. `finish()` waits up to 30 min for delivery there; SIGTERM (the pod is deleted) leaves 20 s
+in all: for more, raise `PROBE_SIGTERM_FLUSH_SECONDS`, and `terminationGracePeriodSeconds` above it. A shell as the
+container's command keeps SIGTERM to itself: start the script with `exec python ...`. What is still unsent then goes up as one
+file (at most about 5 GB) that Probe delivers after the pod is gone, if Probe can be reached in time. It never goes for a team on
+the Enterprise plan, after `finish(wait=False)`, or when SIGTERM comes while `finish()` already waits. Then, and on a SIGKILL, an
+out-of-memory kill or a lost node, what is unsent is lost with the pod. When that may not happen, put `PROBE_OUTBOX_DIR` on a
+ReadWriteOnce block volume (EBS, PD), one for each pod. Send what is left on it from a pod that mounts it, with the job's
+`PROBE_OUTBOX_DIR` and `PROBE_TOKEN`: `probe outbox drain --all --run <its run>` (without `--all` it skips the queue each rank
+of a torchrun or Slurm job has there, and still exits 0); exit 2 means something is left, and says why.
+Before deleting a pod's outbox, wait until `probe outbox status` exits 0 and its `waiting` is 0 (a run waiting for its
+chat's project also exits 0); `after_finish` there is only what printed after the run finished, never a reason to wait.
+`PROBE_MODE=offline` sends nothing at the end: its outbox must outlive the pod too. `probe outbox drain` and `status` do not count
+it: send it with `probe sync` under the same `PROBE_OUTBOX_DIR` (exit 0: all of it arrived) before you delete the outbox.
+Never put `PROBE_OUTBOX_DIR` on a shared filesystem (NFS, EFS, CephFS, any ReadWriteMany volume): every `log()` takes a
+file lock there, a network round trip that can wait on other pods; a training process warns once. `log()` waits at most
+`PROBE_OUTBOX_LOCK_TIMEOUT_SEC` (default 10). A busy lock keeps the write; a file server that stopped answering drops
+it, with a warning. Keep your own durable results on the shared disk.
 
 Without the EPOCH a stale process holding an old run id attaches to a row a newer attempt reopened. Several
 ranks on one id is fine: the first reopens, the rest join.
