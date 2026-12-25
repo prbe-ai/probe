@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.987.0
+
+- No user-facing changes.
+
 ## 0.986.0
 
 - **Agents now say which Probe a launcher needs for `probe.job_env()`.** It is new in 0.985.0, and agents told people 0.886.0 was enough, where the launcher would fail with an `AttributeError`. The note `job_env()` prints when it has no token no longer tells a launcher already under `--detached-launcher` to start with it.
