@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.985.0
+
+- `probe exec` started just after Probe's local service itself started now outlives that service's restart too. It used to be stopped with it: your program never ran (exit 70), or its run read `crashed` instead of how the program ended.
+- **`probe.job_env()` gives a job you submit to another machine its Probe run.** Call it in your own launcher
+  (Kubernetes, Slurm by API, a queue) and add what it returns to the job's environment. Under
+  `probe exec --detached-launcher` the job joins that run with the run's own token; outside `probe exec` it opens its own
+  run in the project `probe.init()` would use on the launcher. With no project set, it stops there, before anything is
+  submitted. It never returns an SDK key or a login.
+- **A pod or batch job with no project now says how to fix the launcher first.** The error used to give only the fixes for
+  a run started by hand; those still follow, for a pod you or your agent work in.
+- **`probe.ray.job_runtime_env()` refuses a run that has not reached Probe yet** (`PROBE_RUN_ID=local:...`): no Ray worker
+  could join it.
+- **`probe --base-url <url> exec` now gives the command that address.** The command used to look for its run on the server
+  this machine is set to.
+- **Ready for a faster `log()`: Probe's background sender can read a new kind of outbox file.** A later release lets a run save each `log()` call as one short line in a file, which costs the training loop much less. This release only reads those files: it sends every line a killed process had saved, once and in order, and a line that the server refuses fails alone. `probe outbox status` shows lines that are not sent yet under `logged_rows`. Nothing writes these files yet, so nothing changes for your runs.
+- **Chats of Claude sub-agents are now saved as they run.** Tap 0.10.116: while a Claude chat is captured, every sub-agent it starts is saved in full, nested and workflow ones too. Nothing is sent while Probe or capture is off for that chat, and older servers get none of it.
+- **Turn AI generation on or off for one workspace.** `probe workspace generation <workspace> off` stops Probe writing titles, descriptions, daily digests, search words and crash explanations for that workspace's work; `on` starts it again for new work, and with no value the command shows the setting. `probe workspace list` shows it too, and the SDK has `client.set_workspace_generation(workspace_id, is_enabled)`. A server that is too old for the setting says so instead of guessing.
+
 ## 0.984.0
 
 - **`probe exec` carries on when the Probe service restarts, whenever that happens.** An update restarts Probe's local service. If that landed before your program started, `probe exec` stopped with exit 70 and the run waited for a job that never came; now it still starts your program. If it landed just after your program ended, `probe exec` said 70 for a program that exited 0, so a script could submit the same job twice; now you get your program's own exit status. The message also says plainly whether your run is still being recorded.
