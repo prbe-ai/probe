@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.990.0
+
+- **Antigravity CLI keeps its built-in status bar alongside Probe.** Installing Probe's status line without an existing custom status line now sets `stack_with_default: true` in `~/.gemini/antigravity-cli/settings.json` so `agy`'s mode, model, and effort row stays visible above Probe's indicator instead of being replaced. Existing Antigravity installs without a chained custom command are updated automatically once on upgrade.
+- **Outbox scope 403s no longer fire stuck-outbox alerts.** Scope or project-bound 403 refusals (such as a project-bound SDK key writing to a run moved outside its project, or a read-only token) still hold and retry their writes locally, but no longer trigger `outbox.stuck` or `auth_blocked` alerts unless the credential itself is refused (401 or revoked/expired/team-gone 403).
+- **Log sample inputs, references and outputs separately.** Each list under `content` accepts text, JSON and files named in `files`. The existing sample fields still work.
+
 ## 0.989.0
 
 - **`log()` is many times faster, for everyone.** Each `log()` call of plain numbers now adds one line to one file, where it used to open, rename and lock several. A background thread of your run sends the lines, once each and in order; `finish()` still waits for all of them, and a killed process loses none. Set `PROBE_ROW_LOG=0` to go back, even while a job runs (`os.environ`): it holds from the next `log()`, and nothing already logged is lost. Network disks, Windows, and clients that send at once or redact keep the way they had.
