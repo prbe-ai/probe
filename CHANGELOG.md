@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.993.0
+
+- **Antigravity CLI Probe status line aligns flush-left.** Standalone Antigravity CLI installs now strip Probe's 2-space join indent so `●` aligns directly underneath `? for shortcuts` instead of indenting two extra spaces; chained status lines keep the 2-space gap after the user's command. Existing standalone installs update automatically.
+- **A note a little over its size limit is now saved.** Up to 5% over, Probe saves the note, then asks once for a rewrite, says about how many words to aim for and names the longest parts. Before, it refused the edit over a few tokens, and often refused the next one too. A note further over is still refused, with the same advice. The team note keeps its limit.
+
 ## 0.992.0
 
 - **`probe.job_env()` stops before it submits a job that could not record.** With no Probe token to give the job, it now raises `MissingJobToken` instead of printing a note, and says what to do: start the launcher with `probe exec --detached-launcher -- ...`, or call `probe.job_env(has_own_token=True)` when the job's spec brings its own token, such as a Kubernetes Secret. A launcher that runs outside `probe exec` needs that argument once.
