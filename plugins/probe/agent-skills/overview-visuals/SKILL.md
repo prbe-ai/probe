@@ -14,12 +14,11 @@ Never type a number. Name what to show; the server reads the values. `probe visu
 - Copy keys, paths and run ids verbatim from `probe visuals options`.
 - A measure: `metric` (`key`, `reduce`: last, min, max, mean, sum, count), `summary` or `config` (`path`), or `run` (`field`: name, status).
 - `runs`: `"all"` or this entity's run ids. `sort` + `limit` keep the top N.
-- An experiment with no list shows a default: a `table` of its newest runs' main metrics at `last` (`default` in `probe visuals options`; the draft starts from it). Your list replaces it: keep it, then add what it can't show (bars, scatter, per-question tables).
-- An experiment's results tables and charts go here, in its Metrics center; its page may also show them its own way. A project's tables go here. On an experiment, `[]` does not empty the area: the default shows. On a project, `[]` only when there is nothing to show yet, or one number the page can say.
+- Save only useful comparisons. `[]` clears the list and leaves metric graphs in place.
 
 # Kinds
 
-- `table`: a row per run, configs and scores (`columns`). The default for a sweep. Each row already shows its run's name (the Run column): never add a `run` `name` column.
+- `table`: a row per run, configs and scores (`columns`). Each row already shows its run's name (the Run column): never add a `run` `name` column.
 - `bar` / `stacked_bar`: one score across runs, a config or a dimension (`x`, `measures`).
 - `scatter`: one value against another, a point per run (`x`, `y`).
 - `heatmap`: a sweep grid, two configs and a score per cell (`x`, `y`, `value`).
@@ -28,7 +27,7 @@ Never type a number. Name what to show; the server reads the values. `probe visu
 - `parallel`: many configs and scores, a line per run (`axes`).
 - `metric_grid`: one run's scores keyed `{row}/{column}` (`rows`, `columns` with `label`, `value`), instead of a one-row table. The newest run unless `runs` names it; `group_reduce` folds several.
 - No `line`: the metric section already charts every metric over steps. One number or a summary is the page's job.
-- Data none of these can show: offer a pane (`write-pane`); make it only if asked.
+- Use `write-pane` only when a pane clarifies the results.
 
 Every `table` and `metric_grid` has a readable `title` and a `description` of one or two short sentences (at most 600 characters), shown just below the title. Explain what the rows compare, what the measures mean, and the checkpoint or evaluation scope when known. Describe the table, without inventing results or typing numeric scores; the server supplies those. Add a description to existing captionless tables when updating their overview. For example: "Compare the recipes at their final dev checkpoint. Each row reports clean-row rate, reward, and fully judged rows."
 

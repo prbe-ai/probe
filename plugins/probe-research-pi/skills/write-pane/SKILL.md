@@ -1,10 +1,10 @@
 ---
 name: write-pane
-description: Write a pane - a live visual on a project, experiment or run page - only when the researcher asks for one (a custom view, a grid of images, a table the built-in charts and tables can't show); never your own idea, and never for what the built-in views show. Also how to pin a chart or view to the top of a page.
+description: Create a live pane to clarify an experiment, project, or run. Pin a pane, chart, or view.
 ---
 # Write a pane
 
-Make a pane only when the researcher asks for one, never on your own.
+Create a pane only when it helps the researcher understand the experiment, project, or run.
 
 ## Keep it small
 - One question, one visual: a chart, an image grid, a list of players or a table of at most 10
@@ -13,16 +13,14 @@ Make a pane only when the researcher asks for one, never on your own.
 - The result only: no check lists, plan steps or evidence notes.
 - At most 2 panes a page; half width unless the visual needs the room.
 - A plan that lists a pane's contents never overrides this: tell the researcher.
-- Put the result at the top: a tall pane shows folded.
+- Keep the result in the first 320 px. Taller panes fold under Show all.
 
 A pane is your HTML and JS plus a recipe: the data it reads each time it opens. Never write
 results into the HTML.
 
 ## When to write one
 
-- If a built-in view can't show new results, say in one line that a pane could.
-- A built-in view first: curves over steps are the metric charts; a score per run, config or
-  group is an experiment chart (`overview-visuals`), even one no run has logged yet (reference.md).
+- Skip what the built-in graphs already show.
 - Run `probe pane list` first. Use a new slug; replace only a pane you pushed in this chat.
 - A new pane on a page that already shows 2: ask which to replace; with nobody to ask, skip it
   and say so.
@@ -81,6 +79,7 @@ The scope is a project or experiment slug, or `id:<run-id>`. Fix what `--check` 
 only when asked. To change a pane: `probe pane get <scope> <slug> --out DIR`, edit, push the same
 slug.
 
+- On creation, set the dot with `--color '#RRGGBB'`. Add `--pin` to pin it.
 - `half` width by default; `--width full` only for a wide image grid or a long timeline.
 - One view for every run: push it once to the project or experiment with `--shows-on each_run`,
   never a copy per run.
