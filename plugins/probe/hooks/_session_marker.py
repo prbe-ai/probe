@@ -1933,15 +1933,16 @@ def daemon_allows_agent(matched: str) -> bool:
 #: the daemon's writer never pins, so they are the agent's (DAEMON_AGENT_WRITES).
 #: `client check` runs the agent's own client against a stand-in on this computer: nothing reaches Probe.
 #: `compute nodes|node|clusters` read the team's GPU machines and who is on each GPU (probe-node).
-#: `workspace create|use|icon|rename` and a bare `workspace limit` (shows it): workspaces are the person's
-#: own setup, which the daemon never manages.
+#: `workspace create|use|icon|rename|generation` and a bare `workspace limit` (shows it): workspaces are the
+#: person's own setup, which the daemon never manages.
 DAEMON_PROFILE_ALLOWED = frozenset(
     {"ask", "session status", "session env", "session send", "session answer", "session keep-secrets", "run expect", "paper find",
      "docs", "cli search", "feedback send", "approvals", "outbox status", "run check", "sync", "artifact download",
      "daemon status", "context list", "flush", "service check-now",
      "token list", "context show", "outbox drain", "outbox retry", "outbox watch", "statusline status",
      "statusline show", "mcp status", "workspace list", "workspace get", "workspace writers show",
-     "workspace create", "workspace use", "workspace icon", "workspace rename", "workspace limit",
+     "workspace create", "workspace use", "workspace icon", "workspace rename",
+     "workspace generation", "workspace limit",
      "access-group list", "notes sync", "agent-rules refresh", "draft edit",
      "file preview", "feedback flush", "feedback install", "capy sync", "capy disconnect", "session owed", "session home show",
      "pin add", "pin list", "pin rm", "client check",
