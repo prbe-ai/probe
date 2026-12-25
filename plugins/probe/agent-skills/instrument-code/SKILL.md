@@ -268,7 +268,7 @@ child (a hand-off always gets one), but that export dies at the machine boundary
 | Ray | `probe exec -- ray job submit ... -- python train.py` writes all three into the job's `runtime_env` (merged into `--runtime-env-json` / `--runtime-env`; only ever a run's own token: Ray's dashboard shows it). `submit_job` from Python: `runtime_env=probe.ray.job_runtime_env({...})` under `probe exec --detached-launcher`. In the driver, `ray.init()` before `probe.init()` (Ray's SIGTERM handler replaces Probe's otherwise) | `runtime_env={"pip": ["probe-research>=0.886.0"]}` |
 | Slurm | `sbatch --export=ALL,PROBE_TOKEN,PROBE_RUN_ID=...,PROBE_RUN_EPOCH=...` | the venv the job activates |
 | SkyPilot | `probe exec` around `sky jobs launch ...` (or `sky launch`, `sky exec`) adds all three; a plain `sky jobs launch --env PROBE_PROJECT=<slug>` gets them from the team's Probe policy | `setup: pip install 'probe-research>=0.886.0'` |
-| Docker / k8s | `-e PROBE_TOKEN -e PROBE_RUN_ID=...` / `env:` on the pod | the image |
+| Docker / k8s | k8s, from the Python launcher: `env=[{"name": k, "value": v} for k, v in probe.job_env().items()]` on the container (KUBERNETES, below); Docker: `-e PROBE_TOKEN -e PROBE_RUN_ID -e PROBE_RUN_EPOCH` | the image |
 | SSH host | connected by `probe compute connect --accept-env`: `probe exec --job-token -- ssh <host> <cmd>` (ssh carries all three, the token as `PROBE_RUN_TOKEN`); otherwise pass the three on the remote command's stdin, never its command line (`ps` shows it) | the host's venv |
 
 SKYPILOT: `PROBE_PROJECT` names a project or experiment that already exists in this team, by slug or id; a name
@@ -277,6 +277,12 @@ pipeline gets its own run. `sky exec` skips `setup`: run it on a cluster whose `
 package. A multi-node task's nodes share one run, each writing as its node rank. Check the link: the job log's
 first line says `probe: this job records to Probe run <id>`, or why not (`sky jobs logs <id>`; `sky logs
 <cluster>` after `sky launch`).
+
+KUBERNETES, SLURM BY API, YOUR OWN LAUNCHER: call `probe.job_env()` in the launcher before it submits (missing? `pip
+install -U probe-research`). It returns Probe's variables only, never an SDK key. A job of several pods, or one that
+outlives the launcher, needs `probe exec --detached-launcher -- python launch.py`, else each pod opens its own run; there
+it returns the run and its token. Outside `probe exec` it returns the project, and the job needs its own `PROBE_TOKEN`
+from a Secret. With no project set it raises before anything is submitted: set `PROBE_PROJECT`, never catch it.
 
 A process you start on this machine outside `probe exec` (tmux, nohup, a remote controller) and that opens runs can
 lose which chat it belongs to, and then a run naming no project is refused. Run `eval "$(probe session env)"` in your
