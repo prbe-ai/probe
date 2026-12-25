@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.996.0
+
+- **A pod stopped while `finish()` waits keeps its run.** When SIGTERM came while `finish()` was already waiting for delivery, the process waited until its time ran out and died: the run stayed `running`, and what was not sent went with the pod. Now `finish()` stops waiting in time, closes the run with the status your script gave it, and sends the rest to Probe as one file, inside `PROBE_SIGTERM_FLUSH_SECONDS` (20 s by default). A Slurm job whose outbox is on a disk that outlives the job gets its close the same way; the writes stay on that disk for the next Probe service. The same now holds when the script called `set_status()` before `finish()`, when `finish()` runs on another thread, and for a second run still open in the process.
+- **`instrument-code` skill: a pod deleted while `finish()` waits.** The page on jobs that run on other machines now says that the run keeps your status and that what is still unsent goes up as one file, and names the endings where that does not hold. Before, it listed every such pod as one that loses data.
+- **The `instrument-code` skill is short and in plain words.** What an agent needs for most scripts is on one page of about 1,100 words, down from 6,566. The rest is on pages it opens only when it needs one: other machines and the team's job tool, trainers, grades, restarting a run, files that were held back, and stopping a running job.
+- **Commands are named for what they do.** Every old name still works and prints the same, plus one line on stderr that
+  names the new command.
+  - Lineage: `provenance` is `lineage show`; `edge add|remove` are `lineage add|remove`.
+  - Metrics: `run series` is `metrics list`, `run metrics` is `metrics points`, `metrics wide` is `metrics table`, and
+    `views ...` is `metrics view ...`.
+  - Code: `snapshot`, `snapshot-show`, `snapshot-restore` and `commits` are `code save|show|restore|commits`; `project code
+    ...` is `code ...`.
+  - Experiments and runs: `version create|list` are `experiment freeze|versions`, `link` is `run outside-ids`, `group ...`
+    is `run group ...`.
+  - `project pick` is `project suggest`, `session home ...` is `session project ...`, `paper details` is `paper show`.
+  - `pane rm`, `paper remove` and `decision remove` say `delete`; `pin rm` is `pin remove`.
+- **`probe --help` lists commands in seven sections**: Your work, Results, Data and files, Notes and papers, Machines, This
+  computer, Account. Four that Probe runs itself are hidden and still work: `notes audit-advisory`, `agent-rules refresh`,
+  `snapshot-prune-refs`, `artifact gc-uploads`.
+
+### Changed
+
+- **`probe ask` can go straight to the start, the end or the middle of a chat.** The daemon's reader is now told about `probe daemon session open --last`, `--first` and `--around`. Measured on real asks: they take no longer than before.
+
 ## 0.995.0
 
 - **A chat keeps its Probe daemon while Probe updates itself.** The old daemon goes on recording and answering until the new one has loaded; before, it left first and the chat had none for up to half a minute. On a slow Mac the first start no longer gives up after 10 s and loads everything a second time.
