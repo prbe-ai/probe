@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.992.0
+
+- **`probe.job_env()` stops before it submits a job that could not record.** With no Probe token to give the job, it now raises `MissingJobToken` instead of printing a note, and says what to do: start the launcher with `probe exec --detached-launcher -- ...`, or call `probe.job_env(has_own_token=True)` when the job's spec brings its own token, such as a Kubernetes Secret. A launcher that runs outside `probe exec` needs that argument once.
+- **The advice for Kubernetes clusters with only NFS now works there.** `instrument-code` and the network-drive warning say to leave `PROBE_OUTBOX_DIR` unset or put it on an `emptyDir` volume, what is lost when the pod ends (more for a team on the Enterprise plan), and when to use a ReadWriteOnce volume instead.
+- **`probe session home set` says which project an experiment is in.** Given an experiment's name, it now names the project the experiment is filed under and prints the command to run, instead of only refusing. An experiment named where a project goes, as in `probe project delete`, is now called an experiment in the prompt and the result, and `probe notes checkout --project` given an experiment says it checked out the experiment's main note.
+- **`--fields last_step` on a run points to `current_step`.** `probe run get` and `probe run list` still refuse the name, and now say which field you meant.
+- **Turning Probe on no longer says the Probe daemon was not started while it starts.** Moving a chat from `read` to
+  `on` keeps its Probe daemon running, but for a moment Probe reported it as `not-started`. `probe session state`,
+  `probe session status`, `probe companion report` and `probe doctor` now say `starting` until it records. If it
+  does not within two minutes, they say it is not running, and typing `/probe on` again does not hide that.
+- **Your agent is told that the Probe daemon is starting, not that recording is back with it.** In a chat the Probe
+  daemon records without its own plugin, a second message or a compaction during a slow start told the agent that the
+  daemon is not running and to record the work itself.
+- **One list of the CLI's commands.** What each `probe` command may do, and for whom, now comes from one table instead of
+  12 separate lists. No command, permission or output changes.
+- **Probe counts which of its commands get used.** Each computer keeps how many times each `probe` command ran, and how many times it was refused as a usage error, and sends the totals once a day. Command names and numbers only: never an argument, a path, an id or a typing mistake. `PROBE_TELEMETRY=off` and self-hosted servers keep and send nothing.
+- **`probe compute idle` says when idle GPUs go in the research digest.** It also says when no digest can be sent, so Probe
+  emails the team instead. The MCP `compute` tool says the same in `idle_action.means`.
+- **The daemon looks things up in Probe only when your agent asks.** Its reader now starts work only for a `probe ask`. A prompt, a message from another agent or 30 minutes of work no longer start a look nobody asked for, and an idle chat that is closed and reopened costs no model calls. Probe hints still show related team work without being asked. With `PROBE_HINTS=off`, nothing speaks up on its own. `PROBE_READER_EVERY_S` and `PROBE_READER_PROMPT_WAKE` no longer do anything.
+
 ## 0.991.0
 
 - **The Probe daemon can shorten more of what it reads.** After a `probe` read it may now use `grep -o`, `rg -o`, `cut -d` with any delimiter, `sed -n` line ranges, and byte cuts after any of these, so fewer of its reads are refused. Keys are hidden before the filter runs, as before; a filter that decodes text after a cut, or reads another file, is still refused.
