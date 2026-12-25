@@ -278,8 +278,8 @@ package. A multi-node task's nodes share one run, each writing as its node rank.
 first line says `probe: this job records to Probe run <id>`, or why not (`sky jobs logs <id>`; `sky logs
 <cluster>` after `sky launch`).
 
-KUBERNETES, SLURM BY API, YOUR OWN LAUNCHER: call `probe.job_env()` in the launcher before it submits (missing? `pip
-install -U probe-research`). It returns Probe's variables only, never an SDK key. A job of several pods, or one that
+KUBERNETES, SLURM BY API, YOUR OWN LAUNCHER: call `probe.job_env()` in the launcher before it submits (the Python that
+runs the launcher needs `probe-research>=0.985.0`, first to have it; the job's image, `>=0.886.0`). It returns Probe's variables only, never an SDK key. A job of several pods, or one that
 outlives the launcher, needs `probe exec --detached-launcher -- python launch.py`, else each pod opens its own run; there
 it returns the run and its token. Outside `probe exec` it returns the project, and the job needs its own `PROBE_TOKEN`
 from a Secret. With no project set it raises before anything is submitted: set `PROBE_PROJECT`, never catch it.
