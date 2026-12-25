@@ -230,6 +230,7 @@ PROBE_ENTITIES = {
     "group",
     "version",
     "views",
+    "view",
     "outbox",
 }
 WRITE_VERBS = {
@@ -250,7 +251,10 @@ WRITE_VERBS = {
     "unfreeze",
     "retry",
 }
-PROBE_CMD_RE = re.compile(r"(?:^|[;&|(\s])probe\s+([a-z][a-z-]*)\s+([a-z][a-z-]*)")
+# `run group create` and `metrics view create` count as their subgroup's (`group`, `view`).
+PROBE_CMD_RE = re.compile(
+    r"(?:^|[;&|(\s])probe\s+(?:run\s+(?=group\s)|metrics\s+(?=view\s))?([a-z][a-z-]*)\s+([a-z][a-z-]*)"
+)
 
 # Cap per-session write events: a shell loop logging metrics via the CLI must
 # not turn telemetry into the noisiest thing in the project. The summary event

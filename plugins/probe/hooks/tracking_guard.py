@@ -1433,18 +1433,19 @@ def _gate_refused(payload: dict, matched: str) -> bool:
 
     Keyed on the refusal naming the matched command, and read from stderr only:
     a compound line where one write was refused and another landed must still
-    warn about the one that landed. An older CLI names fewer words (`probe
-    project code` for `probe project code attach`), so a refusal naming a
-    shorter prefix of it counts too.
+    warn about the one that landed. An older CLI names the command it had then
+    (`probe edge add` for `probe lineage add`), and one older still fewer words
+    (`probe project code` for `probe project code attach`): both count.
     """
     response = payload.get("tool_response")
     stderr = response.get("stderr") if isinstance(response, dict) else response
     if not isinstance(stderr, str):
         return False
-    words = matched.split()
+    old_names = getattr(_session_marker, "_OLD_NAMES", {})  # a warm host may hold a `_session_marker` without it
+    names = [matched.split(), *(["probe", *old.split()] for old, new in old_names.items() if matched == f"probe {new}")]
     return any(
         f"`{' '.join(words[:n])}` {GATE_REFUSED_PHRASE}" in stderr
-        for n in range(len(words), 1, -1)
+        for words in names for n in range(len(words), 1, -1)
     )
 
 

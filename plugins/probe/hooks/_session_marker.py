@@ -405,7 +405,7 @@ def home_path(session_id: str) -> Path:
 def write_run_home(session_id: str, *, project: str, project_id: str, experiment: "str | None" = None,
                    experiment_id: "str | None" = None, base_url: str, customer_id: "str | None",
                    set_by: "str | None" = None) -> bool:
-    """Record where this session's runs go (`probe session home set`): the project, and the
+    """Record where this session's runs go (`probe session project set`): the project, and the
     experiment when one is named, by slug and id, with the server and team they were
     resolved on, and who set it (`set_by`: a `HOME_SET_BY_*`). True when it landed. No expiry:
     the daemon replaces it when the work moves."""
@@ -1304,7 +1304,7 @@ def state_allows_reads(state: "str | None") -> bool:
 #: BEFORE the researcher flipped the switch, and honouring the pre-off record is
 #: what "off deletes nothing" means.
 TOP_LEVEL_WRITES = frozenset(
-    {"log", "link", "snapshot", "exec", "backfill", "import"}
+    {"log", "exec", "backfill", "import"}
 )
 
 #: Command groups whose verbs write research content unless the verb is a read.
@@ -1320,21 +1320,17 @@ WRITE_GROUPS = frozenset(
         "artifact",
         "notes",
         "span",
-        "group",
-        "edge",
+        # `lineage add` and `lineage remove` change a link; `lineage show` reads.
+        "lineage",
         # Decisions (decisions PR2): `add` records, `list` reads, `remove` removes.
         "decision",
         # Plan stages: `save`, `update`, `cite` and `uncite` record; `show` reads.
         "plan",
         "trial",
-        "views",
+        # Saved formulas over a run's metrics: `metrics` itself only reads (`READ_GROUPS`).
+        "metrics view",
         "paper",
         "wandb",
-        # `probe version create` mints an experiment version (a recorder's
-        # write, track-work reference; `version list` reads). Missing here, the
-        # write gate and the daemon profile's guard both let it through (live
-        # T13 on the released 0.111.2 plugin, 2026-09-29).
-        "version",
         # The data catalog (data-catalog C5): `source add`, `dataset add|use`
         # and `checkpoint use` record; `list`, `show` and `download` read.
         # `eval register` records an eval version as `source add` does (D3).
@@ -1355,18 +1351,20 @@ WRITE_GROUPS = frozenset(
         "pane",
         # Chart layouts (team flag chart_layouts): `chart set` and `chart layout` record.
         "chart",
+        # `code save` records a run's code, `code attach|confirm|detach` change a project's repositories; `list` reads.
+        "code",
         # Pins (pinned views D11): `list` reads; `add` records, `rm` removes, both the agent's own
         # (DAEMON_AGENT_WRITES). Here, not in TOP_LEVEL_WRITES, which would make `list` a write too.
         "pin",
     }
 )
 
-#: Every subgroup inside a write group, and `session home`. Its OWN verb decides,
-#: so `project code list` reads while `project code attach` writes; read two words
-#: deep, every `project code` command looked like one write. Keys in the tables
+#: Every subgroup inside a write group, and `metrics view` and `session project`. Its OWN verb decides,
+#: so `metrics view list` reads while `metrics view create` writes; read two words
+#: deep, every `metrics view` command looked like one read. Keys in the tables
 #: below name the three words (`wandb key set`); a bare subgroup key never matches.
 SUBGROUPS = frozenset(
-    {"project code", "project reference", "run input", "wandb key", "session home"}
+    {"metrics view", "project reference", "run group", "run input", "wandb key", "session project"}
 )
 
 #: Commands that only read unless given one of these flags: bare
@@ -1418,13 +1416,11 @@ READ_VERBS = frozenset(
         # `probe run count` prints how many runs a listing's filters match.
         "count",
         # Print what is already recorded: `artifact tree|pin-impact`,
-        # `experiment|paper edges`, `run metrics|series`, `views data|preview`
+        # `experiment|paper edges`, `metrics view data|preview`
         # (a preview evaluates a spec without saving it).
         "tree",
         "pin-impact",
         "edges",
-        "metrics",
-        "series",
         "data",
         "preview",
         # `run inputs|upstream`: what a run read and built on (lineage plan L5).
@@ -1441,17 +1437,17 @@ READ_VERBS = frozenset(
         # bibliographies (citation graph, Track C).
         "citations",
         "graph",
-        # `paper details`: one saved paper.
-        "details",
         # `paper find`: the research literature (the MCP's `find_papers`), an
         # outside index; it adds nothing to the team's records.
         "find",
         # `visuals options`: what a summary's tables and charts may name.
         "options",
-        # `project pick`: the projects a run may be filed in (agent-prompt install D22).
-        "pick",
+        # `project suggest`: the projects a run may be filed in (agent-prompt install D22).
+        "suggest",
         # `run logs`: what a run printed (run logs as a first-class feature).
         "logs",
+        # `code restore`: a run's code back, as `artifact download` does a file.
+        "restore",
     }
 )
 
@@ -1461,7 +1457,7 @@ REMOVAL_VERBS = frozenset({"delete", "remove", "rm", "prune", "purge"})
 
 #: ...except these, which are writes: an unpin changes what the whole team sees, so `read` and
 #: `off` refuse it as they refuse `pin add` (pinned views D12).
-REMOVAL_WRITES = frozenset({"pin rm"})
+REMOVAL_WRITES = frozenset({"pin remove"})
 
 #: "group verb" pairs (three words under a `SUBGROUPS` entry) inside a write
 #: group that are machine plumbing, not a
@@ -1479,8 +1475,10 @@ REMOVAL_WRITES = frozenset({"pin rm"})
 #: local review; nothing reaches the team's records until `import start|resume`, writes the
 #: person asks for (`--directed` in a daemon chat; refused in a `read` or `off` one, D51).
 #: `import cancel` stops a local import the person asked to stop (fixes-1107b T6b): what came in stays.
+#: `code show|commits` read one run's or project's saved code: no state ever refused them.
 UNGATED_COMMANDS = frozenset(
-    {"notes sync", "project use", "wandb discover", "wandb find", "wandb key set", "wandb key status", "wandb login",
+    {"code commits", "code show",
+     "notes sync", "project use", "wandb discover", "wandb find", "wandb key set", "wandb key status", "wandb login",
      "wandb key request", "wandb key receive", "example keep", "import folders", "import review", "import status",
      "import question", "import cancel", "import key request", "import key receive"}
 )
@@ -1607,9 +1605,9 @@ def is_help_flag(word: str, args: "list[str]") -> bool:
 
 #: Groups whose whole job is READING research content. Refused only under `off`.
 #: `docs` reads Probe's own docs, not the team's record: a read so that `off`
-#: refuses it as it refuses `paper find`. `snapshot-restore` reads a run's code back, as `artifact download` does a file.
+#: refuses it as it refuses `paper find`.
 READ_GROUPS = frozenset(
-    {"metrics", "shared", "provenance", "docs", "samples", "episodes", "watch", "snapshot-restore"}
+    {"metrics", "shared", "docs", "samples", "episodes", "watch"}
 )
 
 #: Commands inside a `READ_GROUPS` group that record rather than print:
@@ -1627,25 +1625,25 @@ READ_GROUP_WRITES = frozenset(
 READ_GROUP_REMOVALS = frozenset({"metrics delete", "shared delete"})
 
 #: Commands of a plumbing group (not in WRITE_GROUPS) that record research
-#: content: `workspace set` picks the workspace's best experiment, `session home
+#: content: `workspace set` picks the workspace's best experiment, `session project
 #: set|clear` where the session's runs go (the daemon's: not in DAEMON_AGENT_WRITES).
-PLUMBING_GROUP_WRITES = frozenset({"workspace set", "session home set", "session home clear"})
+PLUMBING_GROUP_WRITES = frozenset({"workspace set", "session project set", "session project clear"})
 
 # BEGIN COMMAND_TABLE (generated by `make sync-command-table`; edit the rows in shared/command_rules/commands.py)
 _COMMAND_SETS = {
     "agent_writes": frozenset({
         "chart layout", "chart set",
+        "code save",
         "episodes cancel", "episodes retry", "episodes tail",
         "example conclude", "example start",
         "exec",
         "log",
-        "pane push", "pane revert", "pane rm",
-        "pin add", "pin rm",
+        "pane delete", "pane push", "pane revert",
+        "pin add", "pin remove",
         "project create",
         "run allow-file", "run child", "run end", "run expect", "run fork", "run resume", "run send", "run start",
         "run token",
         "samples proxy",
-        "snapshot",
         "span add",
         "trial add", "trial drain", "trial expand", "trial export", "trial reconcile", "trial stage", "trial watch",
     }),
@@ -1662,6 +1660,7 @@ _COMMAND_SETS = {
         "capy disconnect", "capy sync",
         "cli search",
         "client check",
+        "code restore",
         "compute clusters", "compute history", "compute idle", "compute job save", "compute job show",
         "compute job stop", "compute node", "compute nodes", "compute queue", "compute reply", "compute run",
         "compute usage",
@@ -1676,12 +1675,11 @@ _COMMAND_SETS = {
         "notes sync",
         "outbox drain", "outbox retry", "outbox status", "outbox watch",
         "paper find",
-        "pin add", "pin list", "pin rm",
+        "pin add", "pin list", "pin remove",
         "run check", "run expect",
         "service check-now",
-        "session answer", "session env", "session home show", "session keep-secrets", "session owed", "session send",
-        "session status",
-        "snapshot-restore",
+        "session answer", "session env", "session keep-secrets", "session owed", "session project show",
+        "session send", "session status",
         "statusline show", "statusline status",
         "sync",
         "token list",
@@ -1691,14 +1689,14 @@ _COMMAND_SETS = {
     "one_run_reads": frozenset({
         "artifact tree", "artifact versions",
         "checkpoint best",
+        "code show",
         "episodes commands", "episodes list", "episodes live", "episodes show", "episodes weights",
-        "metrics export", "metrics grouped", "metrics plot", "metrics wide",
+        "metrics export", "metrics grouped", "metrics list", "metrics plot", "metrics points", "metrics table",
         "run bundle", "run commands", "run config", "run edits", "run events", "run get", "run inputs", "run logs",
-        "run metrics", "run reproduce", "run series", "run upstream",
+        "run reproduce", "run upstream",
         "samples capture", "samples compare", "samples failures", "samples hardware", "samples list", "samples logs",
         "samples points", "samples show", "samples stats", "samples task", "samples task-history", "samples tasks",
         "samples tokens", "samples verdict",
-        "snapshot-show",
         "span get", "span list",
     }),
     "pane_reads": frozenset({
@@ -1707,16 +1705,16 @@ _COMMAND_SETS = {
     "table_reads": frozenset({
         "artifact list",
         "checkpoint list",
+        "code list",
         "dataset list",
         "experiment get", "experiment list",
-        "group get", "group list",
+        "metrics view list", "metrics view show",
         "notes list", "notes show", "notes versions",
-        "paper details",
+        "paper show",
         "plan list", "plan show",
-        "project code list", "project contributors", "project get", "project list",
-        "run count", "run list",
+        "project contributors", "project get", "project list",
+        "run count", "run group get", "run group list", "run list",
         "source list", "source show",
-        "views list", "views show",
     }),
 }
 # END COMMAND_TABLE
@@ -1724,6 +1722,7 @@ _COMMAND_SETS = {
 # BEGIN OLD_NAMES (generated by `make sync-old-names`; edit the rows in shared/command_rules/old_names/old_names.py)
 _OLD_NAMES = {
     "bundle": "run bundle",
+    "commits": "code commits",
     "companion": "daemon",
     "companion authorize": "daemon authorize",
     "companion feedback": "daemon feedback",
@@ -1731,12 +1730,35 @@ _OLD_NAMES = {
     "companion report": "daemon report",
     "companion trace": "daemon trace",
     "coordinates": "run coordinates",
+    "decision remove": "decision delete",
+    "edge": "lineage",
+    "edge add": "lineage add",
+    "edge remove": "lineage remove",
     "events": "run events",
     "flush": "outbox drain",
     "get": "run get",
-    "paper get": "paper details",
-    "paper show": "paper details",
+    "group": "run group",
+    "group create": "run group create",
+    "group get": "run group get",
+    "group list": "run group list",
+    "group set": "run group set",
+    "link": "run outside-ids",
+    "metrics wide": "metrics table",
+    "pane rm": "pane delete",
+    "paper details": "paper show",
+    "paper get": "paper show",
+    "paper remove": "paper delete",
+    "pin rm": "pin remove",
+    "project code": "code",
+    "project code attach": "code attach",
+    "project code confirm": "code confirm",
+    "project code detach": "code detach",
+    "project code list": "code list",
     "project patch": "project set",
+    "project pick": "project suggest",
+    "provenance": "lineage show",
+    "run metrics": "metrics points",
+    "run series": "metrics list",
     "samples cancel": "episodes cancel",
     "samples commands": "episodes commands",
     "samples episode": "episodes show",
@@ -1747,6 +1769,28 @@ _OLD_NAMES = {
     "samples weights": "episodes weights",
     "series": "metrics",
     "series latest": "metrics latest",
+    "session home": "session project",
+    "session home clear": "session project clear",
+    "session home set": "session project set",
+    "session home show": "session project show",
+    "snapshot": "code save",
+    "snapshot-restore": "code restore",
+    "snapshot-show": "code show",
+    "version": "experiment",
+    "version create": "experiment freeze",
+    "version list": "experiment versions",
+    "views": "metrics view",
+    "views create": "metrics view create",
+    "views data": "metrics view data",
+    "views delete": "metrics view delete",
+    "views list": "metrics view list",
+    "views preview": "metrics view preview",
+    "views show": "metrics view show",
+    "views update": "metrics view update",
+}
+_OLD_BARE_IDS = {
+    "version create": ["--label"],
+    "version list": [],
 }
 _REMOVED_NAMES = {
     "artifact set": "`probe artifact set` was removed: notes on files were removed; say what a file is in its run's notes (`probe notes append --run RUN --text ...`)",
@@ -1758,7 +1802,7 @@ _REMOVED_NAMES = {
     "trial get": "`probe trial get` was removed: a run's rollouts are spans now. Use `probe span get <id>`: a trial id is its rollout span id.",
     "trial list": "`probe trial list` was removed: a run's rollouts are spans now. Use `probe span list RUN --type rollout`.",
     "trial set": "`probe trial set` was removed: a run's rollouts are spans now. Use `probe span get <id>`: a trial id is its rollout span id.",
-    "views rename": "`probe views rename` was removed: use `probe views update ID --name NAME`",
+    "views rename": "`probe views rename` was removed: use `probe metrics view update ID --name NAME`",
     "wandb import-hosted": "`probe wandb import-hosted` was removed: W&B runs come in through the import. Run `probe import review --wandb-project ENTITY/PROJECT`, then `probe import start <id>` with the id it answers.",
     "wandb import-local": "`probe wandb import-local` was removed: W&B runs come in through the import. Run `probe import review --wandb-folder FOLDER`, then `probe import start <id>` with the id it answers.",
 }
@@ -1777,10 +1821,10 @@ _REMOVED_NAMES = {
 #: with: part of the launch (`probe exec --detached-launcher` mints one), and
 #: the run's expiry alert tells the agent to `--extend` it.
 #: `pane push` saves a pane, a visual the coding agent writes over its runs' data
-#: (`write-pane`): the agent's own work (R10 of run-compare-and-panes). `pane rm` removes
+#: (`write-pane`): the agent's own work (R10 of run-compare-and-panes). `pane delete` removes
 #: the agent's own pane beside it (agent-friendly R11): the daemon never writes one,
 #: so a removal sent its way (the profile's refusal) had nowhere to go.
-#: `pin add` and `pin rm` pin a chart or view to the top of a page and unpin it: the coding agent's
+#: `pin add` and `pin remove` pin a chart or view to the top of a page and unpin it: the coding agent's
 #: call, sparingly (run flags D13); the daemon's writer never pins. Never from a run's script (`write_gate`).
 #: On top of the table: a file the daemon may not read (a key file, a private one), sent as it is and logged, and
 #: a run's or experiment's hide flag, a run's mute flag (hide-live D1).
@@ -1863,17 +1907,19 @@ def _find_command_words(args: "list[str]") -> "list[int]":
 
 
 def _find_name_words(args: "list[str]") -> "list[int]":
-    """Where the words that may be one command's name are: before any `--`, and side by side but for the two flags `main`
-    takes out itself. In `project --name patch x`, `patch` is a value and `project patch` is not what was typed."""
-    own = args[:args.index("--")] if "--" in args else args
-    places = _find_command_words(own)
+    """Where the words that may be one command's name are: side by side but for a `--`, which click skips, and the two
+    flags `main` takes out itself. In `project --name patch x`, `patch` is a value and `project patch` is not what was
+    typed."""
+    places = _find_command_words(args)
     for at in range(1, len(places)):
-        if not _is_only_main_flags(own[places[at - 1] + 1:places[at]]):
+        if not _is_only_main_flags(args[places[at - 1] + 1:places[at]]):
             return places[:at]
     return places
 
 
 def _is_only_main_flags(between: "list[str]") -> bool:
+    if between[-1:] == ["--"]:
+        between = between[:-1]
     is_reason = False
     for token in between:
         if is_reason:
@@ -1905,8 +1951,8 @@ class ResolvedName:
 def resolve_old_name(args: "list[str]") -> ResolvedName:
     """The args after `probe` with an old command name (`_OLD_NAMES`) swapped for its new one. Every reader calls it
     before it asks what a command may do (the CLI's `main`, the guard hook, `command_rules._walk`, the service's fence),
-    so an old name never gets an answer its new one would not. Root options before it stay, and nothing past a `--` is
-    read (`exec -- probe get r1`). A removed name's args come back as typed."""
+    so an old name never gets an answer its new one would not. Root options before it stay, and nothing past `exec`'s
+    `--` is read (`exec -- probe get r1`). A removed name's args come back as typed."""
     args = list(args)
     places = _find_name_words(args)
     for size in range(len(places), 0, -1):
@@ -1919,10 +1965,35 @@ def resolve_old_name(args: "list[str]") -> ResolvedName:
         if size < len(places) and any(name.startswith(old + " ") for name in _OLD_NAMES):
             break  # an old group (`companion`) with a word it never had
         if old in _OLD_NAMES:
-            first, dropped = places[0], set(places[1:size])
-            rest = [arg for place, arg in enumerate(args) if place > first and place not in dropped]
+            first, last = places[0], places[size - 1]
+            # A `--` between the words was the old group's to read: after the new name it would end the command's options.
+            rest = [arg for place, arg in enumerate(args)
+                    if place > first and place not in places[1:size] and not (place < last and arg == "--")]
+            if old in _OLD_BARE_IDS:
+                rest = _mark_bare_id(rest, [*_OLD_BARE_IDS[old], KEEP_SECRETS_FLAG])
             return ResolvedName(args[:first] + _OLD_NAMES[old].split() + rest, old, _OLD_NAMES[old])
     return ResolvedName(args)
+
+
+def _mark_bare_id(rest: "list[str]", value_options: "list[str]") -> "list[str]":
+    """`rest`, the words after an old name, with `id:` in front of its first argument when that is a bare id."""
+    from uuid import UUID
+
+    is_value = is_past_options = False
+    for place, token in enumerate(rest):
+        if is_value:
+            is_value = False
+        elif token == "--" and not is_past_options:
+            is_past_options = True
+        elif token.startswith("-") and not is_past_options:
+            is_value = token in value_options
+        else:
+            try:
+                UUID(token)
+            except ValueError:
+                return rest
+            return [*rest[:place], "id:" + token, *rest[place + 1:]]
+    return rest
 
 
 def classify_probe_args(args: "list[str]") -> "tuple[str | None, str]":
@@ -1961,7 +2032,7 @@ def classify_probe_args(args: "list[str]") -> "tuple[str | None, str]":
         flag = _get_only_flag(args, command)
         if flag is not None:
             return ("write", "probe " + command + " " + flag)
-    if group in WRITE_GROUPS:
+    if group in WRITE_GROUPS or head in WRITE_GROUPS:
         if verb in READ_VERBS:
             return ("read", "probe " + command)
         if verb and verb not in REMOVAL_VERBS:
@@ -2037,7 +2108,7 @@ def daemon_allows_agent(matched: str) -> bool:
 #: that could not close), `run check` (the SDK's capture warning), `sync` (an
 #: offline run's "deliver it with `probe sync`"), `artifact download`
 #: (`instrument-code`: a checkpoint back, bytes `probe ask` cannot hand over),
-#: `dataset download` and `snapshot-restore` (a stored dataset, a run's code: both
+#: `dataset download` and `code restore` (a stored dataset, a run's code: both
 #: only into a new or empty folder, which the commands themselves hold an agent to) --
 #: and this machine's diagnostics: `daemon status` (is the daemon `probe ask`
 #: waits on alive), `whoami` and `context list` (which team the runs land in).
@@ -2065,7 +2136,7 @@ def daemon_allows_agent(matched: str) -> bool:
 #: done): the server takes it only for a message of the caller's own session.
 #: `session keep-secrets` has this chat's uploader save parts of its own copy as typed (agent feedback D39).
 #: `session owed` reads the session's own owed ledger (notes parity N3); the
-#: plugin's end-of-turn hook runs it, and the agent may too. `session home show`
+#: plugin's end-of-turn hook runs it, and the agent may too. `session project show`
 #: prints where this session's runs go, as `session status` does; `session env` prints the session itself. `cli search`
 #: searches this CLI's own commands, on this computer.
 #: Probe's own upkeep the person asks for (install, update, uninstall, imports,
@@ -2099,7 +2170,7 @@ _SETS_BY_ARGUMENT = "workspace limit"
 #: the hook cannot tell this session's runs from a teammate's, and the ids an
 #: agent holds are the ones `probe exec` printed or the daemon handed it.
 #: The team's tables are `DAEMON_PROFILE_TABLE_READS`; searches across the team's
-#: work (`metrics latest`, `provenance`, `commits`) stay the daemon's,
+#: work (`metrics latest`, `lineage show`, `code commits`) stay the daemon's,
 #: through `probe ask`.
 #: A run's samples and best checkpoint are its own (`instrument-code` checks the
 #: capture of a run before its long launch); `samples export` writes, so it stays out.
@@ -2121,12 +2192,12 @@ DAEMON_PROFILE_PANE_READS = _COMMAND_SETS["pane_reads"]
 #: through `probe ask` took 40 s at the median (Bucket, 2026-11-16); read directly it
 #: takes about a second. Searches stay the daemon's (`notes find`, `metrics latest`).
 #: And plain lookups by id, scoped to one project, experiment or run, or paged
-#: (round 3, 2026-11-17; `paper details`, 2026-12-23):
+#: (round 3, 2026-11-17; `paper show`, 2026-12-23):
 #: `--query` on `dataset|source list` filters by text, not a search; `project contributors`
 #: reads unless `--add`/`--remove` (`READ_UNLESS_FLAGS`).
 #: Kept the daemon's for reading a whole inventory or graph, or hiding pages:
-#: `decision list`, `metrics latest`, `version list`, `project
-#: branches`, `dataset show`, `paper list`, `shared list`, `views data`.
+#: `decision list`, `metrics latest`, `experiment versions`, `project
+#: branches`, `dataset show`, `paper list`, `shared list`, `metrics view data`.
 DAEMON_PROFILE_TABLE_READS = _COMMAND_SETS["table_reads"]
 
 #: ...but never every page at once: `run list --all` walks every page and holds every
@@ -2397,7 +2468,7 @@ def daemon_profile_allows(args: "list[str]", session_id: "str | None" = None) ->
     if kind == "write" and carries_directed(args):
         return (True, matched)
     if kind is None and two in DAEMON_AGENT_WRITES:
-        return (True, "probe " + two)  # the removal of the agent's own (`pane rm`): cleanup, never classed a write
+        return (True, "probe " + two)  # the removal of the agent's own (`pane delete`): cleanup, never classed a write
     if matched[len("probe "):] in DAEMON_PROFILE_ALLOWED:
         return (True, matched)  # `pane push --pin` is `pin add` (WRITES_ALSO)
     return (daemon_allows_agent(matched), matched)
@@ -4605,7 +4676,7 @@ def _is_successor_starting(session_id: str, now: "float | None" = None) -> bool:
 #: `<sid>.waiting`: the runs of this chat that wait on this machine for its project (daemon-files-runs B4):
 #: `{"runs": [{"ref", "name", "queue", "op", "offline"?}]}`, `op` the name of the run's queued create in
 #: `<queue>/ops/`; `offline: true` for a `PROBE_MODE=offline` run's (only `probe sync` sends it, P25: no drain is
-#: asked for it, and `probe session home set` fixes the project into its create and drops it). The SDK adds one once
+#: asked for it, and `probe session project set` fixes the project into its create and drops it). The SDK adds one once
 #: the create is queued and the drain drops it when the run lands; an entry lives exactly as long as that op file:
 #: one whose op is gone (landed, dead-lettered, discarded) reads as gone, and the session prune keeps the list while
 #: one is queued. Its mtime is the hooks' fast path (D25).
