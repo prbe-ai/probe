@@ -13,7 +13,7 @@ write again; the server's `Idempotency-Key` store makes that replay a no-op.
                     │
                     └──────> failed      (4xx the retry cannot fix)
 
-`probe companion log | report | feedback` read and write this file directly
+`probe daemon log | report | feedback` read and write this file directly
 (the CLI cannot import the tap), so the format carries a version:
 `meta.format_version`. A reader that finds a version it does not know must
 refuse ("upgrade the CLI"), never guess; the writer never opens a file newer
@@ -29,7 +29,7 @@ kept beside what the model then decided (SHADOW: they never skip a call).
 `traces` (additive) keeps the exact conversation of every model round: the
 request the worker sent (system prompt, session facts, transcript view) and the
 answer or the error, zlib-compressed JSON, so nothing the daemon saw, asked or
-answered is invisible afterwards (`probe companion trace <cycle>`). Bounded per
+answered is invisible afterwards (`probe daemon trace <cycle>`). Bounded per
 session: TRACE_KEEP_SECONDS and TRACE_KEEP_BYTES, oldest first; an existing file
 gains both tables when a worker opens it.
 

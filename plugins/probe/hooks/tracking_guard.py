@@ -730,12 +730,20 @@ def _without_trailing_redirections(args: "list[str]") -> "list[str]":
     return args[:end]
 
 
+def _use_new_name(args: "list[str]") -> "list[str]":
+    """`args` with an old command name swapped for its new one, before anything judges them. A warm service can
+    still hold a marker from before the table: it knows the old names itself."""
+    resolve = getattr(_session_marker, "resolve_old_name", None)
+    return resolve(args).args if resolve else args
+
+
 def _probe_invocations(command: str, _depth: int = 0):
     """The args after `probe`, for every `probe` invocation in a shell line --
     behind env assignments, a shell keyword (`then`, `do`, `{`, `!`), a leading
     redirection (`>out`, `2>&1`), a wrapper (`command`, `env`, `nohup`,
     `timeout 30`, ...), as `python -m probe.cli`, or inside `bash -c "..."`;
-    without the redirections that end it (`_without_trailing_redirections`)."""
+    without the redirections that end it (`_without_trailing_redirections`), an
+    old command name as its new one (`_use_new_name`)."""
     quoted = _quotes_a_redirection(_strip_heredocs(command).replace("\\\n", ""))
     for tokens in _segments(command):
         index = 0
@@ -761,11 +769,11 @@ def _probe_invocations(command: str, _depth: int = 0):
         head = os.path.basename(tokens[index])
         if head == "probe":
             args = tokens[index + 1 :]
-            yield args if quoted else _without_trailing_redirections(args)
+            yield _use_new_name(args if quoted else _without_trailing_redirections(args))
         elif (_PYTHONS.match(head) and tokens[index + 1 : index + 2] == ["-m"]
               and tokens[index + 2 : index + 3] and tokens[index + 2] in _PROBE_MODULES):
             args = tokens[index + 3 :]
-            yield args if quoted else _without_trailing_redirections(args)
+            yield _use_new_name(args if quoted else _without_trailing_redirections(args))
         elif head in _SHELLS and _depth < 2 and "-c" in tokens[index + 1 :]:
             at = tokens.index("-c", index + 1)
             if at + 1 < len(tokens):
