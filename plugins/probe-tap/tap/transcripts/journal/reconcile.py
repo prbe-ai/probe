@@ -12,6 +12,7 @@ _RECEIPT_RANGE = ("batch_seq", "source_byte_end", "source_line_end", "event_end"
 #: this machine decided about the session, not where its stream stands.
 _KEPT_ON_REBASE = (
     "live_enabled", "finalize_requested", "custom_title", "ai_title", "title_sent", "title_tried_at",
+    "parent_session_id",
 )
 #: Where a session's stream stands: what `Journal._rebase_on_server` checks
 #: did not move while it asked the server.

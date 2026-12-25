@@ -32,6 +32,8 @@ _FIELDS = (
     "replaces_stream_id",
     # Only on that batch, and only `true`: the server keeps its copy (12-02 plan D2 = C); digested too.
     "keeps_previous",
+    # On every batch of a sub-agent's chat: the chat that started it (prbe-knowledge #771 digests it too).
+    "parent_session_id",
 )
 
 

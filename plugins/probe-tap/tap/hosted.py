@@ -104,15 +104,15 @@ class Controls:
 
 
 class _ThisThread(logging.Filter):
-    """This session's records: its recorder thread's, and its service link's."""
+    """This session's records: its recorder thread's, its service link's and its sub-agents'."""
 
     def __init__(self, ident: int, sid: str) -> None:
         super().__init__()
         self.ident = ident
-        self.link = f"probe-service-link-{sid[:12]}"
+        self.beside = (f"probe-service-link-{sid[:12]}", f"probe-subagents-{sid[:12]}")
 
     def filter(self, record: logging.LogRecord) -> bool:
-        return record.thread == self.ident or record.threadName == self.link
+        return record.thread == self.ident or record.threadName in self.beside
 
 
 def ending(session: dict) -> bool:

@@ -25,6 +25,8 @@ CONFLICT_RETRY_MIN_SECONDS = 60
 REBASE_COOLDOWN_SECONDS = 600
 CONFLICT_RETRY_MAX_SECONDS = 3600
 CONFLICT_RETRY_JITTER = 0.25
+#: What a server from before the sub-agents' door answers there.
+_NO_DOOR_STATUSES = (404, 405)
 
 
 def conflict_retry_seconds(refusals: int) -> float:
@@ -142,7 +144,10 @@ class DeliveryMixin:
             return False
         _require_safe_pending(body)
         self._upload_media(session_id, body, wire)
-        code, result = wire.post(body)
+        is_subagent = self._is_subagent(session_id)
+        code, result = wire.post_subagent(body) if is_subagent else wire.post(body)
+        if is_subagent and code in _NO_DOOR_STATUSES:
+            raise SubagentsNotTaken("the server has no door for sub-agents' chats yet")
         if deleted_response(code, result, session_id):
             raise SessionDeleted(session_id, newly=self.mark_deleted(session_id))
         if code != 202:
@@ -194,6 +199,8 @@ class DeliveryMixin:
         laptop change the server had not seen yet), which no later batch fixes.
         """
         state = self.get(session_id)
+        if state and state.get(PARENT_STATE):
+            return  # listed nowhere: no name
         title = state and (state.get("custom_title") or state.get("ai_title"))
         if not title:
             return
@@ -215,6 +222,15 @@ class DeliveryMixin:
             self.update(session_id, title_sent=title)
         else:
             self.update(session_id, title_tried_at=time.time())
+
+    def drop_staged(self, session_id: str) -> None:
+        """Take back the batch just staged, before anything of it was sent: its lines are read and judged again."""
+        with self.transaction():
+            self.conn.execute("DELETE FROM pending WHERE session_id=?", (session_id,))
+            self._drop_media(session_id)
+
+    def _is_subagent(self, session_id: str) -> bool:
+        return bool((self.get(session_id) or {}).get(PARENT_STATE))
 
     def _pending_digest(self, session_id: str) -> str | None:
         row = self.conn.execute(
@@ -274,11 +290,13 @@ class DeliveryMixin:
         if not isinstance(wait, dict) or wait.get("digest") != self._pending_digest(session_id):
             return 0.0
         return self._conflict_left(wait, time.time())
+from .ensure import PARENT_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .errors import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     DeliveryPending,
     ReconciliationRequired,
     RestartRefused,
     SessionDeleted,
+    SubagentsNotTaken,
     _request_failure,
     _retryable_status,
     deleted_response,

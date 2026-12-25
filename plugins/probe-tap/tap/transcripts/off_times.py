@@ -461,6 +461,36 @@ def find_anchor_ends(path: Path, anchors: list, size: int | None = None) -> list
     return [end if counts[index] == 1 else None for index, end in enumerate(ends)]
 
 
+class LineJudge:
+    """A file's lines in order, each judged off or not by `find_off_ranges`' rule. `memory`: what an earlier
+    judge of the same file knew where this one goes on (`get_memory`); None: a line naming no time is off
+    until one names one."""
+
+    def __init__(self, vouch: dict, memory: dict | None = None):
+        self._vouch = vouch
+        self._is_bounded = vouch.get("since") is not None or bool(vouch.get("stretches"))
+        memory = memory if isinstance(memory, dict) else {}
+        latest = memory.get("latest")
+        self._latest: float | None = float(latest) if type(latest) in (int, float) else None
+        self._is_timed_off = memory.get("off") is True  # the last timed line's verdict
+
+    def is_off(self, line: bytes, offset: int | None = None) -> bool:
+        moment = get_line_time(line)
+        if moment is not None:
+            self._latest = moment if self._latest is None else max(self._latest, moment)
+            self._is_timed_off = (is_time_off(moment, self._vouch, offset)
+                                  or is_time_off(self._latest, self._vouch, offset))
+            return self._is_timed_off
+        if self._latest is None:
+            return self._is_bounded
+        # Anchored or not: no time says where it falls, so its position lifts nothing.
+        return self._is_timed_off or is_time_off(self._latest, self._vouch, offset) or any(
+            s[1] is None or s[1] > self._latest for s in self._vouch.get("stretches") or ())
+
+    def get_memory(self) -> dict:
+        return {"latest": self._latest, "off": self._is_timed_off}
+
+
 def find_off_ranges(
     path: Path, stretches: list, since: float | None, anchor_ends: list | None = None, size: int | None = None,
 ) -> list[list]:
@@ -471,26 +501,13 @@ def find_off_ranges(
     stretch reaches past the latest one (it may have been written in it), anchored or not. A stretch with
     an anchor end (`find_anchor_ends`) holds a timed line up to it only by its unpadded times, and every
     line after it until `on_at`. Only the lines in the first `size` bytes (those a restart hashed)."""
-    vouch = get_vouch(since, stretches, anchor_ends)
-    is_bounded = since is not None or bool(stretches)
+    judge = LineJudge(get_vouch(since, stretches, anchor_ends))
     ranges: list[list] = []
-    latest: float | None = None
-    is_timed_off = False  # the last timed line's verdict
     with open_transcript(path) as handle:  # a pinned one: never a link or FIFO (`pinned`)
         for offset, line, length in _read_lines(handle):
             if size is not None and offset + length > size:
                 break
-            moment = get_line_time(line)
-            if moment is not None:
-                latest = moment if latest is None else max(latest, moment)
-                is_off = is_timed_off = is_time_off(moment, vouch, offset) or is_time_off(latest, vouch, offset)
-            elif latest is None:
-                is_off = is_bounded
-            else:
-                # Anchored or not: no time says where it falls, so its position lifts nothing.
-                is_off = is_timed_off or is_time_off(latest, vouch, offset) or any(
-                    s[1] is None or s[1] > latest for s in vouch.get("stretches") or ())
-            if is_off:
+            if judge.is_off(line, offset):
                 end = offset + length
                 if ranges and ranges[-1][1] == offset:
                     ranges[-1][1] = end

@@ -21,6 +21,8 @@ SNAPSHOT_FREE_RESERVE_BYTES = 100 * 1024 * 1024
 #: (an account switch, fixes-1107b T7): `[[from, to], ...]`. `stage` reads lines starting in them past as
 #: nothing, as it does an off stretch, so they stay in that team.
 CARRIED_GAPS_STATE = "carried_gaps"
+#: Where a sub-agent's chat keeps the chat that started it; named as the batch field it fills.
+PARENT_STATE = "parent_session_id"
 #: `get_rewrite_facts`' `failure`: the file ends before what was sent or staged, or its bytes differ.
 REWRITE_SHORTER = "shorter"
 REWRITE_CHANGED = "changed"
@@ -213,7 +215,9 @@ class EnsureMixin:
         sweep: bool = True,
         carried_history: dict | None = None,
         continue_server_stream: bool = False,
+        parent_session_id: str | None = None,
     ) -> dict:
+        """`parent_session_id`: this is a sub-agent's chat, started by that one (every batch names it)."""
         if (remote.get("customer_id"), remote.get("source"), remote.get("session_id")) != (
             self.customer_id,
             self.source,
@@ -377,6 +381,8 @@ class EnsureMixin:
                 if not historical:
                     # Signed in to this team again (A, B, A): what went to the other one meanwhile stays there.
                     self._update_carried_gaps(state, path)
+            if parent_session_id is not None:
+                state[PARENT_STATE] = parent_session_id
             if not historical:
                 state["live_enabled"] = True
                 state["finalize_requested"] = False

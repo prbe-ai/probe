@@ -73,6 +73,7 @@ from tap import (
     record_client,
     service_link,
     sources,
+    subagents,
 )
 from tap import config as cfg
 from tap import owner as session_owner
@@ -968,6 +969,7 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
             # A pinned transcript (a fenced caller's) is still the file the service accepted.
             pinned.check_pinned(c.transcript_path)
             stopping = _shutdown_observed(c)
+            subagents.note_chat_pass(c.session_id)  # its sub-agents' uploads give way to it (`poke`: it is over)
             if looped:
                 # Still here a pass later (ingestion off, the server unreachable):
                 # this recorder did not step back for another one.
@@ -1313,8 +1315,10 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
             if c.session_id in deleted and not _holds_claim(journal, c.session_id):
                 _publish_waiting(c, WAITING_DELETED)
             if stopping:
+                _poke_subagents(c, journal, is_last=True)  # hosted, their thread goes on after this chat's
                 return 0
             companion.claimed()  # a pass done: this recorder keeps the session
+            _poke_subagents(c, journal)
             tick += 1
             owner = session_owner.state(c.session_id)
             if owner is session_owner.OwnerState.GONE:
@@ -1394,6 +1398,7 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                     recorder.look()
                 if slept % COMPANION_POLL_SECONDS == 0:
                     companion.poll()
+                    _poke_subagents(c, journal)
     finally:
         # Ask the daemon worker to finish. It runs its own bounded final cycle in
         # its own process group; FINALIZE below never waits on it. Paused (the
@@ -1409,6 +1414,20 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
         _publish_waiting(c, None)
         if journal is not None:
             journal.close()
+
+
+def _poke_subagents(c: cfg.WatchConfig, journal: Journal | None, *, is_last: bool = False) -> None:
+    """Their own thread sends the chats of the captured chats' sub-agents (`tap/subagents`)."""
+    if journal is None:
+        return
+    base_url, source = journal.base_url, journal.source
+
+    def should_stop() -> bool:
+        return (_paused(c) or cfg.killswitch_active() or _is_credential_replaced(c)
+                or not killswitch.is_ingestion_enabled(token=c.token, base_url=base_url)[0])
+
+    subagents.poke(journal.directory, source, c.session_id,
+                   lambda: Wire(base_url, c.token, source), should_stop, is_last=is_last)
 
 
 def _is_credential_replaced(c: cfg.WatchConfig) -> bool:

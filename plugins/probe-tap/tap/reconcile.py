@@ -37,9 +37,13 @@ file_offsets" would have uploaded all of it. A file qualifies only when:
     that session and therefore that the session started while capture was
     enabled. This is what readmits (2)'s late-materialising fork file.
 
-Everything else is pre-install history or a subagent sidechain transcript
-(`agent-*.jsonl`, which never gets a SessionStart of its own and which the tap
-has never captured). Adopting those would be a scope change — new categories of
+A subagent's transcript (`agent-*.jsonl`) is never adopted here: it gets no
+SessionStart of its own, so neither proof can exist for it. What its chat's own
+capture allows is sent by `tap/subagents`, with a thread and a budget of its own
+(tap/subagents/DESIGN.md).
+
+Everything else is pre-install history, a subagent's of a chat that was never
+captured included. Adopting it would be a scope change — new categories of
 data shipped without the user asking — not a reliability fix; the CLI's
 transcript import lane (`probe wizard` → Import existing work → past sessions)
 owns that consent, and it ships exactly the COMPLEMENT of this eligibility
@@ -229,9 +233,7 @@ def session_id_for(path: Path) -> str | None:
     trustworthy — same strategy, two different filename shapes
     (rollout-<ts>-<uuid>.jsonl vs <ts>_<uuid>.jsonl), which is why this
     dispatches on the strategy rather than on source_id directly. `agent-*.jsonl`
-    is a subagent sidechain: it never gets a SessionStart, the tap has never
-    captured one, and picking them up here would silently widen what the
-    plugin ships.
+    is a subagent's: `tap/subagents` sends it, only while its chat is captured.
     """
     stem = path.stem
     if stem.startswith("agent-"):
@@ -295,14 +297,14 @@ def find_gaps(storage: Storage, *, now: int, horizon_s: int | None = None) -> li
     logged = _logged_sessions()
     gaps: list[Gap] = []
     for path in candidates:
+        session_id = session_id_for(path)
+        if not session_id:
+            continue  # before the stat: a busy machine holds thousands of sub-agents' files
         try:
             st = path.stat()
         except OSError:
             continue
         if not st.st_size:
-            continue
-        session_id = session_id_for(path)
-        if not session_id:
             continue
         if capture_gate.verdict(session_id).blocked:
             # Probe is off for it (or an off stretch of it is still open):

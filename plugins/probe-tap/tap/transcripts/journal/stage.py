@@ -9,6 +9,7 @@ from pathlib import Path
 from .. import capture_gate, off_times
 from ..sanitizers.claude_code import call_models
 from ..transcripts import nesting_exceeds
+from ..off_times import LineJudge
 from ..pinned import open_transcript
 MEDIA_SPOOL_CAP_BYTES = 512 * 1024 * 1024
 
@@ -29,8 +30,12 @@ class StageMixin:
         require_no_pending: bool = False,
         expected_history: tuple[int, str] | None = None,
         pasted_images: bool = False,
+        parent_vouch: dict | None = None,
     ) -> bytes | None:
         """Reserve the session's next batch, or return the one still pending.
+
+        `parent_vouch`: a sub-agent's chat (`PARENT_STATE`) takes on none without it: when Probe was on for the
+        chat that started it (`off_times.get_vouch`), so its lines from an off time go as nothing.
 
         `pasted_images`: this machine lets images the researcher pasted be
         uploaded (the tap reads `defaults.pasted_images` in the Probe config
@@ -57,7 +62,12 @@ class StageMixin:
                 return pending
             # Probe off: nothing new while the switch reads `off` (or an off
             # stretch is still open); the lines of its stretches go as nothing.
-            gate = capture_gate.verdict(session_id)
+            parent = state.get(PARENT_STATE)
+            if parent is not None and parent_vouch is None:
+                return None  # when its parent was off is not known here: nothing new of it
+            # A sub-agent has no switch of its own: its caller asked its parent's, and `judge` leaves lines out.
+            judge = LineJudge(parent_vouch, _get_judge_memory(state)) if parent is not None else None
+            gate = capture_gate.verdict(session_id) if parent is None else capture_gate.Verdict(False, [])
             if gate.blocked or is_restart_refused(state):
                 return None  # (or the server refused its restart: none is sent until the next one)
             historic = bool(state.get("snapshot_path") and not state.get("historical_complete"))
@@ -131,7 +141,7 @@ class StageMixin:
             models = _resume_call_models(state, path, sanitize, markers, end) if markers else None
             models_at_start = models.snapshot() if models is not None else None
             kept_models: list[dict | None] = []
-            kept_offs: list[bool] = []  # per packed line: the last timed line's verdict after it
+            kept_offs: list = []  # per packed line: the last timed line's verdict after it (`judge`: its memory)
             inherited_before = _get_inherited_view(state)
             end, event_no, lines, records = self._read_batch_lines(
                 end=end, event_no=event_no, events=events, extract=extract, historic=historic,
@@ -139,7 +149,7 @@ class StageMixin:
                 max_body_bytes=max_body_bytes, models=models, module=module, path=path,
                 read_inherited_end=_get_inherited_end_reader(self.source), read_title=read_title, records=records, room=room, sanitize=sanitize,
                 send_events=send_events, size=size, skip=skip, solo_limit=solo_limit, spool=spool,
-                state=state, version=version,
+                state=state, version=version, judge=judge,
             )
             scanned = get_restart_scanned(state)
             if scanned is not None and state["source_byte_end"] < scanned[0] and \
@@ -188,6 +198,8 @@ class StageMixin:
                 if historic:
                     body["snapshot_byte_end"] = state["historical_end"]
                     body["snapshot_sha256"] = state["historical_hash"]
+                if parent is not None:
+                    body[PARENT_STATE] = parent  # every batch: one without it would be listed as a chat of its own
                 add_replaced_stream(state, body)
                 if module is None:
                     if not final:
@@ -260,7 +272,11 @@ class StageMixin:
                     "at": end,
                     "models": kept_models[-1] if kept_models else models_at_start,
                 }
-            if events and not historical_only:
+            if judge is not None and kept_offs:
+                # The memory it began with is kept beside it: this batch may be taken back (`drop_staged`).
+                state[JUDGE_STATE] = {"at": end, **kept_offs[-1], "before": _get_judge_memory(state)}
+            # A sub-agent's hidden values are told to nobody: no chat could ask for them to be shown.
+            if events and not historical_only and parent is None:
                 record_hidden_values(session_id, state, path, events, saved,
                                      [(mark.events, mark.end) for mark in marks], sanitize,
                                      lambda: find_root_chat(session_id, path, self.source, self._find_path))
@@ -279,7 +295,7 @@ class StageMixin:
     def _read_batch_lines(
         self, *, end, event_no, events, extract, get_ordinal, historic, kept_models, kept_offs, lines,
         marks, max_body_bytes, models, module, path, read_inherited_end, read_title, records, room, sanitize,
-        send_events, size, skip, solo_limit, spool, state, version,
+        send_events, size, skip, solo_limit, spool, state, version, judge=None,
     ):
         """Read the transcript from the cursor into this batch: its events, until the batch is full.
         Returns (end, event_no, lines, records) where the read stopped."""
@@ -315,6 +331,8 @@ class StageMixin:
                             )
                         break  # still being written: read it whole next pass
                     retained = [] if skipped else [oversize_line_event(length)]
+                    if judge is not None and judge.is_off(raw, end):
+                        retained = []
                     timed_off = timed_off or vouch is not None  # its time is not read: the lines after it are held
                 else:
                     if not raw:
@@ -335,6 +353,8 @@ class StageMixin:
                         else:
                             is_off = in_gap or off_times.is_time_off(moment, vouch, end)
                             skipped, timed_off = skipped or is_off, is_off
+                    if judge is not None:
+                        skipped = judge.is_off(raw, end) or skipped
                     line = None
                     try:
                         if skipped:
@@ -413,11 +433,13 @@ class StageMixin:
                     # One copy per change, shared by the lines after it: never one per line.
                     seen_version, seen = models.version, models.snapshot()
                 kept_models.append(seen)
-                kept_offs.append(timed_off)
+                kept_offs.append(timed_off if judge is None else judge.get_memory())
                 # Bound reads even when the sanitizer drops everything.
                 if end - state["source_byte_end"] >= 4 * 1024 * 1024:
                     break
         return end, event_no, lines, records
+#: Where a sub-agent's state keeps what its line judge knew at byte "at" (`LineJudge.get_memory`).
+JUDGE_STATE = "line_judge"
 #: Where a session's state keeps the line its own records start at (`_load_inherited_end`).
 INHERITED_END_STATE = "inherited_end"
 #: The stream it was read for: a restart's new stream reads its file's header again (tap 0.10.105).
@@ -459,6 +481,15 @@ def _load_inherited_end(state: dict, handle, read_inherited_end, get_ordinal, cu
     if end and cursor:
         _backfill_inherited_anchor(state, handle, end, cursor, get_ordinal)
     return end
+
+
+def _get_judge_memory(state: dict) -> dict | None:
+    """What the line judge knew where the next batch starts; None when it was kept for another place."""
+    memory = state.get(JUDGE_STATE)
+    for kept in (memory, memory.get("before")) if isinstance(memory, dict) else ():
+        if isinstance(kept, dict) and kept.get("at") == state["source_byte_end"]:
+            return {key: value for key, value in kept.items() if key != "before"}
+    return None
 
 
 def _is_prefix_held(handle, state: dict) -> bool:
@@ -529,7 +560,7 @@ def _get_line_number(raw: bytes, line_no: int, get_ordinal) -> int:
     return line_no if get_ordinal is None else get_ordinal(raw, line_no)
 
 
-from .ensure import CARRIED_GAPS_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .ensure import CARRIED_GAPS_STATE, PARENT_STATE  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .errors import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     DeliveryPending,
     ReconciliationRequired,

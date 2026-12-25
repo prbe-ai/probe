@@ -116,6 +116,10 @@ class SessionDeleted(DeliveryPending):
         self.newly = newly
 
 
+class SubagentsNotTaken(DeliveryPending):
+    """This server has no door for sub-agents' chats (one older than it): the batch stays, nothing of it was read."""
+
+
 def deleted_response(code: int, body: object, session_id: str | None = None) -> bool:
     """Whether an HTTP answer is the server's final 'this session was deleted'.
 

@@ -245,6 +245,11 @@ class Wire:
     def post(self, body: bytes) -> tuple[int, dict]:
         return self._request(f"/ingest/v1/sessions/{_route(self.source)}", body)
 
+    def post_subagent(self, body: bytes) -> tuple[int, dict]:
+        """A sub-agent's batch, at its own door: a server older than the door answers 404, where the main
+        one would drop `parent_session_id` and list the chat as the researcher's."""
+        return self._request(f"/ingest/v1/sessions/{_route(self.source)}/subagents", body)
+
     def title(self, session_id: str, title: str) -> tuple[int, dict]:
         """Tell the gateway the name the agent gave this session (research-os
         `capture_session_title`): `{"status": "ok"}`."""
