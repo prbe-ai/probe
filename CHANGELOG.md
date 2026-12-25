@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.988.0
+
+- **`probe outbox drain` no longer ends with exit 0 while a killed job's output files are only on that machine.** When a whole container is killed, nothing is left running to pick up the files the job had written. The command now picks them up itself, sends them and waits for them, so a pod can stop right after exit 0. If some are not picked up in time it ends with exit 2, says how many, and says to run it again. If the files are in a folder of another container, it leaves them alone and says to run the command where the job ran. A file Probe refuses, and a run given by its name, no longer end with exit 0 either. If the job was killed before Probe had a list of its files, it says once which folder to look in, because nobody can tell which files are the job's. It also keeps trying while the network is away instead of giving up after a few seconds, says why whenever it leaves something behind, and `--all --json` no longer lists an error when everything was sent.
+- **An output file with a very long name no longer keeps the other files of the run from being saved.** From about 210 bytes on, one such name stopped output capture for the whole folder. Names as long as the file system takes now go up like any other.
+
 ## 0.987.0
 
 - No user-facing changes.
