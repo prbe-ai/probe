@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.994.0
+
+- **`probe outbox drain` finds the files of a killed pod.** A job killed before its output files were sent leaves them on
+  its volume. A new pod on that volume has another host name, and there the command said `0 remaining` with exit 0 while
+  the files were never sent. It now sends them. If it cannot see them, it ends with exit 2 and names the host to run it
+  on. Live jobs of other machines that share the home are left alone.
+- **Files queued on a dead machine's own disk are sent again.** With a home on network storage each machine keeps its
+  outbox on its own disk, and files that waited there counted as sent. `probe outbox drain` now asks Probe's server which
+  of them it has and sends the others from the output folder. If it cannot, it ends with exit 2 and names the machine.
+- **No more 10 minutes of waiting for a process that is gone.** When the process that picks up a killed job's files was
+  killed too, `probe outbox drain --run` waited 10 minutes. It now goes on at once, and so do the machine's next run and
+  Probe's background watcher.
+- **`probe run check` names missing output files after a network failure too.** The note that a killed job's files are not
+  all stored was lost when the network was down at that moment. It now waits in the outbox like the run's other writes.
+- **`probe outbox drain` says when Probe's server cannot be reached**, in place of waiting for "another Probe process".
+- **A chat's recorder no longer waits for a busy database it did not need to change.** Tap 0.10.117: when it still cannot use its local storage, its status names the database's error (for example `SQLITE_BUSY`), and it tries again in 5 seconds instead of a minute. Two recorders creating that storage at the same moment both start.
+- **A run now shows what Probe flagged on it.** `probe run get` and the MCP's run read list the newest flags: a crash, an
+  interruption, hung samples, a loss spike, a metric outside its range. Each has its kind in plain words, one sentence and
+  when it happened. They also show the metric ranges set with `probe run expect` or `probe.expect`. A flag means Probe
+  recorded it, not that an email was sent.
+- **The Probe daemon reads the start, the end or the middle of a chat in one step.** `probe daemon session open --last 10`, `--first 10`, and `open EVENT --around 5`. Pages count from 1, as search pages do.
+- **Chat search says how much it found.** `20 of 57 matches. More: --page 2`, and when no message has every word it shows the messages that have some of them.
+- **The end of a saved chat takes one read.** The MCP `entity` view `transcript` takes `last_lines`.
+
+### Fixed
+
+- The part of the daemon that records no longer sees, in the list of turns or by opening a turn, that a chat went on while Probe was in `read` mode.
+
 ## 0.993.0
 
 - **Antigravity CLI Probe status line aligns flush-left.** Standalone Antigravity CLI installs now strip Probe's 2-space join indent so `●` aligns directly underneath `? for shortcuts` instead of indenting two extra spaces; chained status lines keep the 2-space gap after the user's command. Existing standalone installs update automatically.
