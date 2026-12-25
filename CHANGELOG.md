@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.989.0
+
+- **`log()` is many times faster, for everyone.** Each `log()` call of plain numbers now adds one line to one file, where it used to open, rename and lock several. A background thread of your run sends the lines, once each and in order; `finish()` still waits for all of them, and a killed process loses none. Set `PROBE_ROW_LOG=0` to go back, even while a job runs (`os.environ`): it holds from the next `log()`, and nothing already logged is lost. Network disks, Windows, and clients that send at once or redact keep the way they had.
+- **The Probe daemon's record of its own work reaches your team whole.** A step over 900 KB was cut before it was sent; one
+  up to 16 MB now goes complete. A record over 256 MB goes on in a next file instead of stopping. A record not sent yet,
+  such as one from a laptop that was off for weeks, is sent when Probe runs again, and is deleted from the computer after
+  30 days only once it is sent. One that can never be sent (uploads turned off, another account's) still goes after 30 days.
+
 ## 0.988.0
 
 - **`probe outbox drain` no longer ends with exit 0 while a killed job's output files are only on that machine.** When a whole container is killed, nothing is left running to pick up the files the job had written. The command now picks them up itself, sends them and waits for them, so a pod can stop right after exit 0. If some are not picked up in time it ends with exit 2, says how many, and says to run it again. If the files are in a folder of another container, it leaves them alone and says to run the command where the job ran. A file Probe refuses, and a run given by its name, no longer end with exit 0 either. If the job was killed before Probe had a list of its files, it says once which folder to look in, because nobody can tell which files are the job's. It also keeps trying while the network is away instead of giving up after a few seconds, says why whenever it leaves something behind, and `--all --json` no longer lists an error when everything was sent.
