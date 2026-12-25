@@ -10,6 +10,7 @@ per session), the environment the service is given, and the fallback to
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import os
 import sqlite3
@@ -24,10 +25,11 @@ from uuid import uuid4
 import pytest
 
 from tap import config as cfg
-from tap import hosted, record_client, threadenv
+from tap import handback, hosted, record_client, threadenv
 from tap import main as tapmain
 from tap import start as tap_start
 from tap.transcripts.journal import DeliveryPending, Journal, ReconciliationRequired, SessionDeleted
+from tap.transcripts.journal import journal as journal_module
 from tests.test_durable_runtime import _hosted, setup  # noqa: F401 -- the fixture
 
 # -- one environment per thread ---------------------------------------------------
@@ -487,6 +489,169 @@ def test_a_local_failure_at_the_claim_says_local_storage_not_the_server(setup, m
     tapmain._run_durable_loop(config, storage)
     assert waited[0] == {"text": f"{hosted.WAITING_LOCAL} ({type(error).__name__})", "other": None}
     assert waited[-1] is None
+
+
+@pytest.mark.parametrize("setup", ["hosted", "watch"], indirect=True)
+def test_a_locked_journal_names_the_database_error_and_is_tried_again_soon(setup, monkeypatch):
+    """Another process holds the lock past the wait: the reason is SQLite's own name for it, no path or
+    message, and the claim comes SOON_S later, not at the next minute."""
+    config, storage, wire = setup
+    config.active_interval_s, config.idle_interval_s = 60, 300
+    waited, slept = [], []
+    config.waiting = waited.append
+    monkeypatch.setattr(journal_module, "LOCK_WAIT_S", 0.05)
+    made = Journal(wire.base_url, "synthetic", wire.source)
+    made.close()
+    made.db_path.unlink()
+    holder = sqlite3.connect(made.db_path, isolation_level=None, check_same_thread=False)
+    holder.execute("PRAGMA journal_mode=WAL")
+    holder.execute("BEGIN IMMEDIATE")
+
+    def sleep(seconds):
+        slept.append(seconds)
+        if holder.in_transaction:
+            holder.execute("ROLLBACK")
+        if waited[-1] is None:
+            _stop_loop(config)
+
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    try:
+        assert tapmain._run_durable_loop(config, storage) == 0
+    finally:
+        holder.close()
+    assert waited[0] == {"text": f"{hosted.WAITING_LOCAL} (SQLITE_BUSY)", "other": None}
+    assert waited[1] is None and wire.accepted, "the next pass claimed it and recorded"
+    assert sum(slept) <= handback.SOON_S + 1
+
+
+@pytest.mark.parametrize("setup", ["hosted", "watch"], indirect=True)
+@pytest.mark.parametrize("is_resumed", [False, True], ids=["new-chat", "resumed-chat"])
+def test_a_journal_that_opens_but_takes_no_write_is_a_failed_claim_too(setup, monkeypatch, is_resumed):
+    """An up-to-date journal opens under another process's lock, and its first write fails: the claim is let
+    go of, the reason said, and the next try SOON_S later takes the claim again before it sends anything."""
+    config, storage, wire = setup
+    config.active_interval_s, config.idle_interval_s = 60, 300
+    said, slept, held = [], [], []
+    config.waiting = lambda reason: said.append(reason and reason["text"])
+    config.claimed = lambda folder: said.append("claimed" if folder else "let go")
+    monkeypatch.setattr(journal_module, "LOCK_WAIT_S", 0.05)
+    made = Journal(wire.base_url, "synthetic", wire.source)
+    if is_resumed:
+        made.ensure(config.session_id, config.transcript_path, wire.receipts(config.session_id), historical=False,
+                    cwd=str(config.cwd))
+    made.close()
+    holder = sqlite3.connect(made.db_path, isolation_level=None, check_same_thread=False)
+    holder.execute("BEGIN IMMEDIATE")
+    post = wire.post
+
+    def post_while_held(body):
+        other = Journal(wire.base_url, "synthetic", wire.source)
+        held.append(not other.claim_live(config.session_id))
+        other.close()
+        return post(body)
+
+    def sleep(seconds):
+        slept.append(seconds)
+        if holder.in_transaction:
+            holder.execute("ROLLBACK")
+        if wire.accepted or sum(slept) > 1000:
+            _stop_loop(config)
+
+    monkeypatch.setattr(wire, "post", post_while_held)
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    try:
+        assert tapmain._run_durable_loop(config, storage) == 0
+    finally:
+        holder.close()
+    assert said[:5] == ["claimed", None, "let go", f"{hosted.WAITING_LOCAL} (SQLITE_BUSY)", "claimed"]
+    assert held and all(held), "nothing is sent without the claim"
+    assert sum(slept) <= handback.SOON_S + 1
+
+
+@pytest.mark.parametrize("setup", ["watch"], indirect=True)
+def test_a_chat_that_ends_off_after_its_write_was_refused_is_still_finished(setup, monkeypatch):
+    """The claim was let go of, but the ending pass still sends what was recorded while on, and finalizes it."""
+    config, storage, wire = setup
+    ended, ensure = [], Journal.ensure
+
+    def refused_at_first(self, *args, **kwargs):
+        if not ended:
+            raise sqlite3.OperationalError("database is locked")
+        return ensure(self, *args, **kwargs)
+
+    def sleep(_seconds):
+        ended.append(True)  # Probe goes off and the chat ends before the next try
+        _stop_loop(config)
+
+    monkeypatch.setattr(Journal, "ensure", refused_at_first)
+    monkeypatch.setenv("XDG_STATE_HOME", str(config.cwd / "state"))  # where its off stretch is written
+    monkeypatch.setattr(tapmain.capture_gate, "is_off", lambda _sid: bool(ended))
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    sent = [json.loads(body) for body in wire.accepted.values()]
+    assert "turn 2" in json.dumps(sent) and sent[-1]["finalize"] is True
+
+
+@pytest.mark.parametrize("setup", ["hosted", "watch"], indirect=True)
+def test_a_chat_deleted_after_its_write_was_refused_is_dropped_and_the_others_go_on(setup, monkeypatch):
+    config, storage, wire = setup
+    other = config.transcript_path.with_name(f"{uuid4()}.jsonl")
+    other.write_text(config.transcript_path.read_text().replace(config.session_id, other.stem))
+    made = Journal(wire.base_url, "synthetic", wire.source)
+    for path in (config.transcript_path, other):
+        made.ensure(path.stem, path, wire.receipts(path.stem), historical=False, cwd=str(config.cwd))
+    made.stage(config.session_id, cwd=config.cwd)
+    made.close()
+    refused, passes, receipts = [], [], wire.receipts
+
+    def refuse(self, *_args, **_kwargs):
+        refused.append(1)
+        raise sqlite3.OperationalError("database is locked")
+
+    def deleted_later(session_id, **page):
+        if session_id == config.session_id and refused:
+            raise SessionDeleted(session_id)
+        return receipts(session_id, **page)
+
+    def sleep(_seconds):
+        passes.append(1)
+        if wire.accepted or len(passes) > 1000:
+            _stop_loop(config)
+
+    monkeypatch.setattr(Journal, "ensure", refuse)
+    monkeypatch.setattr(wire, "receipts", deleted_later)
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    assert tapmain._run_durable_loop(config, storage) == 0
+    after = Journal(wire.base_url, "synthetic", wire.source)
+    assert after.is_deleted(config.session_id) and after.pending(config.session_id) is None
+    after.close()
+    assert {session_id for session_id, _seq in wire.accepted} == {other.stem}
+
+
+@pytest.mark.parametrize("setup", ["hosted", "watch"], indirect=True)
+def test_storage_that_stays_broken_is_tried_soon_only_for_a_while(setup, monkeypatch):
+    config, storage, _wire = setup
+    config.active_interval_s, config.idle_interval_s = 60, 300
+    now, tries = [0.0], []
+
+    def fail(*_args, **_kwargs):
+        tries.append(now[0])
+        raise sqlite3.OperationalError("unable to open database file")
+
+    def sleep(seconds):
+        now[0] += seconds
+        if now[0] > handback.SOON_FOR_S + 1000:
+            _stop_loop(config)
+
+    monkeypatch.setattr(tapmain, "Journal", fail)
+    # Its `lsof` is waited for with the same `time.sleep`, which would move this clock.
+    monkeypatch.setattr(tapmain, "_transcript_has_active_reader", lambda _path: None)
+    monkeypatch.setattr(tapmain.time, "sleep", sleep)
+    tapmain._run_durable_loop(config, storage)
+    gaps = [later - earlier for earlier, later in itertools.pairwise(tries)]
+    soon = int(handback.SOON_FOR_S / handback.SOON_S)
+    assert gaps[:soon] == [handback.SOON_S] * soon
+    assert gaps[soon:soon + 3] == [60, 300, 300], "then the cadence it always had"
 
 
 @pytest.mark.parametrize("setup", ["hosted", "watch"], indirect=True)

@@ -938,6 +938,8 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
     # theirs: {session: the file's (device, inode)} (`_prove_source`).
     proven: dict[str, tuple[int, int]] = {}
     empty_ticks = 0
+    # Passes in a row whose claim failed on this machine's storage (`_is_storage_retried_soon`).
+    storage_failures = 0
     # The Probe daemon worker rides this process's lifecycle as a child; see
     # companion_supervisor.py. Polled every tick and every few seconds of the
     # sleep, so switching to `daemon` mid-session starts it within seconds.
@@ -1055,14 +1057,22 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                         _publish_claim(c, str(journal.directory))
                         _publish_waiting(c, None)
                     identity_ok, mismatched = True, False
-                    journal.ensure(
-                        c.session_id,
-                        c.transcript_path,
-                        remote or wire.receipts(c.session_id),
-                        historical=False,
-                        provenance=provenance,
-                        cwd=str(c.cwd),
-                    )
+                    try:
+                        journal.ensure(
+                            c.session_id,
+                            c.transcript_path,
+                            remote or wire.receipts(c.session_id),
+                            historical=False,
+                            provenance=provenance,
+                            cwd=str(c.cwd),
+                        )
+                    except sqlite3.Error:
+                        # The journal opened but takes no write (another process's lock, a full disk): nothing
+                        # is recorded, so the claim is let go of, as when the journal does not open.
+                        claiming, identity_ok = WAITING_LOCAL, False
+                        journal.release_live(c.session_id)
+                        _publish_claim(c, None)
+                        raise
                     if parked is not None:  # its file holds what was sent again (another process restarted it)
                         parked = _update_parked(c, c.session_id, None, None, rewritten, parked)
                 if journal is None:
@@ -1340,10 +1350,14 @@ def _run_durable_loop(c: cfg.WatchConfig, storage: Storage, *, offer: handback.H
                 elif reader is False and seen_reader and not _goes_on(c, "no process reads its transcript", carried):
                     c.shutdown_sentinel.touch()
                     continue
-            empty_ticks = 0 if sent_bytes else empty_ticks + 1
-            cadence = (
-                c.idle_interval_s if empty_ticks >= IDLE_THRESHOLD_TICKS else c.active_interval_s
-            )
+            storage_failures = storage_failures + 1 if claiming == WAITING_LOCAL else 0
+            if _is_storage_retried_soon(storage_failures):
+                cadence = min(c.active_interval_s, handback.SOON_S)
+            else:
+                empty_ticks = 0 if sent_bytes else empty_ticks + 1
+                cadence = (
+                    c.idle_interval_s if empty_ticks >= IDLE_THRESHOLD_TICKS else c.active_interval_s
+                )
             # Nothing is offered to the service before the transcript proves
             # whose it is, and a session just started has no line yet: while
             # the watcher is young its transcript is looked at every SOON_S,
@@ -1457,14 +1471,22 @@ def _holds_claim(journal: Journal | None, session_id: str) -> bool:
     return journal is not None and journal.holds_live(session_id)
 
 
+def _is_storage_retried_soon(failures: int) -> bool:
+    """Is a claim that failed `failures` times in a row on this machine's storage tried again in
+    SOON_S? For SOON_FOR_S only: another process's lock is gone in seconds, a full disk is not,
+    and each try asks the server for the receipts."""
+    return 0 < failures <= handback.SOON_FOR_S / handback.SOON_S
+
+
 def _say_why_unclaimed(exc: BaseException, claiming: str | None) -> str | None:
     """Why a pass that failed holding no claim waits, by the claim step that failed (`claiming`: the
-    error's class cannot say, as a journal version this tap cannot read raises the server's); None
+    error's class cannot say, as a journal version this tap cannot read raises the server's); this
+    machine's names SQLite's own error (`SQLITE_BUSY`), never its message; None
     when it failed outside one, so nothing stale stays (a transcript that names no chat now)."""
     if claiming == WAITING_SERVER:
         return f"{WAITING_SERVER} ({_safe_detail(exc)})"
     if claiming == WAITING_LOCAL:
-        return f"{WAITING_LOCAL} ({type(exc).__name__})"
+        return f"{WAITING_LOCAL} ({getattr(exc, 'sqlite_errorname', type(exc).__name__)})"
     return None
 
 

@@ -14,6 +14,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import sqlite3
+import subprocess
+import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -673,3 +678,95 @@ def test_a_source_rewritten_inside_the_batch_stays_rewritten(session, other):
     with pytest.raises(sj.SourceRewritten):
         journal.reconcile_pending(sid, server)
     assert journal.pending(sid) == body
+
+
+# -- opening beside other processes -------------------------------------------------
+
+_HOLD_THE_WRITE_LOCK = """
+import sqlite3, sys
+conn = sqlite3.connect(sys.argv[1], isolation_level=None)
+conn.execute("BEGIN IMMEDIATE")
+print("held", flush=True)
+sys.stdin.read()
+"""
+
+
+def _open(tmp_path: Path) -> Journal:
+    return Journal(Server.base_url, "synthetic", Server.source, directory=tmp_path)
+
+
+def _tables(conn: sqlite3.Connection) -> set[str]:
+    return {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def test_a_journal_opens_while_another_process_holds_the_write_lock(tmp_path, monkeypatch):
+    """Opening one that is up to date writes nothing, so it waits for no lock."""
+    monkeypatch.setattr(sj.journal, "LOCK_WAIT_S", 0.1)
+    made = _open(tmp_path)
+    made.close()
+    holder = subprocess.Popen([sys.executable, "-c", _HOLD_THE_WRITE_LOCK, str(made.db_path)],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline() == "held\n"
+        again = _open(tmp_path)
+        assert again.sessions() == []
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            again.conn.execute("BEGIN IMMEDIATE")  # the lock was held all along
+        again.close()
+    finally:
+        holder.communicate()
+
+
+def test_a_new_journal_gets_its_version_and_an_older_one_the_table_it_lacks(tmp_path):
+    journal = _open(tmp_path)
+    assert journal.conn.execute("PRAGMA user_version").fetchone() == (2,)
+    tables = _tables(journal.conn)
+    journal.conn.execute("DROP TABLE media")  # as a tap before pasted images left it, at the same version
+    journal.close()
+    journal = _open(tmp_path)
+    assert "media" in tables and _tables(journal.conn) == tables
+    journal.close()
+
+
+def test_a_journal_another_process_is_creating_opens_once_that_one_is_done(tmp_path):
+    """SQLite waits for no lock when a new file switches to WAL: two processes creating it at once failed one."""
+    made = _open(tmp_path)
+    made.close()
+    made.db_path.unlink()
+    other = sqlite3.connect(made.db_path, isolation_level=None, check_same_thread=False)
+    other.execute("BEGIN IMMEDIATE")
+    release = threading.Timer(0.3, other.execute, ("COMMIT",))
+    release.start()
+    try:
+        journal = _open(tmp_path)
+        assert journal.conn.execute("PRAGMA journal_mode").fetchone() == ("wal",)
+        assert journal.conn.execute("PRAGMA user_version").fetchone() == (2,)
+        journal.close()
+    finally:
+        release.join()
+        other.close()
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="a file's mode stops no write there")
+@pytest.mark.parametrize("is_open_elsewhere", [False, True])
+@pytest.mark.parametrize("suffixes", [("",), ("-shm",), ("", "-wal", "-shm")])
+def test_a_journal_whose_files_were_made_read_only_takes_writes_again(tmp_path, suffixes, is_open_elsewhere):
+    """SQLite keeps a file it opened read-only so in the whole process: their modes are set before the open."""
+    made = _open(tmp_path)
+    holder = subprocess.Popen([sys.executable, "-c", _HOLD_THE_WRITE_LOCK.replace("BEGIN IMMEDIATE", "SELECT * FROM media"),
+                               str(made.db_path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline() == "held\n"
+        made.close()  # the other process still has it open: its -wal and -shm stay
+        for suffix in suffixes:
+            os.chmod(f"{made.db_path}{suffix}", 0o400)
+        if not is_open_elsewhere:
+            holder.kill()
+            holder.wait()  # without closing it: the files stay as they are
+        again = _open(tmp_path)
+        with again.transaction():
+            again._save({"session_id": "a"})
+        again.close()
+    finally:
+        holder.kill()
+        holder.communicate()

@@ -57,6 +57,7 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import time
 import uuid
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -74,6 +75,12 @@ from .stream_protocols.fragments import FragmentBuilderMixin, _FRAGMENT_SESSIONS
 #: receipts these are (the Probe service, `probe.service.receipts`).
 DESTINATION_NAME = "destination.json"
 DEFAULT_CAP_BYTES = 100 * 1024 * 1024
+#: How long a write waits for another process's lock on the journal.
+LOCK_WAIT_S = 5.0
+#: The journal format this tap reads and writes (`PRAGMA user_version`; 0: a new file).
+#: Still 2: taps that predate protocol 3 keep opening this journal for their own
+#: protocol-2 streams, and never read `_FRAGMENT_SESSIONS`.
+FORMAT_VERSION = 2
 
 
 @compose
@@ -110,12 +117,17 @@ class Journal(
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._record_destination(source)
         self.db_path = self.directory / "state.sqlite3"
-        self.conn = sqlite3.connect(self.db_path, isolation_level=None, timeout=5)
-        if self.conn.execute("PRAGMA user_version").fetchone()[0] not in (0, 2):
+        for suffix in ("", "-wal", "-shm"):
+            # Before the open: SQLite opens a file it may not write read-only, for as long as this process has it open.
+            with suppress(FileNotFoundError):
+                os.chmod(f"{self.db_path}{suffix}", 0o600)
+        self.conn = sqlite3.connect(self.db_path, isolation_level=None, timeout=LOCK_WAIT_S)
+        version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version not in (0, FORMAT_VERSION):
             self.conn.close()
             raise ReconciliationRequired("unsupported transcript journal version; state preserved")
         os.chmod(self.db_path, 0o600)
-        self.conn.execute("PRAGMA journal_mode=WAL")
+        self._switch_to_wal()
         self.conn.execute("PRAGMA synchronous=FULL")
         self.conn.executescript(f"""
             CREATE TABLE IF NOT EXISTS sessions(session_id TEXT PRIMARY KEY, state TEXT NOT NULL);
@@ -133,9 +145,23 @@ class Journal(
         # A row never outlives its session's pending batch: every path that
         # retires one drops them (`_drop_media`), and `stage` sweeps rows an
         # older tap left behind when it delivered such a batch itself.
-        # Still 2: taps that predate protocol 3 keep opening this journal for
-        # their own protocol-2 streams, and never read the table above.
-        self.conn.execute("PRAGMA user_version=2")
+        # Only when it changes: a needless write fails the open while another process holds the lock.
+        if version != FORMAT_VERSION:
+            self.conn.execute(f"PRAGMA user_version={FORMAT_VERSION}")
+
+    def _switch_to_wal(self) -> None:
+        """Set WAL mode. SQLite fails this at once on another process's lock, so two processes creating the
+        file together would fail one of them: that lock is waited out (LOCK_WAIT_S) and it is tried again."""
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                self.conn.execute("PRAGMA journal_mode=WAL")
+                return
+            except sqlite3.OperationalError as exc:  # its code needs Python 3.11; the CLI's copy runs on 3.10
+                if "locked" not in str(exc) or time.monotonic() >= deadline:
+                    raise
+            self.conn.execute("BEGIN EXCLUSIVE")  # this one waits for the lock
+            self.conn.execute("ROLLBACK")
 
     def _record_destination(self, source: str) -> None:
         """Write `DESTINATION_NAME` once (0600, atomically): which backend,
