@@ -15,45 +15,43 @@ Notes sit on a project, experiment or run, or are the one team note. People and 
 
 ## Where it goes
 
-The widest entity the fact is true of, no wider: run, experiment, project, parent project, workspace, team note. A big separate topic, like a handoff, gets its own sub-note.
+The widest place where it is still true, no wider: run, experiment, project, parent project, workspace, team note. A big separate topic, like a handoff, gets its own sub-note.
 
 ## How it reads
 
-- People read top to bottom. Start with one line on what this is, then the most recent or most important thing.
-- One current document, readable in two minutes. Default sections: **What this is**, **Where it stands**, **Decisions**, **Don't repeat**, **Open**. Restructure when they stop fitting the work.
-- Each write updates it in place: replace Where it stands, change or remove what moved, merge repeats. Older history moves down or goes. Never add a section per event.
-- State facts plainly. Put anything unconfirmed under Open, once.
-- Add a caveat only if it changes what someone should do.
+- One line on what this is, then the most recent or most important thing. A person can read it all in two minutes.
+- Usual sections: **What this is**, **Where it stands**, **Decisions**, **Don't repeat**, **Open**. Change them when they stop fitting.
+- Each write updates it in place: replace Where it stands, fix or remove what changed, merge repeats, move old history down or drop it. Never add a section per event.
+- State facts plainly. Unsure? Put it under Open, once. Add a warning only if it changes what someone should do.
 
-## Entity notes
+## Commands
 
-`probe notes checkout` prints the note's path and how full it is; edit the file; `probe notes push` merges it with others' edits.
+Add `--project P`, `--experiment E` or `--run R` to each. With none, it is the active project.
 
-- A conflict writes markers and exits 2. Resolve them and push again.
-- One small change without a checkout: `probe notes edit` swaps exact old text for new; `probe notes append` adds at the end.
-- Sub-notes: checkout, push and show take `--note <title>` or `--note id:<uuid>`; `probe notes create`, `rename`, `delete`. Titles can repeat, so `probe notes list` first and name it as `--note id:<uuid>`.
+- Whole note: `probe notes checkout` prints the file's path. Edit it, then `probe notes push`. Exit 2 means a conflict: fix the marked lines and push again.
+- One change: `probe notes edit --old 'EXACT TEXT' --new 'TEXT'`
+- Add at the end: `probe notes append --text 'TEXT'`
+- New sub-note: `probe notes create --title 'TITLE' --text 'TEXT'`
+- Work on a sub-note: add `--note 'TITLE'`. Two share a title? `probe notes list`, then `--note id:UUID`.
+- `probe notes rename --note 'TITLE' --to 'NEW TITLE'`, `probe notes delete --note 'TITLE'`
 
 ## Team note
 
-    ~/.local/state/probe/team-note/probe-team-note.md   ($XDG_STATE_HOME if set)
-    probe notes sync
+`probe notes sync` before and after you edit `~/.local/state/probe/team-note/probe-team-note.md` (under `$XDG_STATE_HOME` if set).
 
-- One file per machine, shared by every agent on it. No sub-notes. Never `sed -i` it, and never edit its copy inside `CLAUDE.md` or `AGENTS.md`.
-- It is a CLAUDE.md for the whole team: conventions, where things live, decisions, what not to repeat.
-- Over its budget it reaches nobody. Write in it the moment you learn something.
+- It is a CLAUDE.md for the whole team: how you work, where things are, decisions, what not to repeat. Write in it the moment you learn something.
+- Every agent on this computer shares the file. Never `sed -i` it, and never edit its copy in `CLAUDE.md` or `AGENTS.md`. It has no sub-notes.
+- Over its limit it reaches nobody.
 
 ## Fixing what's there
 
-- Evidence contradicts a note: correct it and tell the researcher what changed. Their word is final.
-- Delete `> **SUPERSEDED**` regions, expired instructions, and anything newer work made stale. Keep a decision that was made and then reversed, with why.
-- If the audit says deletion is disabled (`PROBE_NOTES_AUDIT_HORIZON_DAYS=0`), correct in place and delete nothing.
+- A note is wrong? Correct it and tell the researcher what changed. Their word is final.
+- Delete `> **SUPERSEDED**` regions, expired instructions, and anything newer work made stale. Keep a decision that was reversed, with why.
+- The audit says deletion is disabled (`PROBE_NOTES_AUDIT_HORIZON_DAYS=0`)? Correct, but delete nothing.
 
 ## When it's full
 
-Told a note is full? Cut it to the size named, in one rewrite; lose no result, number or decision. Move a small note up to its project or experiment (push there first, then cut it here), or merge repeats and swap copies for pointers. Fullest: `probe notes status`.
-
-All sub-note slots taken (`probe notes list` shows `limit_count`): keep the research and lose none of it. Give every `probe notes` command below the same `--project`, `--experiment` or `--run` as the refused create (none means the active project).
-
-1. Append to the closest sub-note (`probe notes find WORDS --all`, following its `more: --cursor` to the end, or the titles in `probe notes list`). If that fills it, keep results, numbers, decisions, open questions; drop repeats, step-by-step narration and anything recorded elsewhere.
-2. If none is close, put it on the sub-notes of the experiment or run it is about (a run's goes on its experiment, or on its project when it is in none). A new question you mean to test is its own experiment (`probe experiment create <slug> --name "<title>" --question "..."`).
-3. Never delete a sub-note to make room, and never fold one into another to free its slot.
+- Told a note is full? Cut it to the size it names, in one rewrite; lose no result, number or decision. Merge repeats, replace copies with pointers, or move a part up to its project or experiment: add it there first, then cut it here. Fullest notes: `probe notes status`
+- No sub-notes left (`limit_count` in `probe notes list`)? Lose no research, and never delete or merge a sub-note to make room:
+  1. Add it to the closest one, with the same `--project`, `--experiment` or `--run` as before: `probe notes find 'WORDS' --all` (follow its `more: --cursor` to the end). That fills it? Keep results, numbers, decisions and open questions; drop repeats, step-by-step stories and anything recorded elsewhere.
+  2. None is close? Use the sub-notes of the experiment it is about. About a run: its experiment's, or its project's if it has no experiment. A new question you will test gets its own experiment: `probe experiment create SLUG --name 'TITLE' --question 'QUESTION'`

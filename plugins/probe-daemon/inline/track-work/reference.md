@@ -6,14 +6,15 @@ Lookup only; judgment is in the skill. Each command's flags are in `probe <comma
 
 | section | holds |
 |---|---|
-| §1 ENTITIES | what each entity is for |
-| §2 QUESTION AND TAGS | question, conclusion and tag shapes |
-| §3 RUN | snapshot inputs, capture calls, delivery (the outbox) |
+| §1 ENTITIES | what each entity is for, where things go, project kinds |
+| §2 QUESTION AND TAGS | question, conclusion and tag shapes, exact names |
+| §3 RUN | starting, naming and ending a run, snapshot inputs, capture calls, delivery (the outbox) |
 | §4 FILES AND NUMBERS | artifact commands, big files, names and versions, metric shape, derived metrics |
 | §5 PAPERS | what goes in each paper field |
 | §6 NOTES, §7 READING BACK, §8 PUBLISHING | notes, reads (RL samples too), experiment versions |
 | §9 RECIPES | data processing, provisioning |
 | §10 PLANS | a plan's steps as stages: save, assign, update |
+| §11 WHAT COUNTS AS ML WORK | the full lists |
 
 ## 1. ENTITIES
 
@@ -34,7 +35,46 @@ Each has a `probe <entity>` command group.
 
 `probe experiment set` is the only way to change a question: opening a run
 with `question=` on an existing experiment never rewrites it. It also sets the
-conclusion; an empty conclusion clears it.
+conclusion; an empty conclusion clears it. Change a conclusion when later work
+changes the answer.
+
+### Where things go
+
+- Put each fact on the lowest entity it is true of. Tracking on means everything
+  is recorded; do not curate. Drop nothing: a file with no better home goes to
+  the project's artifacts.
+- Notes are the exception: only what would help the next agent or teammate, as
+  hidden prose (`edit-notes`). The team note is one synced file,
+  `probe-team-note.md`.
+- `document`, the researcher's block on a summary, is theirs - never write it;
+  the rest of a summary is yours (write-summary).
+- Automatically tracked: transcripts, launch context, lockfiles, lifecycle events.
+- `delete` is permanent.
+- Give what you create an external id you can work out again. Ids from other
+  systems: `probe link`.
+
+### Projects and experiments
+
+| kind | for |
+|---|---|
+| `training` | weights MOVE: pretraining, SFT, RL |
+| `evaluation` | weights don't: evals, sweeps, ablations |
+| `general` | anything else |
+| `experiment` | one question (`--question`) under one of the above; holds runs; its answer is its conclusion |
+
+- Create the project first: `run start` never makes one, and a typo in the slug
+  makes a second one. No question: a project-direct run.
+- Projects are flat. A phase of a bigger effort is an experiment in that project;
+  it inherits the project's access. Separate work that drew on another project is
+  its own project: `probe project reference add`, with a reason.
+- A repo: `probe project code attach`. Fix an experiment's list of runs:
+  `probe experiment freeze`.
+- Name the project in each command: `probe project use` changes it for the whole
+  machine.
+- A run joins an experiment only when it answers its question.
+- Dead end: its approach was dropped, or shown not to work. Its conclusion still
+  says the answer, and it still ranks. Work on it again: `--clear-dead-end`.
+- No run this session: what is next and open goes in the project's notes.
 
 ## 2. QUESTION AND TAGS
 
@@ -51,24 +91,74 @@ config or notes.
 `ablation`, `sweep`, `debug`, `smoke-test`, `prod-candidate`, `infra`. Retag
 when the meaning changes.
 
+**Names**: a plain title, always set, never the slug with capitals.
+
+**Exact, never reworded**: ids from other systems, `probe link` keys, configs,
+specs, an artifact's name (its relative path), a paper's real title. Digits that
+are part of a name stay (CIFAR-10, Llama 3 8B). Everything else a person reads
+has no hashes, uuids, timestamps, ticket numbers, command lines, lists of
+settings, bare counters or private short forms.
+
 ## 3. RUN
+
+### Start and name
+
+- A job on another machine: `instrument-code`. Code you can't edit: `probe exec --name 'TITLE' -- CMD`.
+- Opened with `probe run start`: do its work under `probe exec RUN -- CMD`, or
+  nothing it reads or writes is recorded.
+- A launcher that only submits (`sbatch`, `ray job submit`, `modal deploy`): the
+  run waits for its job. `probe exec` doesn't know the launcher: add
+  `--detached-launcher`.
+- W&B: the project attached in the dashboard, or `probe import review` on the
+  W&B project or folder, then `probe import start`.
+- `--slug`: a few words saying what this run changes. Taken: nothing was created
+  or started. Run it again with a slug that says what is different (or the
+  `<slug>-N` it names), even when the person asked for the taken one, and tell
+  them the slug it got and why.
+- Many runs start together: name and describe each one. Leave out a field
+  `probe run get RUN` shows locked (`name_customized`, `description_customized`
+  true): the server refuses the whole call and writes nothing from it.
+- Trying a run again while it is still `running`: link it later, or add the edge
+  after (`track-work/links.md`).
+
+### What it read
+
+- Everything that changes the result: dataset, checkpoint, tokenizer, a config
+  from outside. Name the exact version or save (`dataset:N@3`,
+  `checkpoint:RUN@step400`), never `@latest` or `@best`.
+- In a script: `run.use_dataset(REF)`. Several datasets mixed:
+  `run.use_mixture({REF: share, ...})`, shares adding up to 1.
+- A checkpoint it tests, not starts from: `probe checkpoint use`, `--role eval`.
+- Then write `inputs-decision.json`, below.
+
+### End
+
+- `probe run check RUN` exits 2 when something is missing. `probe run reproduce
+  RUN` lists what, under `completeness.missing`.
+- `--status`: `completed`, `failed`, `crashed`, `canceled` or `untracked`.
+- Killed from outside (out of memory, a time limit): the run can't say why
+  itself. Record what you saw (`kubectl describe pod`, `sacct`) with
+  `--exit-code` and `--reason` on `probe run end`, or on `probe run set` once it
+  ended.
+- An experiment's tables and charts: `probe visuals options`, then `probe visuals
+  set` (`overview-visuals`).
+- The links in your last message: `[name](url)`, the URL as printed.
 
 ### Snapshot inputs - the decision record
 
-`probe snapshot` captures a run's code and the inputs you include (paths or
-globs): small files, never a dataset or a checkpoint. `probe snapshot-show`
-lists what was captured; `probe snapshot-restore
---verify-only` (verify only: it writes nothing) says whether it can be rebuilt: want "0 unavailable".
+`probe snapshot` saves a run's code and the inputs you include (paths or globs):
+small files, never a dataset or a checkpoint. `probe snapshot-show` lists them;
+`probe snapshot-restore --verify-only` (writes nothing) says whether the run can
+be rebuilt: want "0 unavailable".
 
-- A glob matching nothing is an error; a path outside the snapshot root is
-  refused; a file already in the diff is not added twice.
-- Code is stored as the last pushed commit plus one diff: commit and push
-  before a run, so anyone can rebuild it.
-- Named, not stored: a new or binary file over 1 MB, a text file whose change
-  is over 1 MB, one git ignores (`--include` stores it, up to 1 MB), one that
-  looks like a key. Large data you never commit: list it in `.probeignore`.
-- No git, or a commit nobody pushed: the run says "code not tracked", with the
-  command that fixes it, until it is fixed. Fix it, during or after the run:
+- A glob that matches nothing and a path outside the snapshot root are refused.
+- Code is saved as the last pushed commit plus one diff: commit and push before a
+  run, so anyone can rebuild it.
+- Named, not saved: a new or binary file over 1 MB, a text file whose change is
+  over 1 MB, one git ignores (`--include` saves it, up to 1 MB), one that looks
+  like a key. Large data you never commit: list it in `.probeignore`.
+- No git, or a commit nobody pushed: the run says "code not tracked" until you run
+  the command its message names, during or after the run:
 
 | the code | do this |
 |---|---|
@@ -76,16 +166,16 @@ lists what was captured; `probe snapshot-restore
 | is a frozen copy, its repository on this machine | `probe snapshot RUN --cwd COPY --git REPO` |
 | is a frozen copy, its repository elsewhere | `probe snapshot RUN --repo URL --commit SHA [--path FOLDER]` |
 
-  Several runs of one folder go in one command: `probe snapshot RUN1 RUN2 ...`.
-  The two frozen-copy ways compare the run's files with that commit. All the
-  same clears the mark. Files that differ are named and the mark stays: name
-  the commit that ran, or commit and push the code that ran. A repository this
-  machine cannot read is saved as "set by hand, not checked", which clears the
-  mark too: check the address, and never name a commit you are not sure of. Any
-  other "its commit is not checked" keeps the mark: run the command its message
-  gives where git can read the repository. A run that recorded a commit of its
-  own keeps it, unless what you name holds the same files. Probe never creates a repository or pushes: do
-  that yourself, asking first where the team would want a say.
+  Several runs of one folder: `probe snapshot RUN1 RUN2 ...`.
+  For a frozen copy, Probe compares the run's files with that commit. All the same:
+  the mark clears. Some differ: they are named and the mark stays, so name the
+  commit that ran, or commit and push the code that ran. A repository this machine
+  can't read is saved as "set by hand, not checked" and the mark clears: check the
+  address, and never name a commit you are not sure of. Any other "its commit is not
+  checked" keeps the mark: run the command its message gives, where git can read the
+  repository. A run that recorded its own
+  commit keeps it, unless what you name holds the same files. Probe never creates a
+  repository or pushes: you do, asking first where the team would want a say.
 
 The decision record is an artifact on the run, `inputs-decision.json` of kind
 `inputs_decision`:
@@ -127,7 +217,7 @@ step and read back under `view="trajectory"`.
 
 Use the `with` form of `run.span`: both timestamps off one clock, it nests
 what opens inside it, and it closes `failed` if the body raises.
-`instrument-code` covers metric-vs-span and the leak rule.
+Metric or span, and timing parts of a run: `instrument-code/grades.md`.
 
 ### Delivery - what queues
 
@@ -148,9 +238,28 @@ unless it is over 64 MB or you ask for async.
   runs `probe outbox retry` (requeues them); only the researcher runs
   `discard`; the Probe daemon runs neither.
 
-Relaunch, rewind and fork: `instrument-code`, RELAUNCHING.
+Relaunch, rewind and fork: `instrument-code/relaunch.md`.
 
 ## 4. FILES AND NUMBERS
+
+### What to save, and never
+
+- Every file that affects the work, as soon as it exists. An upload fails: try
+  once more, then say so. A note links to a file, never repeats it.
+- `probe.init()` and `probe exec` save the run's own outputs and log: add only
+  what they miss.
+- NEVER UPLOAD SECRETS (`.env`, `*.pem`, `*.key`, `id_rsa*`, `credentials*`,
+  tokens) or a customer's private content, as a file, a pointer or text. Nor what
+  a build makes again (`.venv`, `node_modules`, `__pycache__`).
+- A file saved above the run that wrote it: a `produces` edge from the run to the
+  artifact (`probe edge add`).
+- Workspace and Shared files take no new uploads: team data is a dataset. Without
+  `--upload` Probe keeps its hash and location; with it, the bytes count against
+  the team's storage.
+- Numbers: changes over steps -> metric (`step=`); fixed setting -> the run's
+  config; one headline number -> one-point metric plus the run summary; per-item
+  detail -> artifact, never a metric without labels and its own key (below); a
+  timed part -> span (`run.span`, `probe span add`).
 
 ### Artifact commands
 
@@ -169,15 +278,14 @@ An artifact is a name with immutable versions, each pinned from an upload.
 
 ### Big files
 
-Up to 5 GB, upload the file (over 64 MB it goes up in parts). Over 5 GB,
-record a pointer instead:
+Up to 5 GB, upload the file. Over 5 GB, record a pointer instead:
 
 - bytes on this box or a shared volume: a reference, a `file://` uri plus path
   and host. Say where it lives in the run's notes. Fingerprinting it reads it
   whole (minutes on tens of GB); a path this host cannot see needs an explicit
   allow.
 - bytes already in a bucket: the object uri, resolvable by anyone with the
-  bucket.
+  bucket. Use a bucket for a box that will be destroyed.
 
 Kind, step, span and meta apply to a run's artifacts only. Code is always
 stored, never pointed at (kind `code`, or the snapshot's diff).
@@ -197,32 +305,28 @@ view="versions")`:**
 
 | resolved to | do |
 |---|---|
-| an exact compatible version | download it; record consumption, do not copy into a new identity |
-| same purpose, content must change | produce it, upload, then `version-add` to the SAME artifact |
-| nothing compatible | `artifact add` - a new artifact and its first version. Say why in the experiment's notes |
+| exactly what you need | download it and record that you used it; never save it again under a new name |
+| the same thing, now different | make it, upload it, then `version-add` to the SAME artifact |
+| nothing that fits | `artifact add`: a new artifact. Say why in the experiment's notes |
 
-For datasets, pin provenance in the version meta: input asset versions, the
-transform script version, parameters, schema, output content hash.
+A dataset's version meta says what made it: the input versions, the script's
+version, its settings, the schema and the output's hash.
 
 ### Metric shape - decide before you log
 
-A series is a key plus a dimension combination. Every distinct combination is
-a separate series, and a one-point series renders as a scalar tile, not a
-chart.
+Each key, with each different set of dimensions, is its own series. A series with
+one point is a number tile, not a chart.
 
-| shape | how to log it | renders as |
+| shape | how to log it | drawn as |
 |---|---|---|
-| curve (loss, lr, reward over time) | one series, many points, differing in `step=` | a line chart |
-| headline scalar (final accuracy) | one series, one point, 0-2 low-cardinality dims | a stat tile |
-| breakdown (accuracy by category) | one series per category value, cardinality under ~20 | N tiles, or a grouped read |
+| over time (loss, lr, reward) | one series, many points, each with its `step=` | a line chart |
+| one final number (accuracy) | one series, one point, at most 2 dimensions | a number tile |
+| by category | one series per category, under about 20 of them | a tile each |
 
-**Dimensions are the LOW-CARDINALITY axes you group by** — split, seed, rank,
-category, never an identifier. Series ≈ the product of your dimension
-cardinalities; past ~50 you have a wall of tiles.
-
-**A labeled point is never plotted.** Charts read only unlabeled points;
-labels make a point addressable in per-sample views. So the curve and the
-per-sample record are two writes under two keys:
+- **Dimensions** are the few things you group by (split, seed, rank, category),
+  never an id. Over about 50 series is a wall of tiles.
+- **A point with labels is never drawn.** Labels find one example's point later. So
+  log the curve and the per-example record under two keys:
 
 ```python
 for i, trial in enumerate(trials):
@@ -231,12 +335,12 @@ for i, trial in enumerate(trials):
             labels={"instance_id": trial.id, "repo": trial.repo})
 ```
 
-One key logged both ways draws a silent subset. Keep the headline ONE series
-(`accuracy`, with `accuracy_per_example` under its own `kind=`) and declare
-`agg="mean"` at the write.
+One key logged both ways draws only part of itself. Keep the final number ONE
+series (`accuracy`, with `accuracy_per_example` under its own `kind=`) and pass
+`agg="mean"`.
 
-**After the FIRST run of any new logging code, assert the shape** — a bad
-shape is silent, since every call succeeds:
+**After the FIRST run of any new logging code, check the shape**, on 2 examples and
+not after 300: every call succeeds, so a bad shape says nothing.
 
 ```python
 series = client.run_series(run.id)      # one row per (key, kind, dimensions)
@@ -245,10 +349,9 @@ plottable = [s for s in series if s["point_count"] > 1 and not s["has_labeled_po
 assert plottable, "every point is labeled or single — nothing will draw"
 ```
 
-Run BOTH: moving an id from `dimensions` to `labels` fixes the first and trips
-the second. Do it on a 2-instance run, not after 300. For a breakdown,
-`metrics(mode="grouped")` with a large `step_bucket` should return rows with
-`n > 1`.
+Run BOTH: moving an id from `dimensions` to `labels` fixes the first and breaks the
+second. By category: `metrics(mode="grouped")` with a large `step_bucket` returns
+rows with `n > 1`.
 
 ### Derived metrics and expression views
 
@@ -269,8 +372,10 @@ Two doors for a metric you thought of after the run finished:
 
 ## 5. PAPERS
 
-`probe paper add` on the project it serves; then `details`, `list`,
-`update`, `tag`, `remove`, `edges`. What goes in each field:
+Record each paper the researcher names, links, wants to try or cites for the ML
+work, and each one you read for it, before you answer. `probe paper add` on the
+project it serves (it serves two: on each, with that project's line; there are no research projects); then
+`details`, `list`, `update`, `tag`, `remove`, `edges`. What goes in each field:
 
 - source (required): a url or local path.
 - relevance: why it matters to THIS project, one line of at most 15 words.
@@ -279,13 +384,14 @@ Two doors for a metric you thought of after the run finished:
 - summary: the main idea in YOUR words. discrepancies: what the repo does that
   the paper does not say (censored code, a missing ablation, a contradicted
   hyperparameter). Both can be read from a file.
-- tags: one concept each - the axis a forty-paper review gets grouped on.
+- tags: one concept each, never an author - the axis a forty-paper review gets grouped on.
 - via: the paper you followed to this one, or none; leave it out only if you
   truly can't say. With a paper: one sentence on why it led here, and how you
   know: a tool call handed it to you (`find_papers` similar, references or
   citers), you took it off a reference list, someone told you, or you worked
   it out afterwards.
-- relates to: an earlier paper in this project, or none. With a paper: a
+- relates to: an earlier paper in this project, picked by what the papers say,
+  never the one added last; none for the first. With a paper: a
   reason (required), and whether it is your judgment (the default) or the
   researcher said so.
 
@@ -309,6 +415,10 @@ have none. `probe notes checkout` -> edit the file -> `probe notes push`. The
 CLI is the only writer; a script shells out to it.
 
 ## 7. READING BACK
+
+Probe's read tools (`entity`, `search`, `metrics`, `browse`, `query_sql`,
+`find_papers`) run as `probe mcp call <tool> '<json args>'`; `probe mcp tools`
+lists them.
 
 **`metrics` (`probe mcp call metrics`) has three modes**; each refuses the others' arguments, so a
 refusal means re-issue in the right mode.
@@ -382,7 +492,7 @@ Never decide on a `partial` view - §7.
 
 ### Data processing steps
 
-A data step is recorded on the project, not as a run. One
+Data prep (building tasks, filtering, dedup, relabeling, splitting) is a step on the project, never a run. One
 `probe dataset add OUT --name N --from IN --step "dedup v2"` per output, after
 it is written: `--from` names each exact input version (repeat it for several),
 `--step` names what the step does and its version. It files under the project
@@ -405,6 +515,9 @@ The machine a training run got goes on THAT run, as `probe link` keys
 
 A plan file's line 1 is `Status: draft` or `Status: approved <YYYY-MM-DD>`, line 2 `Project: <slug>`;
 each `###` under `## Steps` is a stage with a `Stage: <key>` and a `Done when:` line, at most 10 stages.
+More steps than that: merge some. Cost, checks and other side sections go under their own `##`.
+Work for a step starts: pass its stage. A step is done only when its `Done when` is met: say how, and name the
+run or checkpoint that shows it.
 
 ```bash
 probe plan save research-plans/2026-11-27-rl.md        # again after each edit or approval
@@ -418,3 +531,28 @@ probe plan update training --project folding --status complete \
 ```python
 probe.init(project="folding", experiment="ppo-sweep", question="does PPO reach 0.8?", stage="training")
 ```
+
+## 11. WHAT COUNTS AS ML WORK
+
+ML work is work on a model: training it, evaluating it, the data it learns from,
+or the research behind it. That includes fine-tuning, RL, benchmarks, ablations,
+their scripts, configs and launches, labeling and splitting data, checking it for
+leaks, plots, notebooks and comparing runs. A session can hold both kinds: record
+the ML part only.
+
+Setup - note it, never log it:
+- installs, drivers, CUDA, containers, renting machines, cluster or GPU access,
+  and, in a repo that trains or evaluates models, its CI fixes and dependency
+  bumps
+- no project, run or artifact for it. What tripped you up (a pinned version, a
+  driver fix, a zone with no GPUs) gets one short line (`edit-notes`): in the
+  notes of the project it serves once that exists, or in the team note when it
+  holds across projects
+- fetching a dataset or a base checkpoint is not setup: the run records it as an
+  input when it reads it
+
+Not ML work - record nothing:
+- product code that only calls a model (UI, API routes, CSS)
+- CI, deploys, releases, dependency bumps of product code
+- typos, dotfiles, product docs, tests unrelated to a model
+- work on Probe's own code (its CLI, SDK, server or plugins) - using Probe in ML work is not this
