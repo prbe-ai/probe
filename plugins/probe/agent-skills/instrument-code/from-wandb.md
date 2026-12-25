@@ -28,15 +28,15 @@ Show the person the diff before each run. Never touch a W&B key, the `.netrc` or
 | `wandb.log(d, commit=False)` then a later commit | one `probe.log` per call, each with that step: no commit to wait for |
 | `wandb.define_metric("val/*", step_metric="epoch")` | log `val/*` at the global step and `epoch` as its own key; charts pick their x axis |
 | `wandb.summary["best"] = x`, `run.summary.update(d)` | `probe.finish(summary_metrics={"best": x})` |
-| `wandb.save("*.pt")`, files written in the run's folder | nothing: the run's folder is captured when it ends (`SKILL.md`, FILES AND LOGS) |
+| `wandb.save("*.pt")`, files written in the run's folder | nothing: the run's folder is captured when it ends (`files.md`) |
 | `wandb.log_artifact(art)`, `art.add_file(p)` | `probe.log_artifact("<name>/<file>", path=p)`, one per file; a `.pt`/`.ckpt`/`.safetensors` is filed `checkpoint` |
-| `run.use_artifact("ds:v3")` | nothing when the script opens the file (`SKILL.md`, WHAT THE RUN READ); else `run.use_dataset("dataset:NAME@V")` |
+| `run.use_artifact("ds:v3")` | nothing when the script opens the file (`files.md`, What the run read); else `run.use_dataset("dataset:NAME@V")` |
 | `wandb.Image(x)`, `wandb.Video`, `wandb.Audio` in `wandb.log` | save the file, then `probe.log_artifact(f"media/<key>/{step}.png", path=p, step_index=step)` |
 | `wandb.Table(...)` | write it as CSV or parquet, then `probe.log_artifact(f"tables/<key>/{step}.csv", path=p, step_index=step)` |
 | `wandb.alert(title=, text=)` | no twin for a message on demand; `probe.expect({"val/acc": (0.5, 1.0)})` emails when a metric leaves its range |
 | `wandb.watch(model)` | **no twin**: Probe keeps no gradient or parameter histograms. Log what you read from them as metrics (`probe.log({"grad/norm": n}, step=i)`) |
 | `wandb.sweep` / `wandb.agent` | **no sweep controller**: keep your own driver (a loop, Optuna, Ray Tune) and open every trial with `probe.init(config=trial)`; name an experiment only when the researcher named one (a Probe daemon groups the trials) |
-| `wandb.init(id=, resume=, resume_from=, fork_from=)` | none of these: `probe.init` refuses them when it would open a new run instead of the one named. Join a live job's run: `PROBE_RUN_ID=<run>` in the job's environment. Add a metric to a finished run: `probe log <run> <key>=<value> --derived --producer <name> --step N`, or `probe.Client().attach_run("<run>", heartbeat=False).log_derived_series(...)`. A relaunch: the same `external_id=<key>` each time (`SKILL.md`, RELAUNCHING A RUN) |
+| `wandb.init(id=, resume=, resume_from=, fork_from=)` | none of these: `probe.init` refuses them when it would open a new run instead of the one named. Join a live job's run: `PROBE_RUN_ID=<run>` in the job's environment. Add a metric to a finished run: `probe log <run> <key>=<value> --derived --producer <name> --step N`, or `probe.Client().attach_run("<run>", heartbeat=False).log_derived_series(...)`. A relaunch: the same `external_id=<key>` each time (`relaunch.md`) |
 | `wandb.finish()` | `probe.finish()` |
 | `mode="offline"` | nothing: Probe queues and sends when it can |
 

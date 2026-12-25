@@ -2,6 +2,8 @@
 
 What to paste for each trainer Probe has an adapter for. Read your framework's section, then run CHECK THE CAPTURE on a two-step run before the long one.
 
+Each adapter records the trainer's metrics and every attempt (rollout, trajectory) as a sample: its task, reward and result, the weights that made it and the step that trained on it. Also the pass over the data it came from, when the trainer counts passes (not Harbor; ART only with `art.utils.iterate_dataset`).
+
 | framework | install where it trains | the door |
 |---|---|---|
 | Miles: upstream `radixark/miles`, and the July fork `prbe-ai/miles@bcd95a00128a` | `probe-research[cli]` | `python -m probe.connectors.miles.launch <train script> ...` plus Miles hook flags |
@@ -13,7 +15,13 @@ What to paste for each trainer Probe has an adapter for. Read your framework's s
 
 ## RULES FOR ALL OF THEM:
 
-- **The launchers keep THE ONE RULE for you.** Miles' and verl's launchers and SkyRL's entrypoint open the
+- **Passed or failed.** Probe never guesses it. Send each rollout's own check as `passed` (verl's true/false `acc` and
+  Harbor's test counts already do), or set the reward a rollout passes at: `PROBE_PASS_MARK=<mark>` in the job's
+  environment. Use 1.0 only when success is 1; else the task's own mark or the researcher's. With neither, rollouts have no result.
+- **A rollout's own numbers belong to its sample**, never to a labeled metric point.
+- **Your own reward or checker code:** log what the trainer can't know, and never block a rollout (`launch.md`, "Don't slow the job down").
+- **Where did it write?** A trainer can open its own run and pass its own config (`trainers.md`, "A trainer that opens its own run").
+- **The launchers set up the workers for you** (`launch.md`, "The process that logs must be set up itself"). Miles' and verl's launchers and SkyRL's entrypoint open the
   run BEFORE Ray starts and put Probe's setup hook, `PROBE_*` settings and run id in the job's runtime env. A
   `register()` in the driver alone records nothing from the actors. Let the framework start Ray: verl, where
   Ray is already up, runs without Probe and says so.
@@ -257,9 +265,24 @@ probe trial add $RUN jobs/<job> --step $N            # a job already run: no mod
   step=N)` before `trial.run()`, or `await run_trial(task_dir, trials_dir=..., run=run, step=N)`. It seals nothing:
   call `run.samples.seal(N)` once the step's trials are done, or the capture answers no.
 
+### Harbor trial folders
+
+Harbor writes each trial to a folder (`result.json`, `agent/trajectory.json`, the checker's logs). Your agent needs no code.
+
+- A whole job: `--plugin probe` while it runs, or `probe trial add` on the job folder after (above).
+- One trial folder: `probe trial add $RUN jobs/<job>/<trial> --step $N` records a `rollout` span, its
+  reward, its files and a list of them (the manifest). A trajectory Probe knows (ATIF v1.x) is split into turn and tool-call spans. Any other is
+  kept as it is; `probe trial expand RUN MANIFEST_ID` splits it later, `probe trial expand RUN --all` every trial of the run.
+- With Miles, the trainer writes one export file per trial, and nothing uploads until one of these reads it. Each trial is
+  known by its attempt's `TrialResult.id` (MILES); a retry updates the same rollout.
+  - `probe trial stage FOLDER --to DISK --expect result.json` copies one trial to a disk that lasts. It sends nothing. Add an `--expect` for every file the trial must hold: an unfinished one is refused.
+  - `probe trial export FILE` sends one export file. `probe trial drain CAPTURES` sends every unfinished one in the folder that holds them; add `--run "$PROBE_RUN_ID"` for trials written before the run existed.
+  - `probe trial watch CAPTURES` keeps sending as trials land. Run it somewhere that outlives the job.
+  - `probe trial reconcile RUN FOLDER` sends a staged trial's missing files again and updates its list of what arrived.
+
 ## YOUR OWN LOOP:
 
-No adapter: write the samples with `run.samples`. Each part is checked against the sample contract before it queues: a
+No adapter: write the samples with `run.samples`; the run is then marked `rl` by itself. Each part is checked against the sample contract before it queues: a
 part sending a field its role does not own (a generator part with `consumed_step`) is dropped with a warning. A
 generator part's `prompt`, `label`, `name`, `description` and optional `family` (its group of tasks) become its
 task's, sent once per task: set `name` and `description` where you set `task_key`, as a dataset sets `task_name`. When
@@ -290,7 +313,7 @@ run.samples.plan(final_step=steps - 1, is_closed=True)
 
 ## CHECK THE CAPTURE:
 
-On a two-step run, before the long one:
+On a two-step run before the long one, and again on the long one:
 
 - `probe samples capture`: yes, or no with the reasons.
 - `probe samples stats` by step: its mean reward must equal the trainer's own mean raw score per step (TRL logs a
