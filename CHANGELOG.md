@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1002.0
+
+- **`probe ask` waits for its answer when no person is at the chat.** In `claude -p` (and, on Linux, the same mode of
+  Codex, Cursor and Antigravity) it said the answer would arrive as a message, but nothing wakes such a chat, so an
+  agent that ended its turn never got it. `probe ask` and `probe ask --writer` now wait there and print the answer.
+  If it takes longer than the agent's shell allows, they print `probe ask <id>`, which waits for that same answer.
+  A chat with a person in it still gets its line at once.
+- **`probe daemon log` is the one command for what the Probe daemon did in a chat.** It now also counts the
+  chat's writes by how they ended and by command, with the daemon's runs and tokens. `--status` names the
+  statuses the daemon really stores (`ran`, `queued`, `held`, `not_run`, `failed`, `cancelled`, `stopped`,
+  `running`) and refuses any other, instead of answering an empty list.
+- **`probe daemon report`, `trace` and `feedback` are removed.** They read a file no daemon writes any more, so
+  they always answered that there was no record. Each now says what to use: `probe daemon log`, or
+  `probe ask --writer 'WHAT TO FIX'` to correct the daemon.
+- **Importing past Antigravity and Kimi Code chats works.** Once you approved the import, every one of these
+  chats failed with "native transcript identity is absent". Probe checked a copy that no longer had the folder
+  naming the chat; it now checks the original.
+- **On a Mac, Probe can tell a one-shot chat from one a person attends.** `codex exec` (and the same mode of Cursor and
+  Antigravity) looked like an attended chat there, because the system's process list runs a command's words together.
+  Probe now reads how a chat was started from the system itself, as it does on Linux. A one-shot chat you start opens by
+  itself, and one started from another chat follows that chat's switch when Probe can tell which chat it was, even after
+  the shell that started it has ended.
+- **A one-shot chat that either of two chats could have started is no longer opened by itself,** on any system. Probe used
+  to take the outer one's switch.
+- **A note that was not saved now says so.** `probe notes push` and `probe notes sync` used to exit 0 when Probe
+  refused the text, for example because it was too long. They now print `Not saved: ` and why, and exit 1. A conflict
+  still exits 2; nothing to send still exits 0.
+- **`probe notes revert` no longer writes over a teammate.** If someone saves the note while it runs, nothing is put
+  back: it says who saved and when, and the command to try again. `--force` puts the old version back anyway. A team
+  note version longer than today's limit can't be put back, and the message says what to do instead.
+- **The page skills state the limits a Summary page is checked against.** Up to 3 bullets of at most 6 words, and at most 8 words a heading or caption. Agents had to learn them from 2 or 3 refused saves.
+- **The `notes-audit` skill is gone.** It only pointed to `audit-team-note`, its name since September. Every supported version uses the new name.
+
 ## 0.1001.0
 
 - **`probe run compare` tells a data version from a path.** Data named `source:git:host/repo@release/v2` showed
