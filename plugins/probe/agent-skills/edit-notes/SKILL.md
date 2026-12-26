@@ -54,5 +54,5 @@ Add `--project P`, `--experiment E` or `--run R` to each. With none, it is the a
 
 - Told a note is full? Cut it to the size it names, in one rewrite; lose no result, number or decision. Merge repeats, replace copies with pointers, or move a part up to its project or experiment: add it there first, then cut it here. Fullest notes: `probe notes status`
 - No sub-notes left (`limit_count` in `probe notes list`)? Lose no research, and never delete or merge a sub-note to make room:
-  1. Add it to the closest one, with the same `--project`, `--experiment` or `--run` as before: `probe notes find 'WORDS' --all` (follow its `more: --cursor` to the end). That fills it? Keep results, numbers, decisions and open questions; drop repeats, step-by-step stories and anything recorded elsewhere.
+  1. Add it to the closest one, with the same `--project`, `--experiment` or `--run` as before: `probe notes find WORDS --all` (follow its `more: --cursor` to the end). That fills it? Keep results, numbers, decisions and open questions; drop repeats, step-by-step stories and anything recorded elsewhere.
   2. None is close? Use the sub-notes of the experiment it is about. About a run: its experiment's, or its project's if it has no experiment. A new question you will test gets its own experiment: `probe experiment create SLUG --name 'TITLE' --question 'QUESTION'`
