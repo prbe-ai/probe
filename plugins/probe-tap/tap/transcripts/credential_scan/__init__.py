@@ -16,6 +16,13 @@ from .decoding import (
     decode_markdown as decode_markdown,
     read_markdown as read_markdown,
 )
+from .escaped import (
+    Level as Level,
+    ReadLevel as ReadLevel,
+    find_escaped as find_escaped,
+    fit_to_escapes as fit_to_escapes,
+    list_spellings as list_spellings,
+)
 from .events import (
     _replaced as _replaced,
     redact_event as redact_event,
@@ -36,7 +43,6 @@ from .events import (
 from .quick import (
     _KEYWORD_LEAD as _KEYWORD_LEAD,
     _QUICK_TAIL as _QUICK_TAIL,
-    _ASCII_LOWER as _ASCII_LOWER,
     _quick_reach as _quick_reach,
     _keyword_windows as _keyword_windows,
     scan_quick as scan_quick,
@@ -161,4 +167,6 @@ from .credential_scan import (
     _is_indirect as _is_indirect,
     scan as scan,
     redact as redact,
+    make_level_reader as make_level_reader,
+    is_unfilled as is_unfilled,
 )

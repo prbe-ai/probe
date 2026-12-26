@@ -83,10 +83,8 @@ def _matches(
                 if match is None:
                     pos = start + 1
                     continue
-            crossed = next(
-                (stop for start, stop in markers if start < match.end() and stop > match.start()),
-                None,
-            )
+            at = bisect.bisect_right(markers, match.start(), key=itemgetter(1))  # the first that ends past its start
+            crossed = markers[at][1] if at < len(markers) and markers[at][0] < match.end() else None
             if crossed is None and skip_values:
                 value_start = match.start(match.lastgroup or 0)
                 last = bisect.bisect_right(skip_values, value_start, key=itemgetter(0)) - 1
@@ -134,7 +132,8 @@ def _scan_windowed(text: str, *, _decode: bool = True, should_read_markdown: boo
         window = text[base:base + MAX_SCAN_CHARS]
         findings.extend(
             Finding(f.rule, f.start + base, f.end + base)
-            for f in scan(window, _decode=_decode, should_read_markdown=should_read_markdown)
+            for f in scan(  # `scan` read what is escaped in the whole text
+                window, _decode=_decode, should_read_markdown=should_read_markdown, should_read_escaped=False)
         )
         if base + MAX_SCAN_CHARS >= len(text):
             break

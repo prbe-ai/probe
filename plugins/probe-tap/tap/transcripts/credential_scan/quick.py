@@ -24,9 +24,16 @@ _KEYWORD_LEAD = 64
 #: anchored values: anchor, a 24-character gap, separator, quote, up to 512
 #: characters, and room for some spaces. Longer is not "obvious".
 _QUICK_TAIL = 640
-#: ASCII-only lowering: `str.lower` changes the length of a few Unicode
-#: characters (`İ`), which would misalign keyword offsets.
-_ASCII_LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
+
+
+def get_lowered(text: str) -> str:
+    """``text`` in lower case with every character at its own place: only its ASCII letters when `str.lower` would
+    change the length (`İ`)."""
+    lowered = text.lower()
+    if len(lowered) == len(text):
+        return lowered
+    # `bytes.lower` changes ASCII letters alone, at 4 times the speed of `str.translate`: binary files are full of such.
+    return text.encode("utf-8", "surrogatepass").lower().decode("utf-8", "surrogatepass")
 
 
 @functools.lru_cache(maxsize=1)
@@ -45,7 +52,7 @@ def _quick_reach() -> dict[re.Pattern[str], tuple[tuple[str, ...], int]]:
 
     reach = {rule.pattern: (rule.keywords, tail(rule.pattern)) for rule in _RULES if rule.keywords}
     reach[_COUNT_ASSIGNMENT] = (("token",), tail(_COUNT_ASSIGNMENT))
-    reach[_PASSWORD_ASSIGNMENT] = (("password", "passwd"), _QUICK_TAIL)
+    reach[_PASSWORD_ASSIGNMENT] = (("password", "passwd"), 4_096)  # the one value with no longest: hidden whole or not
     reach[_ANCHORED] = (_LONG_ANCHOR_KEYWORDS, _QUICK_TAIL)
     reach[_SHORT_ANCHORED] = (_ANCHOR_KEYWORDS, _QUICK_TAIL)
     reach[_ENV_DEFAULT] = (("setdefault", "getenv", ".get("), _QUICK_TAIL)
@@ -82,10 +89,7 @@ class _KeywordIndex:
 
     def __init__(self, text: str) -> None:
         self.text = text
-        lowered = text.lower()
-        if len(lowered) != len(text):
-            lowered = text.translate(_ASCII_LOWER)
-        self.lowered = lowered
+        self.lowered = get_lowered(text)
         self._found: dict[str, list[int]] = {}
         self._windows: dict[re.Pattern[str], list[tuple[int, int]] | None] = {}
         self._starts: dict[re.Pattern[str], list[int] | None] = {}
@@ -97,7 +101,7 @@ class _KeywordIndex:
             spec = _quick_reach().get(pattern)
             if spec is None:
                 self._windows[pattern] = None
-            elif _is_run_gated(pattern) and not any(k in self._get_run_text() for k in spec[0]):
+            elif _is_run_gated(pattern) and not any(self.has_run_with(k) for k in spec[0]):
                 self._windows[pattern] = []  # no keyword inside a run, so no match anywhere
             else:
                 self._windows[pattern] = self._find_windows(*spec)
@@ -132,6 +136,10 @@ class _KeywordIndex:
         if self._run_text is None:
             self._run_text = "\0".join(self.lowered[start:end] for start, end in self._get_runs())
         return self._run_text
+
+    def has_run_with(self, keyword: str) -> bool:
+        """Whether a run holds ``keyword`` (lower case): a rule that is run-gated needs one."""
+        return keyword in self._get_run_text()
 
     def find_keyword(self, keyword: str) -> list[int]:
         """Every offset of ``keyword`` (lower case) in the lowered text, overlapping ones too."""

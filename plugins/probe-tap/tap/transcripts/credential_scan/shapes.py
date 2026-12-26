@@ -202,7 +202,7 @@ _NETRC_PASSWORD = re.compile(
     r"(?:\s+(?:login|account|port)\s+\S{1,256}){0,3}"
     r"\s+password\s+(?P<value>\S{1,512})"
 )
-_NETRC_VALUE_END = re.compile(r"\\[nrt]|[\"'`]")
+_NETRC_VALUE_END = re.compile(r"\\+[nrt]|[\"'`]")
 #: A netrc entry with no `login` field needs a value with a digit or a symbol:
 #: without one, `machine gpu01 password reset` is a sentence.
 _NETRC_LOGIN = re.compile(r"(?i)\slogin\s")

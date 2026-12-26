@@ -184,16 +184,29 @@ def _scan_view(
     for lo, hi, inside in _find_regions(text, matches, windows):
         lo, hi, lo_cut, hi_cut = (lo, hi, False, False) if windows is None else _snap(text, lo, hi)
         decoded, original = _decoded_view(text, [match for match in inside if match.start() >= lo], lo, hi)
-        for finding in scan(decoded, _decode=False, should_read_markdown=False, _accel=accel):
+        # `%5C%22` is the `\\"` of a JSON string in an address.
+        is_escaped = any(match[0] in ("%5C", "%5c") for match in inside)
+        for finding in scan(
+            decoded, _decode=False, should_read_markdown=False, should_read_escaped=is_escaped, _accel=accel
+        ):
             if (lo_cut and finding.start == 0) or (hi_cut and finding.end == len(decoded)):
                 continue  # read against a cut edge, not against the text
             yield Finding(finding.rule, original(finding.start)[0], original(finding.end - 1)[1])
 
 
+def _decode_escape(value: str) -> str:
+    """The character behind one `_ANY_ESCAPE`; none for ANSI formatting and zero-width separators."""
+    if value.startswith('%'):
+        return chr(int(value[1:], 16))
+    if value.startswith(('\\u', '\\x')):
+        return chr(int(value[2:], 16))
+    return _ENTITIES.get(value, value[-1]) if value.startswith(('\\', '&')) else ''
+
+
 def _decoded_view(
-    text: str, matches: list[re.Match[str]], lo: int, hi: int
+    text: str, matches: list[re.Match[str]], lo: int, hi: int, undo: Callable[[str], str] = _decode_escape
 ) -> tuple[str, Callable[[int], tuple[int, int]]]:
-    """`text[lo:hi]` with each escape in `matches` decoded, and a map from a
+    """`text[lo:hi]` with each escape in `matches` decoded by `undo`, and a map from a
     decoded index back to the original characters behind it.
 
     Built from slices, one per run of plain text, so the cost follows the number
@@ -209,15 +222,7 @@ def _decoded_view(
             starts.append(length)
             sources.append((cursor, None))
             length += match.start() - cursor
-        value = match.group()
-        if value.startswith('%'):
-            decoded = chr(int(value[1:], 16))
-        elif value.startswith(('\\u', '\\x')):
-            decoded = chr(int(value[2:], 16))
-        elif value.startswith(('\\', '&')):
-            decoded = _ENTITIES.get(value, value[-1])
-        else:
-            decoded = ''  # ANSI formatting and zero-width separators
+        decoded = undo(match.group())
         if decoded:
             parts.append(decoded)
             starts.append(length)

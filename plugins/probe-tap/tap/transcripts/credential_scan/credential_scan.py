@@ -114,7 +114,8 @@ def _is_indirect(value: str) -> bool:
 
 
 def scan(
-    text: str, *, _decode: bool = True, should_read_markdown: bool = True, _accel: Accelerator | None = None
+    text: str, *, _decode: bool = True, should_read_markdown: bool = True, should_read_escaped: bool = True,
+    _accel: Accelerator | None = None,
 ) -> list[Finding]:
     """Every credential-shaped span in `text`, ordered by position.
 
@@ -133,10 +134,18 @@ def scan(
     same set of credentials, found without reading the rest.
 
     `_decode`: read `%XX`, `\\uXXXX` and base64 decoded too. `should_read_markdown`: read Markdown's
-    escapes decoded too (`_encoded_findings`).
+    escapes decoded too (`_encoded_findings`). `should_read_escaped`: read the JSON strings inside it
+    too, at every depth (`escaped.py`).
     """
     if not isinstance(text, str) or not text:
         return []
+    if should_read_escaped and "\\" in text:
+        index = _accel(text) if _accel is not None and len(text) >= _ACCEL_MIN_CHARS else None
+        findings = scan(text, _decode=_decode, should_read_markdown=should_read_markdown, should_read_escaped=False,
+                        _accel=lambda part: index if part is text else _accel(part) if _accel is not None else None)
+        inside = list(find_escaped(text, make_level_reader(should_read_markdown=should_read_markdown),
+                                   index if isinstance(index, _KeywordIndex) else None))
+        return _dedupe(findings + inside) if inside else findings
     windows = _accel(text) if _accel is not None and len(text) >= _ACCEL_MIN_CHARS else None
     if windows is None and len(text) > MAX_SCAN_CHARS:
         return _scan_windowed(text, _decode=_decode, should_read_markdown=should_read_markdown)
@@ -157,11 +166,7 @@ def scan(
             lowered = windows.lowered  # type: ignore[union-attr]
             return any(has_keyword(k) for k in keywords)
         if not lowered:
-            # ASCII-only when `str.lower` would change the length (`İ`):
-            # `lowered` offsets are used as `text` offsets below.
-            lowered = text.lower()
-            if len(lowered) != len(text):
-                lowered = text.translate(_ASCII_LOWER)
+            lowered = get_lowered(text)  # its offsets are used as `text` offsets below
         return any(k in lowered for k in keywords)
 
     # [1] + [2] keyword prefilter, then the structured rules that survive it.
@@ -374,7 +379,55 @@ def scan(
         findings.extend(_encoded_findings(
             text, windows, _accel, should_read_encoded=_decode, should_read_markdown=should_read_markdown))
     # `password: &lt;...`: as written the value is `&lt`, no secret, and hiding it cuts the entity in two.
-    return _dedupe([found for found in findings if text[found.start:found.end] + ";" not in _ENTITIES])
+    findings = [found for found in findings if text[found.start:found.end] + ";" not in _ENTITIES]
+    if "\\" in text:
+        fitted = ((found.rule, fit_to_escapes(text, found.start, found.end)) for found in findings)
+        findings = [Finding(rule, *span) for rule, span in fitted if span is not None]
+    return _dedupe(findings)
+
+
+def make_level_reader(*, should_read_markdown: bool) -> ReadLevel:
+    """`scan` for one level of `find_escaped`, by the keyword index it already has."""
+
+    def read_level(level: Level) -> Iterator[Finding]:
+        def read_words(text: str) -> Windows | None:
+            return level.index if text is level.text else _keyword_windows(text)
+
+        findings = scan(
+            level.text, _decode=False, should_read_markdown=False, should_read_escaped=False, _accel=read_words)
+        if should_read_markdown:  # no windows: one view of the whole level, not one per escape
+            findings += _encoded_findings(level.text, None, read_words, should_read_encoded=False)
+        for found in findings:
+            if not is_unfilled(level.text, found.start, found.end):
+                yield found
+
+    return read_level
+
+
+#: What JSON writes for no value.
+_JSON_CONSTANTS = frozenset({"null", "true", "false"})
+#: Code around a value it fills in, taken for one: the rest of a slot and the next (`{key[:3]}...{key[-4:]}`), or what
+#: follows a string that ended (`"password:\\n", password, "`).
+_CODE_AROUND = re.compile(r"[\w:.-]*\]\}.*\{\w.*|[,)+](?:\s.*)?", re.DOTALL)
+
+
+#: What a pair's bare value reads of a JSON list or object: its bracket, with a number or a constant that follows.
+_LIST_START = re.compile(r"[\[{]+(?:-?\d[\d.eE+-]*|null|true|false)?\\*")
+
+
+def is_unfilled(level: str, start: int, end: int) -> bool:
+    """Whether a value in a string holds none: code and shells build one with a slot where the value goes
+    (`{\\"password\\": \\"$PASS\\"}`), and JSON has a bare `null`."""
+    value = level[start:end]
+    is_quoted = level[start - 1:start] in ("\"", "'")
+    if not is_quoted and _LIST_START.fullmatch(value):  # its strings are values of their own; `redact` keeps numbers
+        return True
+    beside = _INTERPOLATION.sub("", value)
+    if beside != value and not any(char.isalnum() for char in beside):  # nothing but slots
+        return True
+    if _is_slot(value) or _is_slot(level[start:end + 1]) or _CODE_AROUND.fullmatch(value):  # `{pass` stops at its brace
+        return True
+    return value in _JSON_CONSTANTS and not is_quoted
 
 
 def redact(text: str) -> tuple[str, list[str]]:
@@ -386,8 +439,9 @@ def redact(text: str) -> tuple[str, list[str]]:
     return _replaced(text, scan(text))
 from .counts import _COUNT_ASSIGNMENT, _find_counts, _is_env_count  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .decoding import _ENTITIES, _encoded_findings  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .escaped import Level, ReadLevel, find_escaped, fit_to_escapes  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .events import _replaced  # noqa: E402 -- pieces need each other; the front door loads this one first
-from .quick import _ASCII_LOWER  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .quick import _keyword_windows, _KeywordIndex, get_lowered  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .rules import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     _ENTROPY_MIN,
     _PAIR_ENTROPY_MIN,
@@ -424,6 +478,7 @@ from .shapes import (  # noqa: E402 -- pieces need each other; the front door lo
     _docker_auth_decodes,
 )
 from .values import (  # noqa: E402 -- pieces need each other; the front door loads this one first
+    _INTERPOLATION,
     _LONG_ANCHOR_KEYWORDS,
     _NAME_WORDS,
     _NOT_AUTH_TOKEN_WORDS,
