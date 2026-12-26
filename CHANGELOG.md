@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1000.0
+
+- **Past Antigravity chats can be imported.** Antigravity keeps a shortened copy of each chat beside the
+  whole one. An import took the two for conflicting copies and left the chat out. It now reads the whole
+  copy only.
+- **Codex started from another agent's shell gets its own Probe messages.** Started from Claude Code or from
+  another Codex, it inherited that chat's id, and Probe looked for its messages in the other chat's inbox: the
+  daemon's answers and hints never showed. It now looks in its own.
+
 ## 0.999.0
 
 - **`probe outbox drain` no longer says a stored console log may be lost.** After a machine died while its job sent its last
