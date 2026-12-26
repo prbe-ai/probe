@@ -1426,6 +1426,8 @@ READ_VERBS = frozenset(
         # `run inputs|upstream`: what a run read and built on (lineage plan L5).
         "inputs",
         "upstream",
+        # `run compare`: what differs between runs.
+        "compare",
         # `experiment|project lineage`: the entity's own links in and out.
         "lineage",
         # `experiment inherited`: what a fork reads live from its source.
@@ -1694,8 +1696,8 @@ _COMMAND_SETS = {
         "code show",
         "episodes commands", "episodes list", "episodes live", "episodes show", "episodes weights",
         "metrics export", "metrics grouped", "metrics list", "metrics plot", "metrics points", "metrics table",
-        "run bundle", "run commands", "run config", "run edits", "run events", "run get", "run inputs", "run logs",
-        "run reproduce", "run upstream",
+        "run bundle", "run commands", "run compare", "run config", "run edits", "run events", "run get", "run inputs",
+        "run logs", "run reproduce", "run upstream",
         "samples capture", "samples compare", "samples failures", "samples hardware", "samples list", "samples logs",
         "samples points", "samples show", "samples stats", "samples task", "samples task-history", "samples tasks",
         "samples tokens", "samples verdict",
@@ -3857,6 +3859,7 @@ _SPELLINGS = {
     'run check': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json', '--verify']},
     'run child': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
     'run commands': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run compare': {'words': '--run', 'is_repeatable': True, 'fewest': 1, 'most': None, 'flags': ['--json']},
     'run config': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--file', '--json']},
     'run coordinates': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
     'run delete': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--dry-run', '--json', '--yes']},
@@ -4277,6 +4280,7 @@ _COMMAND_WORDS = {
     'run check': (1, 1),
     'run child': (),
     'run commands': (1, 1),
+    'run compare': (1, None),
     'run config': (1, 1),
     'run coordinates': (1, 1),
     'run count': (0, 0),
