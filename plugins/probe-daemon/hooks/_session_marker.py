@@ -1575,9 +1575,9 @@ NO_VALUE_OPTIONS = frozenset({
     "--no-agent-rules", "--no-auto-update", "--no-browser", "--no-capture",
     "--no-capture-outputs", "--no-color", "--no-env", "--no-expand", "--no-files", "--no-gpu",
     "--no-include-unresolved", "--no-plugin", "--no-preview", "--no-tracking", "--no-transcripts",
-    "--no-upload", "--no-verify", "--no-visuals", "--no-wait", "--offline", "--offer-queue",
+    "--no-upload", "--no-verify", "--no-visuals", "--no-wait", "--not-produced", "--offline", "--offer-queue",
     "--once", "--open", "--overlay", "--parallel", "--peek", "--pending", "--pending-only", "--pin",
-    "--plugin", "--preview", "--print", "--probe-remote", "--project-from-env", "--publish",
+    "--plugin", "--preview", "--print", "--probe-remote", "--produced", "--project-from-env", "--publish",
     "--pull-only", "--push-only", "--quiet", "--raw", "--readme-embed", "--recommended",
     "--recursive", "--reference", "--refresh", "--reinstall", "--replace", "--retry-dead",
     "--review-excluded", "--revoke-all", "--samples", "--send", "--send-back", "--shared",
@@ -3784,7 +3784,7 @@ _ACCEPTED_NAMES = {
     'run show': 'run get',
 }
 _SPELLINGS = {
-    'artifact add': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--allow-missing', '--async', '--hash', '--json', '--reference', '--shared', '--sync']},
+    'artifact add': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--allow-missing', '--async', '--hash', '--json', '--not-produced', '--produced', '--reference', '--shared', '--sync']},
     'artifact list': {'word': '--run', 'fewest': 0, 'most': 1, 'flags': ['--json', '--shared']},
     'artifact tree': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
     'checkpoint best': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--from-evals', '--json']},
