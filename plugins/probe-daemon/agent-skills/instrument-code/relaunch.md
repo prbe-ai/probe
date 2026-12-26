@@ -1,6 +1,6 @@
 # Continue, restart or copy a run
 
-Give a job you may start again a key of its own: `probe exec --name 'TITLE' --external-id KEY -- CMD`, or `probe.init(external_id="KEY")`. A slug never does this.
+Give a job you may restart a key of its own: `probe exec --name 'TITLE' --external-id KEY -- CMD`, or `probe.init(external_id="KEY")`. A slug never does this.
 
 | You want to | Use | What happens |
 |---|---|---|
@@ -13,19 +13,20 @@ Give a job you may start again a key of its own: `probe exec --name 'TITLE' --ex
 
 `probe run resume RUN --checkpoint best --config lr=0.0001 -- CMD` (or `latest`, or a step). `--print` in place of `-- CMD` prints the settings for sbatch.
 
+- A plain script saves checkpoints with their step: `probe.log_artifact("NAME", path="PATH", step_index=STEP)`
 - Load `run.resume_checkpoint`: Hugging Face `resume_from_checkpoint=`, Lightning `ckpt_path=`.
-- Hugging Face and Lightning then apply the new settings. A plain script applies `run.resume_overrides` itself, after the load, and calls `run.confirm_resume_overrides()`.
+- They set a new `lr` themselves (Lightning: with `ProbeCommands`, `live.md`). Apply the rest of `run.resume_overrides` after loading, then call `run.confirm_resume_overrides()`.
 
 ## The same run again, without a checkpoint
 
 For a resubmitted Slurm job: `probe run resume RUN --checkpoint none --print > job.env`
 
 - Run `chmod 600 job.env`: it holds the run's key. The job sources it, and its `probe.init()` joins the same run.
-- It prints the last step. Log from the next one.
-- It hides nothing, also on a `completed` run. An old Probe server refuses that and prints the command to run instead.
+- It prints the last step: log from the next.
+- It hides nothing, also on a `completed` run. An old Probe server says what to run instead.
 - `--rewind-to STEP` hides everything logged with a step from STEP on. That can be undone.
 
-If a server is too old for `Rewind`, it says so. Upgrade it or fork. Never delete the run and upload it again.
+Server too old for `Rewind`? Upgrade it or fork. Never delete the run and upload it again.
 
 ## A run that already happened
 

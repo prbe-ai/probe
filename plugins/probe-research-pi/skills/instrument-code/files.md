@@ -19,7 +19,7 @@ It ends when it finishes, crashes, or is killed.
 | File | Command |
 |---|---|
 | Outside the run's folder, or with a name you choose | `probe.log_artifact("NAME", path="PATH")` |
-| A checkpoint | The same. Only this files `.ckpt`, `.safetensors`, `.pt` and `.pth` as checkpoints |
+| A checkpoint | Also `step_index=STEP`, needed to resume. Only `.ckpt`, `.safetensors`, `.pt`, `.pth` count |
 | Already in a bucket | `probe.log_artifact("NAME", uri="s3://...")` |
 | No file, only facts | `probe.log_artifact("NAME", has_bytes=False, meta={...})`. With the name alone, Probe sends the file of that name, if there is one |
 
