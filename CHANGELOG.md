@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1006.0
+
+- **One W&B log that can't be read no longer stops an import.** `probe import start` names it, imports the rest and
+  ends "Partially complete". The next start tries that log again. A run with one of its folders missing comes in with
+  what the others hold and is finished once that folder can be read.
+- **A W&B run keeps the name you gave it after it started.** An import from a local log took the name the run started
+  with; it now takes the last one (`run.name = ...`), as W&B shows it. A name chosen in Probe stays.
+- **`--transcripts-budget-mb` is one limit for the whole import.** Each retry started the count again, so an import could
+  send several times that. An import that reaches the limit now ends "Partially complete", not "Needs attention"; start
+  it again to send more.
+- **`probe wizard --action backfill` fails on a folder that isn't there.** It said so but exited 0; now it exits 1.
+- **What you say about who made a file wins, both ways.** `probe artifact add RUN FILE --not-produced` now undoes an
+  earlier "produced", and a later automatic copy of the same file never changes what you said. The same goes for
+  `"produced"` in a manifest. The last word you give counts.
+- **`probe outbox status|drain|retry --run`, `probe trial export|drain|watch --run` and `probe session answer --run` take
+  a run's slug and `run:<slug or id>`**, where they took only an id. With Probe down the outbox commands still work by id.
+  `probe outbox retry --run` with a run nobody knows exits 2 instead of saying it requeued 0.
+- **`probe project set PROJECT --kind KIND` changes what a project is for.** `probe project move --kind` did it only while
+  moving the project to another workspace; it still works.
+
 ## 0.1005.0
 
 - **A token you save with `probe mcp token set` stays until you remove it.** After a later sign-in, Probe could delete
