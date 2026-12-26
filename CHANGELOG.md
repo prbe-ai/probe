@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1011.0
+
+- No user-facing changes.
+
 ## 0.1010.0
 
 - **`probe run resume` tried again after a failure works.** The checkpoint the first try downloaded is checked and used; before, its folder made every later try fail. A folder with other or changed files is still refused, and the message names `--download-to`.
