@@ -81,8 +81,8 @@ A decision is a choice, by the researcher or you, that changes the ML work. Reco
 
 ## Files and numbers
 
-- Put each thing where it is true: the run, else the experiment, else the project. Leave nothing out.
-- `probe.init()` and `probe exec` save the run's own files and log. Add only what they miss: `probe artifact add RUN PATH`. New version of a saved file: `probe artifact version-add ID --from-artifact NEW_ID`
+- Put each thing where the person says, else where it is true: run, else experiment, else project. Leave nothing out.
+- `probe.init()` and `probe exec` save the run's files and log. Add only what they miss: `probe artifact add RUN PATH`. New version of a file: `probe artifact version-add ID --from-artifact NEW_ID`
 - Over 5 GB, save only where it is: `probe artifact add RUN PATH --reference`, or `--uri s3://...`
 - Upload a dataset (`--upload`) only when the researcher asks.
 - Changes over time: a metric. A fixed setting: the config. One value per example: a file. Before you log a metric: `reference.md` 4.
