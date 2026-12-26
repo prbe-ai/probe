@@ -57,7 +57,6 @@ export const PACKAGE_SKILLS: ReadonlySet<string> = new Set([
   "instrument-code",
   "audit-team-note",
   "edit-notes",
-  "notes-audit",
   "plan-research-review",
   "write-summary",
   "overview-visuals",

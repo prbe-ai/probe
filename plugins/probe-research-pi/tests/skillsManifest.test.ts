@@ -63,7 +63,6 @@ const EXPECTED_SKILLS = [
   "instrument-code",
   "audit-team-note",
   "edit-notes",
-  "notes-audit",
   "plan-research-review",
   "write-summary",
   "overview-visuals",

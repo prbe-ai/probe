@@ -1331,7 +1331,7 @@ describe("registerExtension — /probe-status command", () => {
 
 describe("registerExtension — the daemon profile", () => {
   const PACKAGE_ROOT = dirname(dirname(new URL(import.meta.url).pathname));
-  const EVERY_SKILL = ["probe", "track-work", "visualize-progress", "instrument-code", "audit-team-note", "edit-notes", "notes-audit", "plan-research-review"];
+  const EVERY_SKILL = ["probe", "track-work", "visualize-progress", "instrument-code", "audit-team-note", "edit-notes", "plan-research-review"];
   const defaultExecFile = execFileMock.getMockImplementation()!;
 
   type BeforeAgentStart = (
@@ -1506,7 +1506,7 @@ describe("registerExtension — the daemon's held questions", () => {
 });
 
 describe("registerExtension — Probe's tracking switched off (probeTracking: false)", () => {
-  const PACKAGE_SKILLS = ["probe", "track-work", "visualize-progress", "instrument-code", "audit-team-note", "edit-notes", "notes-audit", "plan-research-review"];
+  const PACKAGE_SKILLS = ["probe", "track-work", "visualize-progress", "instrument-code", "audit-team-note", "edit-notes", "plan-research-review"];
 
   type BeforeAgentStart = (
     event: { systemPrompt: string; systemPromptOptions?: { skills: Array<{ name: string; filePath: string }> } },

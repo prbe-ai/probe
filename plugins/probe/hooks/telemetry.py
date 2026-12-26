@@ -155,9 +155,7 @@ RESEARCH_SKILLS = {
     "inspect-rl-runs",
     "probe-setup",
     "probe-research-setup",  # the setup command's name before the rename to Probe
-    # retired names (kept for resumed transcripts and cached installs);
-    # notes-audit and pull-rules were renamed on 2026-09-17
-    "notes-audit",
+    # retired names (kept for resumed transcripts and cached installs)
     "pull-rules",
     "start-research-work",
     "track-research-work",
