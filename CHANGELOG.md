@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.997.0
+
+- **The skills your agent records ML work with are shorter, in plain words.** `track-work` is under half its old
+  length, with whole commands to fill in and the rarer rules on two pages opened when needed: `links.md` (how to link
+  work) and `reference.md`. `edit-notes` and `write-summary` now show whole commands too.
+- **Thirteen more Probe skills are short and in plain words.** The pages your agent reads to plan research, inspect RL runs, draw progress, write panes and set up GPUs now show whole commands and one line per point: about 4,700 fewer words to read up front. Rare cases sit on their own page, which the agent opens only when it needs it. Your agent is also told how to save a ratio of two metrics as a chart, and to keep a name you chose exactly as you wrote it.
+- **The Probe daemon's note about a job that records on your login now suggests a command that works.** It told your agent to launch with `probe exec --detached-launcher`; a new run needs a name since 0.995.0, so it now says `probe exec --name "<title>" --detached-launcher`.
+
 ## 0.996.0
 
 - **A pod stopped while `finish()` waits keeps its run.** When SIGTERM came while `finish()` was already waiting for delivery, the process waited until its time ran out and died: the run stayed `running`, and what was not sent went with the pod. Now `finish()` stops waiting in time, closes the run with the status your script gave it, and sends the rest to Probe as one file, inside `PROBE_SIGTERM_FLUSH_SECONDS` (20 s by default). A Slurm job whose outbox is on a disk that outlives the job gets its close the same way; the writes stay on that disk for the next Probe service. The same now holds when the script called `set_status()` before `finish()`, when `finish()` runs on another thread, and for a second run still open in the process.
