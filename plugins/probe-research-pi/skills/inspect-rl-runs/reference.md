@@ -39,8 +39,8 @@
 | Per-rollout metrics | `points` (`run`; `metric`, `split`, `by`; or `sample`) | `probe samples points RUN --key KEY` | `get_sample_point_series(run_id, key)`, `get_sample_points(sample_id)` |
 | Per-rollout metrics arrived | `points_capture` (`run`) | `probe samples points RUN --capture` | `get_sample_points_capture(run_id)` |
 | Many samples for code | none: use the CLI or SDK | `probe samples export RUN --out FILE --step N` writes every page; a file write, so the daemon profile runs it only when the researcher directs it; never `--register-dataset` unasked | `export_samples(run_id, step=)`: one page, follow `next_cursor` to the end |
-| Run metrics (the training curves) | the `metrics` tool, `mode="series"` (`run_ids` as run UUIDs, `keys` from the page's `visible_metrics`) | `probe metrics wide RUN --key KEY` | `get_metrics_wide(run_id, key=[...])` |
-| The run's metric keys (when the page names none) | the `entity` tool, `view="metrics"` (`refs` the run) | `probe run series RUN` | `run_series(run_id)` |
+| Run metrics (the training curves) | the `metrics` tool, `mode="series"` (`run_ids` as run UUIDs, `keys` from the page's `visible_metrics`) | `probe metrics table RUN --key KEY` | `get_metrics_wide(run_id, key=[...])` |
+| The run's metric keys (when the page names none) | the `entity` tool, `view="metrics"` (`refs` the run) | `probe metrics list RUN` | `run_series(run_id)` |
 
 ## What is open on the dashboard
 

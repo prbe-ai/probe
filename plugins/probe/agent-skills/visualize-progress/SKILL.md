@@ -50,7 +50,7 @@ At most four, usually two. Only what could change what happens next.
 - question, conclusion: filled in (experiment card, or a run's `reproduce`)
 - reuse check: `entity(refs=["artifact:NAME"], view="versions")` finds it at the shared level
 - snapshot: `env_ref` is set, and `missing` does not name `execution_record` (`reproduce`)
-- inputs captured: `0 unavailable` (`probe snapshot-restore RUN --verify-only`)
+- inputs captured: `0 unavailable` (`probe code restore RUN --verify-only`)
 - run open: status `running`. close: `completed`, `failed`, `crashed` or `canceled` (run card)
 - logging: `series` is not empty (`handoff`, as for the next three)
 - in-run phase: its `span_types` or `series` prefix has entries

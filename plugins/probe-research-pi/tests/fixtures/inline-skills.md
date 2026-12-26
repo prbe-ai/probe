@@ -42,7 +42,7 @@ Fill in the CAPITALS. See one thing: `probe run get RUN`, `probe experiment get 
 
 ## Runs
 
-- Before the first run, set this chat's project: `probe session home set P`. Scripts name no project.
+- Before the first run, set this chat's project: `probe session project set P`. Scripts name no project.
 - Start: `probe.init()` in the script (`instrument-code`), or `probe exec --name 'TITLE' -- CMD`. Add `--experiment E` only if the run answers that experiment's question.
 - Commit and push first.
 - Every run needs a name and a description. Probe writes neither. When it starts: `probe run set RUN --name 'TITLE' --description 'WHAT IT TESTS, ONE SENTENCE'`. If Probe says the name or description is locked, send only the other one.
@@ -86,7 +86,7 @@ A decision is a choice, by the researcher or you, that changes the ML work. Reco
 
 ## Links
 
-- Link new work to what it came from: `probe edge add --source run:NEW --relation derived_from --target run:OLD --reason 'WHY'`
+- Link new work to what it came from: `probe lineage add --source run:NEW --relation derived_from --target run:OLD --reason 'WHY'`
 - Look before you link: `probe run upstream RUN`
 - Link only what a Probe reply or a person's words clearly name. Never because two things look alike.
 - Which relation to use: `links.md`.

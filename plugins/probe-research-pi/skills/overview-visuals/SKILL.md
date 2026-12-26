@@ -31,8 +31,8 @@ Never type a number. You name what to show, and the server reads the values. An 
 - `metric_grid`: one run's scores named `{row}/{column}` (`rows`, `columns` with `label`, `value`). Use it instead of a one-row table. It takes the newest run unless `runs` names one; `group_reduce` joins several.
 - No `line`: every metric over steps already has a chart. One number is the page's job.
 - A ratio or gap of two metrics over steps, on one run, is a saved view. It follows the run as it logs:
-  `probe views create RUN 'TITLE' --spec '{"op":"binary","fn":"div","left":{"op":"series","kind":"KIND","key":"reward/train"},"right":{"op":"series","kind":"KIND","key":"reward/eval"}}'`
-  Copy each `kind` and `key` from `probe run series RUN`. A gap is `"fn":"sub"`.
+  `probe metrics view create RUN 'TITLE' --spec '{"op":"binary","fn":"div","left":{"op":"series","kind":"KIND","key":"reward/train"},"right":{"op":"series","kind":"KIND","key":"reward/eval"}}'`
+  Copy each `kind` and `key` from `probe metrics list RUN`. A gap is `"fn":"sub"`.
 - None fits? `write-pane`, only when a pane makes the results clearer.
 
 Every `table` and `metric_grid` needs a clear `title` and a `description` of 1-2 short sentences (at most 600 characters): what the rows compare, what the scores mean, and which checkpoint or eval. No results in it. Add one to old tables that lack it.

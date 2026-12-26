@@ -60,9 +60,9 @@ A code or output file is held back when its contents, name or path look like a k
 Probe records each file the run opens and links it to the run that made it.
 
 - It sees `open`, `pathlib`, numpy, pandas, `torch.load`, PIL, pickle, `h5py`, `safetensors`, `pyarrow.parquet` and `pyarrow.memory_map`.
-- It doesn't see `pyarrow.dataset`, feather or sqlite. Add those: `run.use_dataset("dataset:NAME@V")` or `run.use_checkpoint("checkpoint:RUN@best")`. For another file, `probe edge add --source run:RUN --relation consumes --target artifact:ID`.
+- It doesn't see `pyarrow.dataset`, feather or sqlite. Add those: `run.use_dataset("dataset:NAME@V")` or `run.use_checkpoint("checkpoint:RUN@best")`. For another file, `probe lineage add --source run:RUN --relation consumes --target artifact:ID`.
 - `Client.run(...)` records reads only with `capture_reads=True`.
-- A wrong link: `probe edge remove`, then add the right one.
+- A wrong link: `probe lineage remove`, then add the right one.
 - A Probe daemon records this chat? It owns these links: `probe ask --writer "LINK OR FIX"`.
 
 ## A config file names the data or the model

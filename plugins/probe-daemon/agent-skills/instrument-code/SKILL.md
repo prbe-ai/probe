@@ -50,7 +50,7 @@ probe.finish()
 - Working on a plan step: add `stage="KEY"`. `probe plan show --project P` lists the keys.
 - Slug already taken? The script goes on as the first free `SLUG-N`, named in a warning: don't start it again. `probe exec` with a taken `--slug` starts nothing: run it again with a slug that says what is different. Tell the researcher which slug it got.
 
-If `probe session status` says `on (inline)`, first choose where runs go: `probe session home set PROJECT`. Take the researcher's project, or one that fits from `probe project list`. Create one only when none fits. The script still names no project, and you set no `PROBE_PROJECT`.
+If `probe session status` says `on (inline)`, first choose where runs go: `probe session project set PROJECT`. Take the researcher's project, or one that fits from `probe project list`. Create one only when none fits. The script still names no project, and you set no `PROBE_PROJECT`.
 
 ## 3. Commit and push first
 

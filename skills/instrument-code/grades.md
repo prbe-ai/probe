@@ -15,7 +15,7 @@ with probe.Client() as client:
 
 - `N` is the checkpoint's step. No steps: 0.
 - New rollouts of a checkpoint go on its run as eval samples: `rl-frameworks.md`, Harbor.
-- Only two things get their own run: a base model that no Probe run trained, and work that reads several runs (a comparison, a leaderboard). Link the second to each run it read, as `derived_from`: `probe edge add --source run:NEW --relation derived_from --target run:READ`. A Probe daemon records this chat? Ask it: `probe ask --writer "LINK"`.
+- Only two things get their own run: a base model that no Probe run trained, and work that reads several runs (a comparison, a leaderboard). Link the second to each run it read, as `derived_from`: `probe lineage add --source run:NEW --relation derived_from --target run:READ`. A Probe daemon records this chat? Ask it: `probe ask --writer "LINK"`.
 
 ## Which kind of number
 

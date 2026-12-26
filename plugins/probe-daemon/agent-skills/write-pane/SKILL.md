@@ -17,7 +17,7 @@ A pane is your HTML and JS, plus a recipe: the data it reads each time it opens.
 ## Before you write one
 
 - Skip what the built-in charts already show.
-- A ratio or gap of two metrics is a saved view: `probe views create` (see `overview-visuals`), or `probe ask --writer --wait 'REQUEST'` where the daemon records.
+- A ratio or gap of two metrics is a saved view: `probe metrics view create` (see `overview-visuals`), or `probe ask --writer --wait 'REQUEST'` where the daemon records.
 - Look first: `probe pane list SCOPE`. Use a new slug. Replace only a pane you pushed in this chat.
 - A new pane on a page that already shows 2: ask which to replace; with nobody to ask, skip it and say so.
 
@@ -35,7 +35,7 @@ A pane reads only what its runs hold: metrics, spans and attached files. Attach 
   {"id": "after", "source": "files", "prefix": "eval/", "name": "*.png"}]}
 ```
 
-- Real names: `probe run series RUN`, `probe span list RUN`
+- Real names: `probe metrics list RUN`, `probe span list RUN`
 - Before you write code, see that the rows come back: `probe pane data SCOPE --recipe recipe.json`. No rows? Don't push.
 - Never average rows into a score.
 
@@ -53,19 +53,19 @@ A pane reads only what its runs hold: metrics, spans and attached files. Attach 
 
 1. `probe pane push SCOPE SLUG --title 'A FEW WORDS' --html pane.html --recipe recipe.json --check`
 2. Fix what it names, then run it again without `--check`.
-3. Give the researcher the `url` it printed, and how to undo it: the pane's History icon, `probe pane revert SCOPE SLUG`, or `probe pane rm SCOPE SLUG` for a new pane.
+3. Give the researcher the `url` it printed, and how to undo it: the pane's History icon, `probe pane revert SCOPE SLUG`, or `probe pane delete SCOPE SLUG` for a new pane.
 
 - It failed? Give the results in text and say no pane was made.
 - A new pane: `--color '#RRGGBB'` sets its dot, `--pin` pins it.
 - `--width full` only for a wide image grid or a long timeline.
 - One view for every run: push it once to the project or experiment with `--shows-on each_run`, never a copy per run.
 - Change one: `probe pane get SCOPE SLUG --out DIR`, edit, push the same slug.
-- `probe pane rm --yes` only when asked.
+- `probe pane delete --yes` only when asked.
 
 ## Pin
 
 - Rarely, and never from a script: only what a person looks for first. `probe pin add SCOPE --pane SLUG`, or `--chart METRIC`.
-- Pin or unpin a run or experiment only when the person asks: `probe pin add --run ID` (or `--experiment ID`). Undo: `probe pin rm --run ID`.
+- Pin or unpin a run or experiment only when the person asks: `probe pin add --run ID` (or `--experiment ID`). Undo: `probe pin remove`, same option.
 
 ## More
 

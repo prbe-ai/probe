@@ -250,7 +250,7 @@ probe trial add $RUN jobs/<job> --step $N            # a job already run: no mod
 
 - **N** is the save's step (`probe checkpoint list --run $RUN`); `model_ref` records which weights made each
   sample. The job's mean score lands at step N as `harbor/<agent>__<model>__<dataset>/mean`, or one key per
-  reward name when the verifier returns several (`probe run series $RUN` has the exact keys): serve every save
+  reward name when the verifier returns several (`probe metrics list $RUN` has the exact keys): serve every save
   under one model name and `probe checkpoint best $RUN --metric <key>` ranks them (not `--from-evals`, which reads
   only separate eval runs). A rerun at one step keeps the first totals.
 - One sample per attempt, retries kept (the earlier one reads `superseded`); a multi-step trial is one

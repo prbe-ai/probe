@@ -22,7 +22,7 @@ Each has a `probe <entity>` command group.
 
 | entity | for |
 |---|---|
-| project | one effort; flat, linked to others by reference; a repo attached with `project code attach` |
+| project | one effort; flat, linked to others by reference; a repo attached with `code attach` |
 | experiment | one question under a project; holds runs; can be forked, frozen and versioned (§8) |
 | run | one execution; a relaunch is its child |
 | group | a sweep's runs inside an experiment |
@@ -51,7 +51,7 @@ changes the answer.
 - Automatically tracked: transcripts, launch context, lockfiles, lifecycle events.
 - `delete` is permanent.
 - Give what you create an external id you can work out again. Ids from other
-  systems: `probe link`.
+  systems: `probe run outside-ids`.
 
 ### Projects and experiments
 
@@ -67,7 +67,7 @@ changes the answer.
 - Projects are flat. A phase of a bigger effort is an experiment in that project;
   it inherits the project's access. Separate work that drew on another project is
   its own project: `probe project reference add`, with a reason.
-- A repo: `probe project code attach`. Fix an experiment's list of runs:
+- A repo: `probe code attach`. Fix an experiment's list of runs:
   `probe experiment freeze`.
 - Name the project in each command: `probe project use` changes it for the whole
   machine.
@@ -93,7 +93,7 @@ when the meaning changes.
 
 **Names**: a plain title, always set, never the slug with capitals.
 
-**Exact, never reworded**: ids from other systems, `probe link` keys, configs,
+**Exact, never reworded**: ids from other systems, `probe run outside-ids` keys, configs,
 specs, an artifact's name (its relative path), a paper's real title. Digits that
 are part of a name stay (CIFAR-10, Llama 3 8B). Everything else a person reads
 has no hashes, uuids, timestamps, ticket numbers, command lines, lists of
@@ -146,9 +146,9 @@ settings, bare counters or private short forms.
 
 ### Snapshot inputs - the decision record
 
-`probe snapshot` saves a run's code and the inputs you include (paths or globs):
-small files, never a dataset or a checkpoint. `probe snapshot-show` lists them;
-`probe snapshot-restore --verify-only` (writes nothing) says whether the run can
+`probe code save` saves a run's code and the inputs you include (paths or globs):
+small files, never a dataset or a checkpoint. `probe code show` lists them;
+`probe code restore --verify-only` (writes nothing) says whether the run can
 be rebuilt: want "0 unavailable".
 
 - A glob that matches nothing and a path outside the snapshot root are refused.
@@ -162,11 +162,11 @@ be rebuilt: want "0 unavailable".
 
 | the code | do this |
 |---|---|
-| is not in git, or has ten or more new code files and more than git has | add it to git, commit and push, then `probe snapshot RUN` in its folder |
-| is a frozen copy, its repository on this machine | `probe snapshot RUN --cwd COPY --git REPO` |
-| is a frozen copy, its repository elsewhere | `probe snapshot RUN --repo URL --commit SHA [--path FOLDER]` |
+| is not in git, or has ten or more new code files and more than git has | add it to git, commit and push, then `probe code save RUN` in its folder |
+| is a frozen copy, its repository on this machine | `probe code save RUN --cwd COPY --git REPO` |
+| is a frozen copy, its repository elsewhere | `probe code save RUN --repo URL --commit SHA [--path FOLDER]` |
 
-  Several runs of one folder: `probe snapshot RUN1 RUN2 ...`.
+  Several runs of one folder: `probe code save RUN1 RUN2 ...`.
   For a frozen copy, Probe compares the run's files with that commit. All the same:
   the mark clears. Some differ: they are named and the mark stays, so name the
   commit that ran, or commit and push the code that ran. A repository this machine
@@ -204,10 +204,10 @@ Use the surface the run was opened with.
 | per-device / per-actor | `run.log_hw({"gpu_temp": 88}, device=3)` | `probe log`, with the dimension |
 | nested structure | `with run.span("trial", ...) as s:`, `run.step(i)` | `probe span add` |
 | outputs | `run.log_artifact("ckpt", path=...)` | `probe artifact add` |
-| external ids | `run.link(wandb_run_id="abc")` | `probe link` |
+| external ids | `run.link(wandb_run_id="abc")` | `probe run outside-ids` |
 | a run FROM a run | `run.child(relation="retry")` | `probe exec` with the parent and relation |
 | computed metrics | `run.log_derived_series("eval/auc", pts, producer="…")` | `probe log`, marked derived, with its producer |
-| expression views | `run.create_view("loss_ratio", spec)` | `probe views create` |
+| expression views | `run.create_view("loss_ratio", spec)` | `probe metrics view create` |
 
 **Only the SDK runs inside the training loop**, so `step=` is a real curve
 there and scattered points anywhere else. Omitting `step=` auto-increments per
@@ -252,7 +252,7 @@ Relaunch, rewind and fork: `instrument-code/relaunch.md`.
   tokens) or a customer's private content, as a file, a pointer or text. Nor what
   a build makes again (`.venv`, `node_modules`, `__pycache__`).
 - A file saved above the run that wrote it: a `produces` edge from the run to the
-  artifact (`probe edge add`).
+  artifact (`probe lineage add`).
 - Workspace and Shared files take no new uploads: team data is a dataset. Without
   `--upload` Probe keeps its hash and location; with it, the bytes count against
   the team's storage.
@@ -367,7 +367,7 @@ Two doors for a metric you thought of after the run finished:
     --producer <name> --step N`.
 - **Expression views** - a formula over existing series, evaluated at read
     time so it stays right as a live run advances. `probe.expr` or a spec file
-    (`probe views create`). Preview before you create: a spec naming an
+    (`probe metrics view create`). Preview before you create: a spec naming an
     unlogged series returns `missing_inputs` instead of an empty panel.
 
 ## 5. PAPERS
@@ -484,7 +484,7 @@ flag; never invent one.
 1. `entity(view="reproduce")` on each candidate run: check question and config, that `env_ref` resolves (`missing: ["execution_record"]` = no snapshot, not reproducible), and that `run.code_state.is_warning` is false (when true, its `text` and `fix` say what is wrong) with no `pending_code_diff` or `pending_code_bytes` in `completeness.missing`.
 2. `entity(view="versions")` on the experiment: if a version already covers this set, do not mint a second.
 3. Present the exact experiment + asset versions and get explicit approval for that set. Metrics and exit status are not approval.
-4. `probe artifact version-add` per approved asset, then mint it with `probe version create` and a label, and report the version.
+4. `probe artifact version-add` per approved asset, then mint it with `probe experiment freeze` and a label, and report the version.
 
 Never decide on a `partial` view - §7.
 
@@ -503,7 +503,7 @@ nothing. Runs are for training and evals.
 
 ### Provisioning
 
-The machine a training run got goes on THAT run, as `probe link` keys
+The machine a training run got goes on THAT run, as `probe run outside-ids` keys
 (`gcp_zone`, `gcp_machine_type`) in its `foreign_keys`.
 
 **`foreign_keys` is ONLY for what the lineage vocabulary cannot say**

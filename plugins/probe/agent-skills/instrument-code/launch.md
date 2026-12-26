@@ -25,11 +25,11 @@ Only ever put a run's own key in a Ray job: Ray's dashboard shows it.
 
 ## Where the run goes
 
-- **A Probe daemon runs beside you:** in this chat's project. The daemon sets it; `probe session home show` prints it. Name none yourself.
+- **A Probe daemon runs beside you:** in this chat's project. The daemon sets it; `probe session project show` prints it. Name none yourself.
 - **No project set yet:** the run opens and waits on this machine. Training goes on.
 - **`probe exec` that hands the job to a queue** (`sbatch`, `ray job submit`): it waits up to 90 s for the project, then refuses. Nothing started. Run it again once the project is set.
-- **On another machine:** start the job with `probe exec` here, or set `PROBE_PROJECT` to what `probe session home show` prints.
-- **The chat is `inline`:** the script still names no project, and you set no `PROBE_PROJECT`. Run `probe session home set PROJECT` before the first run: the researcher's project, or one that fits from `probe project list`. Create one only when none fits.
+- **On another machine:** start the job with `probe exec` here, or set `PROBE_PROJECT` to what `probe session project show` prints.
+- **The chat is `inline`:** the script still names no project, and you set no `PROBE_PROJECT`. Run `probe session project set PROJECT` before the first run: the researcher's project, or one that fits from `probe project list`. Create one only when none fits.
 - **The researcher named a project:** `project="SLUG"`. A new slug (lowercase words joined by `-`) creates it.
 - **The researcher named an experiment:** `probe.init(experiment="SLUG", question="WHAT IT TESTS")`.
 - **The job refuses a run with no project** and names `probe.FROM_ENV`: its Probe is old. Upgrade it there.
@@ -111,7 +111,7 @@ A copy without git (an image, an upload, an rsync) doesn't know its commit. Name
 | At launch | `probe exec --name 'TITLE' --repo URL --commit SHA -- CMD`. Repository on that machine: `--git FOLDER` |
 | In the job's settings | `PROBE_GIT_REPO=URL PROBE_GIT_COMMIT=SHA`. The copy is one folder of it: `PROBE_GIT_PATH=FOLDER` |
 | In the script | `probe.init(repo=URL, commit=SHA, path=FOLDER)` |
-| After it started | `probe snapshot RUN --repo URL --commit SHA`, several runs at once |
+| After it started | `probe code save RUN --repo URL --commit SHA`, several runs at once |
 
 - Probe compares the files with that commit and names any that differ. A login in the address is not stored.
 - It can't read the repository? A commit you name for the run is taken, marked "not checked". One from the job's settings keeps its warning.
@@ -163,7 +163,7 @@ with probe.Client() as client:
     assert run["counts"]["metrics"] > 0
     assert len(client.run_series(RUN_ID)) < 50  # more: an id became a metric name or a dimension
     # a file:// address is lost with the machine
-    assert all(not a["uri"].startswith("file://") for a in client.list_run_artifacts(RUN_ID))
+    assert all(not (a.get("uri") or "").startswith("file://") for a in client.list_run_artifacts(RUN_ID))
 ```
 
 - About as many series as points: fix it before you spend more GPU time.

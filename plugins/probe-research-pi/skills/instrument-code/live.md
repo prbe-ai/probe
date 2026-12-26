@@ -3,7 +3,7 @@
 Tell the run what it can do. `probe run send RUN stop` asks it (or `checkpoint`, `pause`, `resume`, `config lr=0.0001`, `eval_now --args '{"split": "val"}'`), and it answers at its next `run.log()`.
 
 ```python
-from enum import StrEnum
+from enum import Enum
 from probe import CommandKind
 
 run.on(CommandKind.CHECKPOINT, lambda: save_checkpoint())        # return the file's id
@@ -11,7 +11,7 @@ run.on(CommandKind.CONFIG, lambda values: set_lr(values["lr"]))  # Probe records
 run.on(CommandKind.STOP, lambda: trainer.request_stop())
 run.on(CommandKind.PAUSE)  # waits in run.log() until you resume or stop it
 
-class TrainerCommand(StrEnum):
+class TrainerCommand(str, Enum):
     EVAL_NOW = "eval_now"
 
 run.on(TrainerCommand.EVAL_NOW, lambda payload: evaluate(**payload))  # payload: the JSON you sent

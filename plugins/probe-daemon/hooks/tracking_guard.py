@@ -277,7 +277,7 @@ _OPERATOR_CHARS = "();<>|&\n"
 _SEPARATOR_CHARS = frozenset(";|&()\n")
 #: Redirection operators: never a separator. The ones containing `&` or `|` were
 #: cut as separators before, which hid the command words after them
-#: (`probe project code &>/dev/null attach`). They stay in the segment as words,
+#: (`probe code &>/dev/null attach`). They stay in the segment as words,
 #: so a redirection BETWEEN command words fails closed as an unknown verb; only a
 #: LEADING one is skipped with its file (`>/dev/null probe project create x`), and
 #: a TRAILING run with their files (`probe --version 2>&1`,

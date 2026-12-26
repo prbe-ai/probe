@@ -3400,7 +3400,7 @@ DENY_REASON_DAEMON = (
 DAEMON_CONTEXT = (
     "The Probe daemon is recording this session: you launch and instrument runs, and the daemon "
     "records. Yours: start runs (a run on this machine naming no project goes to this session's "
-    "project, which the daemon sets: `probe session home show` prints it; pass `project=` or "
+    "project, which the daemon sets: `probe session project show` prints it; pass `project=` or "
     "`--project` for another, and before it is set pass one, or `probe project create <slug> --kind <kind> --name \"...\"` if "
     "none fits), "
     "the run's own data (metrics, spans, trials, files the run "
@@ -4706,7 +4706,7 @@ PROBE_ON_TAIL = ", then type `/probe on`"
 #: over the footer as written: told to say the fix in their own words, agents left it out (filing gate, 3 of 12).
 DAEMON_DOWN_AGENT_AUTO = (
     "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Switch this chat to inline now "
-    "(`probe session state inline`) and file them yourself: set its project with `probe session home set "
+    "(`probe session state inline`) and file them yourself: set its project with `probe session project set "
     "<project>` (the researcher's project, or one that fits from `probe project list`; create one only when none "
     "fits). Then end your reply to the researcher with this line, as written: \"{footer}\""
 )
@@ -4715,7 +4715,7 @@ DAEMON_DOWN_AGENT_AUTO = (
 DAEMON_DOWN_AGENT_AUTO_NONE_WAITING = (
     "The Probe daemon is {reason}, so it can't record or file this chat ({waiting}). Switch this chat to inline now "
     "(`probe session state inline`) and record it yourself; before a run starts, set its project with `probe "
-    "session home set <project>` (the researcher's project, or one that fits from `probe project list`; create one "
+    "session project set <project>` (the researcher's project, or one that fits from `probe project list`; create one "
     "only when none fits). Then end your reply to the researcher with this line, as written: \"{footer}\""
 )
 DAEMON_DOWN_AGENT_MANUAL = (
@@ -6778,7 +6778,7 @@ DECISIONS_OFF_RULES_LINE = (
 #: How old the newest cached answer may be and still say decisions are off: older says nothing, so a team that
 #: turns decisions on is never told "off" for the cache's whole keep (TEAM_FEATURES_KEEP_S). What refreshes it: the
 #: daemon's read every 300 s while it records, the SDK's read of the switches (a pane push, a multipart upload),
-#: and every `probe decision add|list|remove` (its answer, or its 403 `decisions_off`, says whether they are on).
+#: and every `probe decision add|list|delete` (its answer, or its 403 `decisions_off`, says whether they are on).
 DECISIONS_OFF_MAX_AGE_S = 24 * 3600.0
 #: An entry stamped later than this past now (another clock, a bad one) never counts as the newest.
 TEAM_FEATURES_CLOCK_SKEW_S = 300.0
