@@ -340,7 +340,7 @@ class Harness:
         root = self.transcripts["root"]
         if self.transcripts.get("follows_home") and self.home:
             home_path = self.home["path"].rstrip("/") + "/"
-            if root.startswith(home_path):
+            if f"{root}/".startswith(home_path):  # the home itself (Antigravity), or a folder in it
                 return self.home_dir(values) / root[len(home_path):]
         return Path.home() / root
 

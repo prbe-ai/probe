@@ -19,7 +19,7 @@ from tap.transcripts.journal.ensure import CARRIED_GAPS_STATE
 log = logging.getLogger("probe-research-tap.subagents")
 
 #: The capture source whose sub-agents write chats of their own (`<chat>/subagents/**/agent-*.jsonl`).
-SUBAGENT_SOURCE = "claude_code"
+SUBAGENT_SOURCE = "claude_code"  # harness-literal-ok: only its sub-agents write these files
 #: The journal's two session tables (`Journal.sessions`: a protocol-3 row wins).
 _TABLES = ("sessions", "fragment_sessions")
 #: `{(chat, the byte ranges another team has of it): stretches}`: read once, a range's bytes never change.
