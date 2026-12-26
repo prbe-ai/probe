@@ -4454,11 +4454,48 @@ def find_unknown_command(args: "list[str]") -> "list[str] | None":
     return None
 
 
-def _is_near_subcommand(name: str, typed: str) -> bool:
+#: How a word that undoes or refuses begins.
+_REVERSED = ("no", "not", "non", "un", "dis", "de", "ex")
+
+
+def is_opposite(typed: str, found: str) -> bool:
+    """Does `typed` say something else than `found`, the name spelled nearest it, or the reverse? Three ways:
+    - words more than `found` has, or fewer: `--dont-force` and `--force`, `--revoke` and `--revoke-all`;
+    - a word that undoes the other's: `--noforce` and `--force`, `unfreeze` and `freeze`, `--discard-sent` and `-unsent`;
+    - another word in its place: `--allow-read` and `--allow-write`."""
     import difflib
 
+    def compare(one: str, other: str) -> float:
+        return difflib.SequenceMatcher(None, one, other).ratio()
+
+    def is_part_nearer(one: str, other: str, parts: "list[str]") -> bool:
+        return any(compare(part, other) > compare(one, other) for part in parts)
+
+    names = [name.replace("_", "-").strip("-") for name in (typed, found)]
+    words = [name.split("-") for name in names]
+    if len(words[0]) == len(words[1]):
+        pairs = [*zip(*words)]
+    elif any(is_part_nearer(one, other, ["-".join(part) for at in range(1, len(own)) for part in (own[at:], own[:at])])
+             for one, other, own in ((*names, words[0]), (*names[::-1], words[1]))):
+        return True
+    else:
+        pairs = [names]
+    # The same letters are the same word, mistyped: `edned` for `ended`.
+    return any((compare(one, other) < 0.5 and sorted(one) != sorted(other)) or is_part_nearer(
+                   one, other, [one[len(start):] for start in _REVERSED if one.startswith(start)])
+               for pair in pairs for one, other in (pair, pair[::-1]))
+
+
+def find_near(typed: str, names: "list[str]", cutoff: float) -> "list[str]":
+    """The one of `names` spelled nearest `typed`, or nothing: none is near, or the nearest says something else."""
+    import difflib
+
+    return [name for name in difflib.get_close_matches(typed, names, n=1, cutoff=cutoff) if not is_opposite(typed, name)]
+
+
+def _is_near_subcommand(name: str, typed: str) -> bool:
     own = [command.split()[-1] for command in _COMMAND_WORDS if command.startswith(name + " ")]
-    return bool(own) and typed not in own and bool(difflib.get_close_matches(typed, own, n=1, cutoff=0.7))
+    return bool(own) and typed not in own and bool(find_near(typed, own, 0.7))
 
 
 def _is_group(name: str) -> bool:
@@ -4505,17 +4542,15 @@ def find_closest_command(words: "list[str]", is_daemon_chat: bool = False) -> "t
 def _find_sibling(words: "list[str]") -> "str | None":
     """The command of the group `words[:-1]` whose last word says what `words[-1]` does: that word, one that asks the same
     (`_VERBS_ALIKE`), or one a typing mistake away."""
-    import difflib
-
     group, typed = " ".join(words[:-1]), words[-1]
     offered = {name.split()[-1]: name for name in _COMMAND_WORDS
                if name.rpartition(" ")[0] == group and _is_offered(name)}
     alike = next((verbs for verbs in _VERBS_ALIKE if typed in verbs), ())
     if typed not in offered and not alike:
         verbs = [verb for verbs in _VERBS_ALIKE for verb in verbs]
-        meant = (difflib.get_close_matches(typed, [*offered, *verbs], n=1, cutoff=0.7) or [""])[0]
+        meant = (find_near(typed, [*offered, *verbs], 0.7) or [""])[0]
         alike = (meant, *next((verbs for verbs in _VERBS_ALIKE if meant in verbs), ()))
-    near = [typed, *alike, *difflib.get_close_matches(typed, offered, n=1, cutoff=0.7)]
+    near = [typed, *alike, *find_near(typed, [*offered], 0.7)]
     is_removal = typed in _REMOVAL_WORDS  # as typed only: `run deleted R --yes` may ask what was deleted
     return next((offered[word] for word in near if word in offered and (word not in _REMOVAL_WORDS or is_removal)), None)
 
@@ -4523,11 +4558,9 @@ def _find_sibling(words: "list[str]") -> "str | None":
 def _get_likely_groups(word: str, is_exact: bool = False) -> "list[str]":
     """The first words of commands that `word` may stand for: one or many of it (`runs`), or, unless `is_exact`, a typing
     mistake away."""
-    import difflib
-
     firsts = sorted({name.split()[0] for name in _COMMAND_WORDS})
     near = [word, word + "s", word[:-1] if word.endswith("s") else word,
-            *([] if is_exact else difflib.get_close_matches(word, firsts, n=1, cutoff=0.75))]
+            *([] if is_exact else find_near(word, firsts, 0.75))]
     return [name for name in dict.fromkeys(near) if name in firsts]
 
 
