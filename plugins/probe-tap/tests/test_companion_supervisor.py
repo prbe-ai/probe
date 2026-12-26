@@ -520,3 +520,33 @@ def test_the_retired_companion_command_names_the_daemon_worker(capsys):
 
     assert main(["tap", "companion", "--session-id", SID]) == 2
     assert "probe daemon worker" in capsys.readouterr().err
+
+
+def test_the_retired_workers_files_go_once_they_are_30_days_old(tmp_path):
+    """They hold parts of transcripts, and nothing reads them since #7385."""
+    folder = lease.sessions_dir().parent / "companion"
+    folder.mkdir(parents=True)
+    old, new = folder / f"{SID}.sqlite", folder / "device.sqlite"
+    beside = [folder / f"{SID}{end}" for end in (".sqlite-wal", ".sqlite-shm", ".lock")]
+    for path, days in ((old, 31), (new, 29), *((path, 31) for path in beside)):
+        path.write_text("x")
+        os.utime(path, (time.time() - days * 86400,) * 2)
+    supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    assert list(folder.iterdir()) == [new]
+    os.utime(new, (0, 0))
+    supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    assert not folder.exists()
+
+
+@pytest.mark.parametrize("name, linked", [("notes.txt", False), ("backup.sqlite.gz", False), ("my.lock", False), ("mine.sqlite", True)])
+def test_only_the_retired_workers_own_files_are_deleted(tmp_path, name, linked):
+    folder = lease.sessions_dir().parent / "companion"
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    real = tmp_path / "elsewhere" if linked else folder
+    real.mkdir()
+    if linked:
+        folder.symlink_to(real)
+    (real / name).write_text("x")
+    os.utime(real / name, (0, 0))
+    supervisor_mod.Supervisor(session_id=SID, transcript=tmp_path / "t.jsonl", cwd=tmp_path)
+    assert (real / name).exists()

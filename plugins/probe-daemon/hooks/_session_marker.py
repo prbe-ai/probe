@@ -1485,11 +1485,6 @@ UNGATED_COMMANDS = frozenset(
      "import question", "import cancel", "import key request", "import key receive"}
 )
 
-#: `probe daemon feedback` steers the daemon (its note reaches the model as
-#: the researcher's correction), so from an agent session it is only admitted
-#: with `--directed`, in every state. Pins left it (run flags D13): agents pin and unpin unasked.
-DIRECTED_ONLY = frozenset({"daemon feedback"})
-
 #: A write whose flag also makes another command's write, so it is classified as that one and every
 #: rule for it applies: `pane push --pin` pins the pane it saves, so it is `pin add` (pinned views
 #: D12; never from a run's script, `write_gate`). The flag is matched as typed: the CLI's own gate sees the expanded argv.
@@ -1580,7 +1575,7 @@ NO_VALUE_OPTIONS = frozenset({
     "--no-agent-rules", "--no-auto-update", "--no-browser", "--no-capture",
     "--no-capture-outputs", "--no-color", "--no-env", "--no-expand", "--no-files", "--no-gpu",
     "--no-include-unresolved", "--no-plugin", "--no-preview", "--no-tracking", "--no-transcripts",
-    "--no-upload", "--no-verify", "--no-visuals", "--no-wait", "--noise", "--offline", "--offer-queue",
+    "--no-upload", "--no-verify", "--no-visuals", "--no-wait", "--offline", "--offer-queue",
     "--once", "--open", "--overlay", "--parallel", "--peek", "--pending", "--pending-only", "--pin",
     "--plugin", "--preview", "--print", "--probe-remote", "--project-from-env", "--publish",
     "--pull-only", "--push-only", "--quiet", "--raw", "--readme-embed", "--recommended",
@@ -1589,7 +1584,7 @@ NO_VALUE_OPTIONS = frozenset({
     "--show", "--skypilot-sso", "--slow", "--steal", "--steps", "--sync", "--top-level",
     "--tracking", "--transcripts", "--transcripts-only", "--uninstall", "--until-resume",
     "--upload", "--use", "--verbose", "--verify", "--verify-only", "--visuals", "--wait",
-    "--wandb-only", "--whole-run", "--writer", "--wrong", "--yes", "-f", "-y"
+    "--wandb-only", "--whole-run", "--writer", "--yes", "-f", "-y"
 })
 
 
@@ -1729,10 +1724,7 @@ _OLD_NAMES = {
     "commits": "code commits",
     "companion": "daemon",
     "companion authorize": "daemon authorize",
-    "companion feedback": "daemon feedback",
     "companion log": "daemon log",
-    "companion report": "daemon report",
-    "companion trace": "daemon trace",
     "coordinates": "run coordinates",
     "decision remove": "decision delete",
     "edge": "lineage",
@@ -1798,6 +1790,12 @@ _OLD_BARE_IDS = {
 }
 _REMOVED_NAMES = {
     "artifact set": "`probe artifact set` was removed: notes on files were removed; say what a file is in its run's notes (`probe notes append --run RUN --text ...`)",
+    "companion feedback": "`probe companion feedback` was removed. Tell the daemon what to fix, from the chat it records: `probe ask --writer 'WHAT TO FIX'`.",
+    "companion report": "`probe companion report` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
+    "companion trace": "`probe companion trace` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
+    "daemon feedback": "`probe daemon feedback` was removed. Tell the daemon what to fix, from the chat it records: `probe ask --writer 'WHAT TO FIX'`.",
+    "daemon report": "`probe daemon report` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
+    "daemon trace": "`probe daemon trace` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
     "experiment tag": "`probe experiment tag` was removed: an experiment's tags are read-only since experiments moved to their own record; tag the project instead (`probe project tag`), or say it in the question or notes",
     "pane preview": "project previews were removed: `probe pane preview` does nothing now",
     "shared add": "Team-level files are read-only now: workspace files, and Shared files that are not team datasets, take no new file, version or move (list, download and delete still work), so nothing was sent or queued. Register data as a team dataset with `probe dataset add PATH --name NAME`, or file it under a run or project: `probe artifact add RUN FILE`, `probe artifact add FILE --project P`.",
@@ -2030,7 +2028,7 @@ def classify_probe_args(args: "list[str]") -> "tuple[str | None, str]":
         return ("read", "probe " + head)
     if command in WRITES_ALSO and _names_flag(args, WRITES_ALSO[command][0]):
         return ("write", "probe " + WRITES_ALSO[command][1])
-    if command in DIRECTED_ONLY or command in REMOVAL_WRITES:
+    if command in REMOVAL_WRITES:
         return ("write", "probe " + command)
     if command in READ_UNLESS_FLAGS:
         writes = _flag_writes(args, READ_UNLESS_FLAGS[command])
@@ -4115,15 +4113,12 @@ _COMMAND_WORDS = {
     'context show': (0, 1),
     'context use': (1, 1),
     'daemon authorize': (0, 0),
-    'daemon feedback': (1, 1),
     'daemon install': (0, 0),
     'daemon log': (0, 1),
     'daemon override': (0, 0),
-    'daemon report': (0, 1),
     'daemon session': (0, 0),
     'daemon status': (0, 0),
     'daemon task': (0, 0),
-    'daemon trace': (0, 1),
     'daemon worker': None,
     'dataset add': (),
     'dataset download': (),
@@ -10580,8 +10575,8 @@ def harness_process_session(
 
 
 def _read_argv(pid: int) -> "list[str]":
-    """A process's argv (Linux /proc, else one `ps`), or [] when unreadable. Off Linux the
-    command line is split at spaces, and only its leading flags are kept."""
+    """A process's argv, or [] when unreadable: Linux /proc, the macOS kernel, else one `ps`, whose command
+    line can only be split at spaces, so only its leading flags are kept."""
     try:
         with open(f"/proc/{pid}/cmdline", "rb") as fh:
             return [part.decode("utf-8", "replace") for part in fh.read().split(b"\0") if part]
@@ -10589,6 +10584,9 @@ def _read_argv(pid: int) -> "list[str]":
         pass
     if os.path.isdir("/proc/self"):
         return []
+    exact = _read_macos_argv(pid)
+    if exact:
+        return exact
     import subprocess  # noqa: PLC0415 -- only off Linux
 
     try:
@@ -10597,10 +10595,71 @@ def _read_argv(pid: int) -> "list[str]":
     except (OSError, subprocess.SubprocessError):
         return []
     # Split at spaces, a prompt's words read as arguments, and a subcommand can't be told from a prompt's first
-    # word: keep only the leading flags (`claude -p` reads; `codex exec` off Linux reads as attended).
+    # word: keep only the leading flags (`claude -p` reads; `codex exec` reads as attended).
     words = out.split()
     first = next((at for at, word in enumerate(words[1:], 1) if not word.startswith("-")), len(words))
     return words[:first]
+
+
+def _read_macos_argv(pid: int) -> "list[str]":
+    """A process's argv as the macOS kernel holds it, each argument whole; [] elsewhere and when it refuses."""
+    return _parse_macos_argv(_read_macos_start(pid))
+
+
+def _read_macos_start(pid: int) -> bytes:
+    """What a process was started with (sysctl `KERN_PROCARGS2`: its arguments, then its environment); b"" off
+    macOS and when the kernel refuses (another person's process, or one that ended). The hooks' copy of this
+    module cannot import `probe.foundation.service_api.procid.read_args`, its twin."""
+    import sys  # noqa: PLC0415
+
+    if sys.platform != "darwin":
+        return b""
+    try:
+        import ctypes  # noqa: PLC0415
+
+        sysctl = ctypes.CDLL("/usr/lib/libSystem.B.dylib").sysctl
+        name = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
+        size = ctypes.c_size_t(0)
+        if sysctl(name, 3, None, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0 or not size.value:
+            return b""
+        buffer = ctypes.create_string_buffer(size.value)
+        if sysctl(name, 3, buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+            return b""
+        return ctypes.string_at(buffer, size.value)
+    except Exception:  # noqa: BLE001 -- a Python without ctypes: `ps` is asked instead
+        return b""
+
+
+def _split_macos_start(raw: bytes) -> "tuple[list[bytes], list[bytes]]":
+    """`KERN_PROCARGS2`'s bytes as (arguments, what follows them): argc (an int), the exec path, its NUL padding,
+    argc NUL-ended arguments, then the environment. ([], []) when malformed."""
+    import sys  # noqa: PLC0415
+
+    count = int.from_bytes(raw[:4], sys.byteorder)
+    _path, ended, rest = raw[4:].partition(b"\0")
+    parts = rest.lstrip(b"\0").split(b"\0")
+    if not ended or not 0 < count <= len(parts):
+        return [], []
+    return parts[:count], parts[count:]
+
+
+def _parse_macos_argv(raw: bytes) -> "list[str]":
+    return [part.decode("utf-8", "replace") for part in _split_macos_start(raw)[0]]
+
+
+def _parse_macos_environ(raw: bytes) -> "dict[str, str] | None":
+    """The environment in `KERN_PROCARGS2`'s bytes: `NAME=value` strings, ended by an empty one. None when there
+    is none: the kernel leaves it out for a program macOS protects."""
+    out = {}
+    for item in _split_macos_start(raw)[1]:
+        if not item and not out:
+            continue  # a process that renamed itself (node, titled `claude`) leaves empty ones before it
+        if not item:
+            break
+        key, sep, value = item.partition(b"=")
+        if sep:
+            out[key.decode("utf-8", "replace")] = value.decode("utf-8", "replace")
+    return out or None
 
 
 def _get_harness_titles(row: object) -> "tuple[str, ...]":
@@ -10650,12 +10709,14 @@ def find_headless_start(
             return None
         own = getattr(harness, "session_env", None)
         launched = process_environ(pid) if pid is not None else None
+        if launched is None and pid is not None:
+            launched = _parse_macos_environ(_read_macos_start(pid))
         above = _ancestors(pid)[1:] if pid is not None else []
         found = next(((row, above_pid, start) for above_pid, start, title in above for row in _find_process_harness(
             harnesses, above_pid, title, launched)), None)
         nearest = found[0] if found is not None else None
         # The nearest harness above started this one: only its variable names the parent (an outer chat's
-        # is inherited through it). With none in sight, any harness's variable, in registry order.
+        # is inherited through it). With none in sight, any harness's variable.
         if nearest is not None:
             names = [nearest.session_env] if getattr(nearest, "session_env", None) else []
         else:
@@ -10663,14 +10724,18 @@ def find_headless_start(
         # The launch environment names the parent whatever its harness; the hook's own has this
         # harness's variable set to this chat, so there only another harness's names one.
         source, wanted = (launched, names) if launched is not None else (values, [n for n in names if n != own])
-        for name in wanted:
-            parent = source.get(name)
-            if parent != session_id and valid_session_id(parent):
-                return {"parent": parent, "nested": True}
+        named = {source.get(name) for name in wanted} - {session_id}
+        named = [parent for parent in named if valid_session_id(parent)]
+        if named:
+            # Two: a chat inside another, both gone from above this one. Which of them started it, nothing says.
+            return {"parent": named[0] if len(named) == 1 else None, "nested": True}
         recorded = _read_process_record(found[1], found[2], nearest.id) if found is not None else None
         if recorded is not None and recorded != session_id:
             return {"parent": recorded, "nested": True}  # a harness that exports no id (Kimi Code): its hook's record
-        return {"parent": None, "nested": nearest is not None}
+        # Its environment unread and only pid 1 above it: the shell that started it has ended, and nothing says
+        # whether a chat ran that shell. Never opened, as with any parent Probe cannot name.
+        is_orphan = pid is not None and launched is None and len(above) <= 1
+        return {"parent": None, "nested": nearest is not None or is_orphan}
     except Exception:  # noqa: BLE001 -- a hook must never break; an unread start is attended
         return None
 # ---------------------------------------------------------------------------

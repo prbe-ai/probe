@@ -51,6 +51,7 @@ has to tell anyone.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -62,7 +63,6 @@ import time
 from pathlib import Path
 
 from tap import companion_lease as lease
-from tap import companion_ledger as ledger_mod
 from tap import config as cfg
 
 log = logging.getLogger("tap.companion.supervisor")
@@ -116,6 +116,25 @@ def probe_cli() -> str | None:
 
 def daemon_dir() -> Path:
     return lease.sessions_dir().parent / "daemon"
+
+
+#: How long a file of the worker retired in #7385 is kept, as that worker kept it.
+OLD_LEDGER_SECONDS = 30 * 86400
+
+
+def _delete_old_ledgers() -> None:
+    """The retired worker's files in `<state>/probe/companion/`: they hold parts of transcripts, and nothing reads
+    them. A link in the folder's place is somebody's own, so it is left alone. Never raises: capture goes on."""
+    folder = lease.sessions_dir().parent / "companion"
+    if folder.is_symlink():
+        return
+    with contextlib.suppress(OSError):
+        for ledger in list(folder.glob("*.sqlite")):
+            with contextlib.suppress(OSError):  # one stuck file never keeps the others
+                if ledger.stat().st_mtime < time.time() - OLD_LEDGER_SECONDS:
+                    for own in (f"{ledger.name}-wal", f"{ledger.name}-shm", f"{ledger.stem}.lock", ledger.name):
+                        (folder / own).unlink(missing_ok=True)
+        folder.rmdir()  # refused while anything else is there
 
 
 #: A UNIX socket path is at most 108 bytes (less on macOS: 104).
@@ -207,10 +226,7 @@ class Supervisor:
         #: This recorder holds the session's live claim (`claimed()`).
         self._claimed = False
         self._touched = float("-inf")
-        try:
-            ledger_mod.prune()
-        except Exception:  # noqa: BLE001 - housekeeping must never stop capture
-            log.exception("companion ledger prune failed")
+        _delete_old_ledgers()
 
     def wanted(self) -> bool:
         if _is_fenced_session():
