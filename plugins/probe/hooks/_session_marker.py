@@ -1504,9 +1504,11 @@ FLAG_ONLY_WRITES = {
     "run set": frozenset({"--hidden", "--no-hidden", "--email-alerts", "--no-email-alerts"}),
     "experiment set": frozenset({"--hidden", "--no-hidden"}),
 }
-#: What may sit beside those flags: who wrote it (takes a value) and the researcher's ask.
-FLAG_ONLY_VALUE_OPTION = "--authored-by"
-FLAG_ONLY_ALSO = frozenset({FLAG_ONLY_VALUE_OPTION, "--directed"})
+#: What may sit beside those flags: who wrote it and where the experiment is, each with a value, and the researcher's ask.
+FLAG_ONLY_VALUE_OPTIONS = {
+    "run set": frozenset({"--authored-by"}),
+    "experiment set": frozenset({"--authored-by", "--project"}),
+}
 #: Every flags-only key (`run set --hidden`): `DAEMON_AGENT_WRITES` holds them all.
 FLAG_ONLY_KEYS = frozenset(command + " " + flag for command, flags in FLAG_ONLY_WRITES.items() for flag in flags)
 
@@ -1949,10 +1951,11 @@ class ResolvedName:
 
 
 def resolve_old_name(args: "list[str]") -> ResolvedName:
-    """The args after `probe` with an old command name (`_OLD_NAMES`) swapped for its new one. Every reader calls it
-    before it asks what a command may do (the CLI's `main`, the guard hook, `command_rules._walk`, the service's fence),
-    so an old name never gets an answer its new one would not. Root options before it stay, and nothing past `exec`'s
-    `--` is read (`exec -- probe get r1`). A removed name's args come back as typed."""
+    """The args after `probe` with an old command name (`_OLD_NAMES`) swapped for its new one, then each other spelling
+    for the command's own (`_use_main_spelling`). Every reader calls it before it asks what a command may do (the CLI's
+    `main`, the guard hook, `command_rules._walk`, the service's fence), so no spelling gets an answer the command's own
+    would not. Root options before it stay, and nothing past `exec`'s `--` is read (`exec -- probe get r1`). A removed
+    name's args come back as typed."""
     args = list(args)
     places = _find_name_words(args)
     for size in range(len(places), 0, -1):
@@ -1964,15 +1967,17 @@ def resolve_old_name(args: "list[str]") -> ResolvedName:
             return ResolvedName(args, old, removed=_REMOVED_NAMES[old])
         if size < len(places) and any(name.startswith(old + " ") for name in _OLD_NAMES):
             break  # an old group (`companion`) with a word it never had
-        if old in _OLD_NAMES:
+        if old in _OLD_NAMES or old in _ACCEPTED_NAMES:
             first, last = places[0], places[size - 1]
             # A `--` between the words was the old group's to read: after the new name it would end the command's options.
             rest = [arg for place, arg in enumerate(args)
                     if place > first and place not in places[1:size] and not (place < last and arg == "--")]
             if old in _OLD_BARE_IDS:
                 rest = _mark_bare_id(rest, [*_OLD_BARE_IDS[old], KEEP_SECRETS_FLAG])
-            return ResolvedName(args[:first] + _OLD_NAMES[old].split() + rest, old, _OLD_NAMES[old])
-    return ResolvedName(args)
+            new = _OLD_NAMES.get(old) or _ACCEPTED_NAMES[old]
+            spelled = _use_main_spelling(args[:first] + new.split() + rest)
+            return ResolvedName(spelled, old, new) if old in _OLD_NAMES else ResolvedName(spelled)
+    return ResolvedName(_use_main_spelling(args))
 
 
 def _mark_bare_id(rest: "list[str]", value_options: "list[str]") -> "list[str]":
@@ -2042,9 +2047,9 @@ def classify_probe_args(args: "list[str]") -> "tuple[str | None, str]":
 
 def _get_only_flag(args: "list[str]", command: str) -> "str | None":
     """The first `FLAG_ONLY_WRITES` flag of `command` when these args change nothing else, else None.
-    Every option must be one of its flags or `FLAG_ONLY_ALSO`, and no word may be one the shell still
+    Every option must be one of its flags, `FLAG_ONLY_VALUE_OPTIONS` or `--directed`, and no word may be one the shell still
     changes (`$X`, `--{hidden,name}`, a glob that could match a file named `--name=x`)."""
-    flags = FLAG_ONLY_WRITES[command]
+    flags, with_value = FLAG_ONLY_WRITES[command], FLAG_ONLY_VALUE_OPTIONS[command]
     first = None
     is_value = False
     for arg in args:
@@ -2054,13 +2059,13 @@ def _get_only_flag(args: "list[str]", command: str) -> "str | None":
             if arg.startswith("-"):
                 return None
             is_value = False
-        elif arg.startswith(FLAG_ONLY_VALUE_OPTION + "="):
+        elif "=" in arg and arg.split("=", 1)[0] in with_value:
             continue
-        elif arg == FLAG_ONLY_VALUE_OPTION:
+        elif arg in with_value:
             is_value = True
         elif arg in flags:
             first = first or arg
-        elif arg.startswith("-") and arg not in FLAG_ONLY_ALSO:
+        elif arg.startswith("-") and arg != "--directed":
             return None
     return None if is_value else first
 
@@ -2584,13 +2589,17 @@ def daemon_profile_deny(args: "list[str]", matched: str, session_id: "str | None
     """The refusal for args `daemon_profile_allows` refused: the switch is told
     how the agent sets it (`switch_refusal`), upkeep that records less to ask
     first (`DIRECTED_REQUIRED_DENY`), upkeep with a flag it may not pass which
-    one (`UPKEEP_FLAG_DENY`, never `/probe inline`), a table read for every page
+    one (`UPKEEP_FLAG_DENY`, never `/probe inline`), a command that does not exist
+    the closest one (`get_unknown_command_text`), a table read for every page
     at once which flag did it (`DAEMON_PROFILE_EVERY_PAGE_DENY`), a write that
     `--directed` runs it (`DAEMON_PROFILE_DENY_WRITE`), and so a
     `DAEMON_PROFILE_DIRECTED` workspace change (`DIRECTED_RETRY`)."""
     switch = switch_refusal(args, RESEARCHER_SWITCH_DENY, session_id)
     if switch is not None:
         return switch
+    unknown = get_unknown_command_text(args, session_id)
+    if unknown is not None:
+        return unknown  # no such command in any mode, so never one to switch to
     compute, _changes = compute_command(args)
     if compute is not None:
         return COMPUTE_DIRECTED_DENY.format(matched="probe " + compute)  # never `/probe inline`
@@ -2613,14 +2622,17 @@ def get_off_profile_refusal(args: "list[str]", session_id: "str | None" = None) 
     """The refusal for args after `probe` in a daemon-profile chat set `off`, or None. Both gates call it
     (the hook's off branch, the CLI's `_refuse_records`), so they refuse the same commands. The team's
     records (a kind from `classify_probe_args`) are the off rule's, so None; so is what
-    `daemon_profile_allows` admits. Anything else (a removal, a secret printer, a workspace change)
+    `daemon_profile_allows` admits. A command that does not exist gets the closest one. Anything else (a removal, a secret printer, a workspace change)
     stays refused: `OFF_PROFILE_DENY_HEAD`, then `DIRECTED_RETRY` for a workspace change, else the
     inline tail."""
-    if classify_probe_args(args)[0] is not None:
+    unknown = get_unknown_command_text(args, session_id)
+    if unknown is None and classify_probe_args(args)[0] is not None:
         return None
     allowed, matched = daemon_profile_allows(args, session_id)
     if allowed:
         return None
+    if unknown is not None:
+        return unknown
     if _directed_workspace_change(args) is not None:
         tail = DIRECTED_RETRY
     else:
@@ -3763,6 +3775,837 @@ def mark_refusal_sent(path: Path) -> None:
         os.replace(path, path.with_suffix(".sent"))
     except OSError:
         pass
+# -- other spellings of a command (`shared/command_rules/spellings`, its DESIGN.md says what is taken) ---------------
+
+# BEGIN HOOK_TABLES (generated by `make sync-spellings`; edit the rows in shared/command_rules/spellings/spellings.py)
+_ACCEPTED_NAMES = {
+    'experiment show': 'experiment get',
+    'project show': 'project get',
+    'run show': 'run get',
+}
+_SPELLINGS = {
+    'artifact add': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--allow-missing', '--async', '--hash', '--json', '--reference', '--shared', '--sync']},
+    'artifact list': {'word': '--run', 'fewest': 0, 'most': 1, 'flags': ['--json', '--shared']},
+    'artifact tree': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'checkpoint best': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--from-evals', '--json']},
+    'code attach': {'word': '--project', 'fewest': 2, 'most': 2, 'flags': ['--json', '--readme-embed']},
+    'code commits': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--include-excluded', '--json']},
+    'code confirm': {'word': '--project', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'code detach': {'word': '--project', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'code list': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'code restore': {'word': '--run', 'second_unless': '--verify-only', 'fewest': 1, 'most': 2, 'flags': ['--json', '--verify-only']},
+    'code save': {'words': '--run', 'is_repeatable': True, 'fewest': 1, 'most': None, 'flags': ['--json', '--no-env', '--no-gpu', '--no-upload']},
+    'code show': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json', '--pending-only']},
+    'compute run': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'decision list': {'words': '--query', 'fewest': 0, 'most': None, 'flags': ['--all', '--json', '--team']},
+    'episodes cancel': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json', '--no-wait', '--wait']},
+    'episodes commands': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'episodes list': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'episodes live': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--failing', '--hung', '--json', '--slow']},
+    'episodes retry': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json', '--no-wait', '--wait']},
+    'episodes show': {'word': '--run', 'second_unless': '--sample', 'fewest': 1, 'most': 2, 'flags': ['--json']},
+    'episodes tail': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'episodes weights': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'experiment branch': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'experiment delete': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--dry-run', '--json', '--yes']},
+    'experiment edges': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'experiment fork': {'word': '--experiment', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'experiment freeze': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'experiment get': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'experiment inherited': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json', '--runs']},
+    'experiment lineage': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'experiment move': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'experiment reproduce': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'experiment set': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--clear-dead-end', '--clear-stage', '--hidden', '--json', '--no-hidden']},
+    'experiment versions': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'log': {'word': '--run', 'fewest': 2, 'most': None, 'flags': ['--async', '--derived', '--json', '--sync']},
+    'metrics backfill': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'metrics delete': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json', '--yes']},
+    'metrics export': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'metrics grouped': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'metrics latest': {'words': '--run', 'is_repeatable': True, 'fewest': 1, 'most': None, 'flags': ['--json']},
+    'metrics list': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'metrics plot': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--ascii', '--json', '--no-color', '--overlay']},
+    'metrics points': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'metrics table': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'metrics view create': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'metrics view data': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'metrics view list': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'metrics view preview': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'metrics view show': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'notes find': {'words': '--query', 'fewest': 1, 'most': None, 'flags': ['--all', '--json']},
+    'paper add': {'word': '--project', 'fewest': 2, 'most': 2, 'flags': ['--again', '--json']},
+    'paper edges': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'paper list': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--all', '--json']},
+    'pin list': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'pin remove': {'word': '--project', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'plan update': {'values': {'--status': {'completed': 'complete'}}, 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'project branches': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'project contributors': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'project delete': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--dry-run', '--json', '--recursive', '--yes']},
+    'project get': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'project lineage': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'project move': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json', '--top-level']},
+    'project reference add': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json', '--part-of']},
+    'project reference remove': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'project set': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'project suggest': {'options': {'--query': '--match'}, 'fewest': 0, 'most': 0, 'flags': ['--json']},
+    'project tag': {'word': '--project', 'fewest': 1, 'most': None, 'flags': ['--json']},
+    'project use': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run allow-file': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json', '--skip', '--this-run-only']},
+    'run bundle': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run check': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json', '--verify']},
+    'run child': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run commands': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run config': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--file', '--json']},
+    'run coordinates': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run delete': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--dry-run', '--json', '--yes']},
+    'run edit': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--clear', '--json', '--no-wait', '--replace', '--wait', '--yes']},
+    'run edits': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run end': {'word': '--run', 'values': {'--status': {'complete': 'completed'}}, 'fewest': 1, 'most': 1, 'flags': ['--async', '--json', '--sync']},
+    'run events': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run expect': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--clear', '--json']},
+    'run fork': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run get': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run group create': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run group list': {'word': '--experiment', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run inputs': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run logs': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--follow', '--json', '-f']},
+    'run move': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run outside-ids': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run reproduce': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'run send': {'word': '--run', 'fewest': 2, 'most': None, 'flags': ['--force', '--json', '--no-wait', '--wait']},
+    'run set': {'word': '--run', 'values': {'--status': {'complete': 'completed'}}, 'fewest': 1, 'most': 1, 'flags': ['--clear-stage', '--email-alerts', '--hidden', '--if-unnamed', '--json', '--no-email-alerts', '--no-hidden']},
+    'run tag': {'word': '--run', 'fewest': 1, 'most': None, 'flags': ['--json']},
+    'run token': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json', '--revoke-all', '--show']},
+    'run upstream': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'samples capture': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'samples export': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'samples failures': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'samples list': {'word': '--run', 'options': {'--query': '--grep'}, 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'samples points': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--capture', '--json']},
+    'samples task': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--curve', '--json', '--samples']},
+    'samples task-history': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'samples tasks': {'word': '--run', 'options': {'--query': '--search'}, 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'session project set': {'word': '--project', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'span add': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--async', '--json', '--sync']},
+    'span list': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
+    'trial add': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--expand', '--files', '--json', '--no-expand', '--no-files', '--scrub-env', '--whole-run']},
+    'trial expand': {'word': '--run', 'second_unless': '--all', 'fewest': 1, 'most': 2, 'flags': ['--all', '--dry-run', '--json']},
+    'trial reconcile': {'word': '--run', 'fewest': 2, 'most': 2, 'flags': ['--json']},
+    'watch': {'word': '--run', 'fewest': 0, 'most': 1, 'flags': ['--json']},
+}
+# END HOOK_TABLES
+
+#: Options `main` takes out itself, so any command may carry them. `--keep-secrets` has a value.
+_FLAGS_ON_ANY_COMMAND = frozenset({DIRECTED_FLAG}) | HELP_FLAGS
+
+
+def _use_main_spelling(args: "list[str]") -> "list[str]":
+    """`args` (after `probe`, old names swapped) with each other spelling of `_SPELLINGS` as the command's own: `run get
+    --run r1` is `run get r1`. As typed where two readings are possible or the words are not all clear, so the command
+    itself refuses them. Nothing after a `--` changes, and no other option's value."""
+    places = _find_name_words(args)
+    for size in range(len(places), 0, -1):
+        words = [args[place] for place in places[:size]]
+        name = " ".join(words)
+        if name.split() == words and name in _SPELLINGS:
+            start = places[size - 1] + 1
+            if "--" in args[:start]:
+                return args
+            return args[:start] + _spell_words(_SPELLINGS[name], args[start:])
+    return args
+
+
+def _spell_words(row: dict, typed: "list[str]") -> "list[str]":
+    """`typed`, the words after a command's name, in the spelling of `row`; as they are when they cannot be read."""
+    end = typed.index("--") if "--" in typed else len(typed)
+    parts = _split_options(typed[:end], row["flags"])
+    if parts is None:
+        return typed
+    parts = [_spell_value(part, row.get("values", {})) for part in parts]
+    for other, own in row.get("options", {}).items():
+        values = {value for option, value, _tokens in parts if option in (other, own)}
+        if len(values) > 1:
+            return typed
+        parts = [(own, value, [own, value]) if option == other else (option, value, tokens)
+                 for option, value, tokens in parts]
+    named = row.get("word") or row.get("words")
+    given = list(dict.fromkeys(value for option, value, _tokens in parts if option is not None and option == named))
+    if given:
+        words = [value for option, value, _tokens in parts if option is None] + typed[end + 1:]
+        needs_second = "second_unless" in row and all(option != row["second_unless"] for option, _value, _tokens in parts)
+        first = _place_words({**row, "fewest": 2} if needs_second else row, given, words)
+        if first is None:
+            return typed
+        parts = [(None, "", first), *(part for part in parts if part[0] != named)]
+    return [token for _option, _value, tokens in parts for token in tokens] + typed[end:]
+
+
+def _split_options(typed: "list[str]", flags: "list[str]") -> "list[tuple] | None":
+    """`(option, value, its words)` for each option and `(None, word, [word])` for each plain word. None when a word may
+    be read another way (`-xy`) or an option has no value. An option the command does not have reads as one with a
+    value: click refuses the command whatever is made of it."""
+    parts: "list[tuple]" = []
+    at = 0
+    while at < len(typed):
+        token = typed[at]
+        option, equals, value = token.partition("=")
+        if token == "-" or not token.startswith("-"):
+            parts.append((None, token, [token]))
+        elif not token.startswith("--") and len(token) > 2:
+            return None
+        elif equals or option in flags or option in _FLAGS_ON_ANY_COMMAND:
+            parts.append((option, value if equals else None, [token]))
+        elif at + 1 == len(typed):
+            return None
+        else:
+            at += 1
+            parts.append((option, typed[at], [token, typed[at]]))
+        at += 1
+    return parts
+
+
+def _spell_value(part: tuple, values: dict) -> tuple:
+    option, value, tokens = part
+    spelled = values.get(option, {}).get(value)
+    return part if spelled is None else (option, spelled, [option, spelled])
+
+
+def _place_words(row: dict, given: "list[str]", words: "list[str]") -> "list[str] | None":
+    """The plain words to put first for the values `given` to the option of `row`, beside the plain `words` typed: none
+    when those say the same already. None when they differ, or could be read both ways."""
+    if any(not value or value.startswith("-") for value in given):
+        return None  # an unset shell variable, or what click would read as an option
+    fewest, most = row["fewest"], row["most"]
+    if "words" in row:
+        if words:
+            return [] if set(given) <= set(words) and (row.get("is_repeatable") or len(words) == 1) else None
+        return given if row.get("is_repeatable") or len(given) == 1 else None
+    if len(given) > 1:
+        return None
+    is_complete = bool(words) and len(words) >= fewest
+    if words[:1] == given:
+        return [] if len(words) == most else None
+    return given if not is_complete and (most is None or len(words) < most) else None
+# -- an unknown command and the closest one that exists (cli-slim T7e, T8) -------------------------------------------
+
+# BEGIN HOOK_TABLES (generated by `make sync-spellings`; edit shared/command_rules/closest_command/closest_command.py)
+_CLOSEST = {
+    'artifact upload': 'artifact add',
+    'auth': 'whoami',
+    'compute jobs': 'compute queue',
+    'file upload': 'artifact add',
+    'files': 'artifact list',
+    'find': 'notes find',
+    'import files': 'backfill',
+    'import folder': 'backfill',
+    'inline': 'session status',
+    'metrics get': 'metrics latest',
+    'metrics log': 'log',
+    'mode': 'session status',
+    'notes add': 'notes append',
+    'off': 'session status',
+    'on': 'session status',
+    'outbox flush': 'outbox drain',
+    'outbox list': 'outbox status',
+    'project notes': 'notes show --project',
+    'query': 'notes find',
+    'read': 'session status',
+    'run artifacts': 'artifact list',
+    'run close': 'run end',
+    'run complete': 'run end',
+    'run completed': 'run end',
+    'run create': 'run start',
+    'run done': 'run end',
+    'run files': 'artifact list',
+    'run finish': 'run end',
+    'run notes': 'notes show --run',
+    'run reopen': 'run resume',
+    'run snapshot': 'code save',
+    'run snapshot-restore': 'code restore',
+    'run stop': 'run end',
+    'search': 'notes find',
+    'session auto': 'session status',
+    'session daemon': 'session status',
+    'session inline': 'session status',
+    'session mode': 'session status',
+    'session off': 'session status',
+    'session on': 'session status',
+    'session read': 'session status',
+    'sign-in': 'login',
+    'signin': 'login',
+    'state': 'session status',
+}
+_CLOSEST_IN_DAEMON_CHAT = {
+    'find': 'ask',
+    'query': 'ask',
+    'search': 'ask',
+}
+_COMMAND_WORDS = {
+    'access-group add': (2, 2),
+    'access-group create': (1, 1),
+    'access-group delete': (1, 1),
+    'access-group list': (0, 0),
+    'access-group remove': (2, 2),
+    'access-group rename': (),
+    'agent-rules refresh': None,
+    'approvals': (0, 1),
+    'artifact add': (0, 2),
+    'artifact delete': (1, 1),
+    'artifact download': (0, 1),
+    'artifact gc-uploads': None,
+    'artifact list': (0, 1),
+    'artifact move': (),
+    'artifact pin-impact': (1, 1),
+    'artifact tree': (1, 1),
+    'artifact version-add': (1, 1),
+    'artifact versions': (1, 1),
+    'ask': (0, 1),
+    'backfill': (0, 1),
+    'capture off': (0, 0),
+    'capture on': (0, 0),
+    'capy disconnect': None,
+    'capy sync': None,
+    'chart layout': None,
+    'chart set': None,
+    'checkpoint best': (),
+    'checkpoint list': (0, 0),
+    'checkpoint use': (),
+    'cli search': (1, None),
+    'client check': (1, None),
+    'code attach': (2, 2),
+    'code commits': (1, 1),
+    'code confirm': (2, 2),
+    'code detach': (2, 2),
+    'code list': (1, 1),
+    'code restore': (1, 2),
+    'code save': (1, None),
+    'code show': (1, 1),
+    'compute clusters': (0, 0),
+    'compute connect': (0, 0),
+    'compute disable': (1, 1),
+    'compute disconnect': (1, 1),
+    'compute enable': (1, 1),
+    'compute enroll-token create': (),
+    'compute enroll-token list': (0, 0),
+    'compute enroll-token revoke': (1, 1),
+    'compute history': (1, 1),
+    'compute idle': (0, 0),
+    'compute job save': None,
+    'compute job show': None,
+    'compute job stop': None,
+    'compute node': (1, 1),
+    'compute nodes': (0, 0),
+    'compute queue': (0, 0),
+    'compute queue login': (0, 0),
+    'compute queue logout': (0, 0),
+    'compute reply': None,
+    'compute run': (1, 1),
+    'compute usage': (0, 0),
+    'context delete': (1, 1),
+    'context list': (0, 0),
+    'context show': (0, 1),
+    'context use': (1, 1),
+    'daemon authorize': (0, 0),
+    'daemon feedback': (1, 1),
+    'daemon install': (0, 0),
+    'daemon log': (0, 1),
+    'daemon override': (0, 0),
+    'daemon report': (0, 1),
+    'daemon session': (0, 0),
+    'daemon status': (0, 0),
+    'daemon task': (0, 0),
+    'daemon trace': (0, 1),
+    'daemon worker': None,
+    'dataset add': (),
+    'dataset download': (),
+    'dataset list': (0, 0),
+    'dataset show': (1, 1),
+    'dataset use': (),
+    'decision add': (),
+    'decision delete': (1, 1),
+    'decision list': (0, None),
+    'deny': (1, 1),
+    'docs': (1, None),
+    'doctor': (0, 0),
+    'draft edit': (1, 1),
+    'episodes cancel': (2, 2),
+    'episodes commands': (1, 1),
+    'episodes list': (1, 1),
+    'episodes live': (1, 1),
+    'episodes retry': (2, 2),
+    'episodes show': (1, 2),
+    'episodes tail': (2, 2),
+    'episodes weights': (1, 1),
+    'eval register': (2, 2),
+    'example conclude': (1, 1),
+    'example delete': (0, 0),
+    'example keep': (0, 0),
+    'example start': (0, 0),
+    'example status': (0, 0),
+    'exec': (),
+    'experiment branch': (1, 1),
+    'experiment create': (),
+    'experiment delete': (1, 1),
+    'experiment edges': (1, 1),
+    'experiment fork': (),
+    'experiment freeze': (1, 1),
+    'experiment get': (1, 1),
+    'experiment inherited': (1, 1),
+    'experiment lineage': (1, 1),
+    'experiment list': (0, 0),
+    'experiment move': (),
+    'experiment reproduce': (1, 1),
+    'experiment set': (1, 1),
+    'experiment versions': (1, 1),
+    'feedback flush': None,
+    'feedback install': None,
+    'feedback send': (1, 1),
+    'file preview': (1, 1),
+    'import cancel': (1, 1),
+    'import check': (),
+    'import find': (0, 0),
+    'import folders': (0, 0),
+    'import key receive': (),
+    'import key request': (),
+    'import question': (0, 0),
+    'import resume': (1, 1),
+    'import review': (0, 0),
+    'import start': (1, 1),
+    'import status': (0, 0),
+    'import wandb': (),
+    'install': (0, 1),
+    'lineage add': (),
+    'lineage remove': (0, 1),
+    'lineage show': (1, 1),
+    'log': (2, None),
+    'login': (0, 0),
+    'logout': (0, 0),
+    'mcp call': None,
+    'mcp env': (0, 0),
+    'mcp headers': (0, 0),
+    'mcp status': (0, 0),
+    'mcp token set': (0, 0),
+    'mcp token unset': (0, 0),
+    'mcp tools': None,
+    'metrics backfill': (),
+    'metrics delete': (),
+    'metrics export': (1, 1),
+    'metrics grouped': (),
+    'metrics latest': (1, None),
+    'metrics list': (1, 1),
+    'metrics plot': (1, 1),
+    'metrics points': (1, 1),
+    'metrics table': (1, 1),
+    'metrics view create': (2, 2),
+    'metrics view data': (2, 2),
+    'metrics view delete': (1, 1),
+    'metrics view list': (1, 1),
+    'metrics view preview': (1, 1),
+    'metrics view show': (2, 2),
+    'metrics view update': (1, 1),
+    'notes append': (),
+    'notes audit-advisory': None,
+    'notes checkout': (0, 0),
+    'notes create': (),
+    'notes delete': (),
+    'notes edit': (),
+    'notes find': (1, None),
+    'notes list': (0, 0),
+    'notes push': (0, 0),
+    'notes rename': (),
+    'notes revert': (0, 0),
+    'notes show': (0, 0),
+    'notes status': (0, 0),
+    'notes sync': (0, 0),
+    'notes team': (0, 0),
+    'notes versions': (0, 0),
+    'notes write': (0, 1),
+    'outbox adopt': (),
+    'outbox discard': (0, 1),
+    'outbox drain': (0, 0),
+    'outbox pause': (0, 0),
+    'outbox rename': (0, 2),
+    'outbox resume': (0, 0),
+    'outbox retry': (0, 1),
+    'outbox status': (0, 0),
+    'outbox watch': (0, 0),
+    'pane data': (1, 2),
+    'pane delete': (2, 2),
+    'pane get': (2, 2),
+    'pane list': (1, 1),
+    'pane push': (2, 2),
+    'pane revert': (2, 2),
+    'pane versions': (2, 2),
+    'paper add': (),
+    'paper citations': (1, 1),
+    'paper delete': (1, 1),
+    'paper edges': (1, 1),
+    'paper find': (0, 1),
+    'paper graph': (0, 0),
+    'paper list': (1, 1),
+    'paper show': (1, 1),
+    'paper tag': (1, None),
+    'paper update': (1, 1),
+    'pin add': (0, 1),
+    'pin list': (1, 1),
+    'pin remove': (0, 2),
+    'plan cite': (2, 2),
+    'plan list': (0, 0),
+    'plan save': (1, 1),
+    'plan show': (0, 0),
+    'plan uncite': (2, 2),
+    'plan update': (),
+    'project branches': (1, 1),
+    'project contributors': (1, 1),
+    'project create': (),
+    'project delete': (1, 1),
+    'project get': (1, 1),
+    'project lineage': (1, 1),
+    'project list': (0, 0),
+    'project move': (1, 1),
+    'project reference add': (),
+    'project reference remove': (),
+    'project set': (1, 1),
+    'project suggest': (0, 0),
+    'project tag': (1, None),
+    'project use': (1, 1),
+    'repair': (0, 0),
+    'run allow-file': (2, 2),
+    'run bundle': (1, 1),
+    'run check': (1, 1),
+    'run child': (),
+    'run commands': (1, 1),
+    'run config': (1, 1),
+    'run coordinates': (1, 1),
+    'run count': (0, 0),
+    'run delete': (1, 1),
+    'run edit': (),
+    'run edits': (1, 1),
+    'run end': (1, 1),
+    'run events': (1, 1),
+    'run expect': (2, 2),
+    'run fork': (1, 1),
+    'run get': (1, 1),
+    'run group create': (),
+    'run group get': (1, 1),
+    'run group list': (1, 1),
+    'run group set': (1, 1),
+    'run inputs': (1, 1),
+    'run list': (0, 0),
+    'run logs': (1, 1),
+    'run move': (),
+    'run outside-ids': (),
+    'run reproduce': (1, 1),
+    'run resume': (),
+    'run revert': (),
+    'run send': (2, None),
+    'run set': (1, 1),
+    'run start': (0, 0),
+    'run tag': (1, None),
+    'run token': (1, 1),
+    'run upstream': (1, 1),
+    'samples capture': (1, 1),
+    'samples compare': (),
+    'samples export': (),
+    'samples failures': (),
+    'samples hardware': (1, 1),
+    'samples list': (1, 1),
+    'samples logs': (1, 1),
+    'samples points': (1, 1),
+    'samples proxy': (),
+    'samples show': (1, 1),
+    'samples stats': (1, 1),
+    'samples task': (2, 2),
+    'samples task-history': (2, 2),
+    'samples tasks': (1, 1),
+    'samples tokens': (1, 1),
+    'samples verdict': (1, 1),
+    'service check-now': (0, 0),
+    'service start': (0, 0),
+    'service status': (0, 0),
+    'service stop': (0, 0),
+    'session answer': (2, 2),
+    'session control': (0, 1),
+    'session default': (0, 1),
+    'session delete': (1, 1),
+    'session env': (0, 0),
+    'session export': (1, 1),
+    'session initialize': None,
+    'session keep-secrets': (0, None),
+    'session owed': None,
+    'session project clear': (0, 0),
+    'session project set': (1, 1),
+    'session project show': (0, 0),
+    'session send': (2, 2),
+    'session state': (0, 1),
+    'session status': (0, 0),
+    'session toggle': (0, 0),
+    'session track': (0, 0),
+    'session undelete': (1, 1),
+    'session untrack': (0, 0),
+    'setup': None,
+    'shared delete': (1, 1),
+    'shared download': (1, 1),
+    'shared list': (0, 0),
+    'snapshot-prune-refs': None,
+    'source add': (1, 1),
+    'source list': (0, 0),
+    'source show': (1, 1),
+    'span add': (),
+    'span get': (1, 1),
+    'span list': (1, 1),
+    'status': (0, 0),
+    'statusline install': (0, 0),
+    'statusline show': (0, 0),
+    'statusline status': (0, 0),
+    'statusline uninstall': (0, 0),
+    'summary append': (),
+    'summary checkout': (0, 0),
+    'summary edit': (),
+    'summary push': (0, 0),
+    'sync': (0, 1),
+    'team-key create': (),
+    'team-key list': (0, 0),
+    'token create': (),
+    'token extend': (1, 1),
+    'token list': (0, 0),
+    'token revoke': (1, 1),
+    'trial add': (2, 2),
+    'trial drain': (1, 1),
+    'trial expand': (1, 2),
+    'trial export': (1, 1),
+    'trial reconcile': (2, 2),
+    'trial stage': (),
+    'trial watch': (1, 1),
+    'uninstall': (0, 0),
+    'update': None,
+    'visuals options': (0, 0),
+    'visuals set': (0, 0),
+    'wandb discover': (1, 1),
+    'wandb find': (0, 0),
+    'wandb key receive': (),
+    'wandb key request': (0, 0),
+    'wandb key set': (0, 0),
+    'wandb key status': (0, 0),
+    'wandb login': (0, 0),
+    'watch': (0, 1),
+    'whoami': (0, 0),
+    'wizard': (0, 1),
+    'workspace create': (1, 1),
+    'workspace delete': (1, 1),
+    'workspace generation': (1, 2),
+    'workspace get': (1, 1),
+    'workspace icon': (1, 1),
+    'workspace limit': (0, 1),
+    'workspace list': (0, 0),
+    'workspace rename': (),
+    'workspace set': (),
+    'workspace use': (0, 1),
+    'workspace writers set': (1, 1),
+    'workspace writers show': (1, 1),
+}
+# END HOOK_TABLES
+
+#: Verbs that ask for the same thing, the CLI's own first: `run describe` is `run get`.
+_VERBS_ALIKE = (
+    ("get", "show", "details", "describe", "info", "inspect", "read", "view"),
+    ("set", "update", "edit", "change", "modify", "patch"),
+    ("create", "start", "add", "register", "save", "new"),
+    ("delete", "remove", "rm", "del"),
+    ("list", "all", "ls"),
+    ("find", "search", "query"),
+)
+#: What takes something away: offered only to who typed that word, never for one near it (`code fetch`, `code detach`).
+_REMOVAL_WORDS = REMOVAL_VERBS | {"del", "cancel", "clear", "detach", "disconnect", "revoke", "stop", "uninstall"}
+#: Never offered as the answer to a mistake: what moves the switch or records less.
+_NEVER_CLOSEST = RESEARCHER_SWITCH | RECORDS_LESS_COMMANDS | {"capture on", "session control", "session default"}
+#: Never carried over to another command's name.
+YES_FLAGS = frozenset({"--yes", "-y"})
+#: What may stand before a command's name.
+_ROOT_OPTIONS = ROOT_VALUE_OPTIONS | {KEEP_SECRETS_FLAG, DIRECTED_FLAG, "--", "--async", "--sync", "--json", "--version"}
+#: Commands whose words are free text: shown quoted.
+TEXT_COMMANDS = frozenset({"ask", "cli search", "decision list", "docs", "notes find", "paper find"})
+#: A longer value is shown as a word to fill in, never repeated.
+_LONGEST_SHOWN_VALUE = 80
+
+
+def find_unknown_command(args: "list[str]") -> "list[str] | None":
+    """The words that name no command (`["run", "reopen"]`), or None: these args name one, or a group alone, or a word
+    the shell still fills in."""
+    places = _find_name_words(args)
+    if any(arg.startswith("-") and arg.split("=", 1)[0] not in _ROOT_OPTIONS for arg in args[:places[0] if places else 0]):
+        return None  # `--token VALUE login`: what follows an option the CLI does not have may be its value, a secret
+    words = [args[place] for place in places]
+    for size in range(1, len(words) + 1):
+        name = " ".join(words[:size])
+        if name in _COMMAND_WORDS and size < len(words) and places[size] == places[size - 1] + 1 \
+                and _is_near_subcommand(name, words[size]):
+            return words[:size + 1]  # `compute queue logni`: `compute queue` runs alone and has commands of its own
+        if name in _COMMAND_WORDS or not _SHELL_EXPANSION_CHARS.isdisjoint(name) or not _GLOB_CHARS.isdisjoint(name):
+            return None
+        if not _is_group(name):
+            return words[:size]
+    return None
+
+
+def _is_near_subcommand(name: str, typed: str) -> bool:
+    import difflib
+
+    own = [command.split()[-1] for command in _COMMAND_WORDS if command.startswith(name + " ")]
+    return bool(own) and typed not in own and bool(difflib.get_close_matches(typed, own, n=1, cutoff=0.7))
+
+
+def _is_group(name: str) -> bool:
+    return any(command.startswith(name + " ") for command in _COMMAND_WORDS)
+
+
+def _is_offered(name: str) -> bool:
+    return _COMMAND_WORDS.get(name) is not None and name not in _NEVER_CLOSEST
+
+
+def find_closest_command(words: "list[str]", is_daemon_chat: bool = False) -> "tuple[str, int] | None":
+    """The command `words` (the first two or three plain words typed, whose name does not exist) most likely meant, and how
+    many of them named it. It may end in the option its first argument goes in (`_CLOSEST`). None when nothing is near.
+    `is_daemon_chat`: a Probe daemon records this chat, so its agent asks it instead of searching."""
+    rows = {**_CLOSEST, **(_CLOSEST_IN_DAEMON_CHAT if is_daemon_chat else {})}
+    for size in range(len(words), 0, -1):
+        name = " ".join(words[:size])
+        if name in rows:
+            return rows[name], size
+        if size > 1 and _is_group(" ".join(words[:size - 1])):
+            found = _find_sibling(words[:size])
+            if found is not None:
+                return found, size
+    first, second = words[0], (words[1:2] or [""])[0]
+    for noun in _get_likely_groups(first):
+        found = noun + " " + second if _is_offered(noun + " " + second) else (
+            _find_sibling([noun, second]) if second else None)
+        if found is not None:
+            return found, 2
+        if noun != first and (_is_offered(noun) or _is_offered(noun + " list")):
+            return (noun if _is_offered(noun) else noun + " list"), 1
+    if second and _is_offered(second) and first not in _REMOVAL_WORDS:  # `run snapshot`
+        return second, 2
+    for noun in _get_likely_groups(second, is_exact=True) if second else ():  # `list runs`
+        found = _find_sibling([noun, first])
+        if found is not None:
+            return found, 2
+    if _is_group(first) or first in _REMOVAL_WORDS:
+        return None
+    alone = [name for name in _COMMAND_WORDS if name.split()[-1] == first and _is_offered(name)]
+    return (alone[0], 1) if len(alone) == 1 else None
+
+
+def _find_sibling(words: "list[str]") -> "str | None":
+    """The command of the group `words[:-1]` whose last word says what `words[-1]` does: that word, one that asks the same
+    (`_VERBS_ALIKE`), or one a typing mistake away."""
+    import difflib
+
+    group, typed = " ".join(words[:-1]), words[-1]
+    offered = {name.split()[-1]: name for name in _COMMAND_WORDS
+               if name.rpartition(" ")[0] == group and _is_offered(name)}
+    alike = next((verbs for verbs in _VERBS_ALIKE if typed in verbs), ())
+    if typed not in offered and not alike:
+        verbs = [verb for verbs in _VERBS_ALIKE for verb in verbs]
+        meant = (difflib.get_close_matches(typed, [*offered, *verbs], n=1, cutoff=0.7) or [""])[0]
+        alike = (meant, *next((verbs for verbs in _VERBS_ALIKE if meant in verbs), ()))
+    near = [typed, *alike, *difflib.get_close_matches(typed, offered, n=1, cutoff=0.7)]
+    is_removal = typed in _REMOVAL_WORDS  # as typed only: `run deleted R --yes` may ask what was deleted
+    return next((offered[word] for word in near if word in offered and (word not in _REMOVAL_WORDS or is_removal)), None)
+
+
+def _get_likely_groups(word: str, is_exact: bool = False) -> "list[str]":
+    """The first words of commands that `word` may stand for: one or many of it (`runs`), or, unless `is_exact`, a typing
+    mistake away."""
+    import difflib
+
+    firsts = sorted({name.split()[0] for name in _COMMAND_WORDS})
+    near = [word, word + "s", word[:-1] if word.endswith("s") else word,
+            *([] if is_exact else difflib.get_close_matches(word, firsts, n=1, cutoff=0.75))]
+    return [name for name in dict.fromkeys(near) if name in firsts]
+
+
+def get_unknown_command_text(args: "list[str]", session_id: "str | None" = None) -> "str | None":
+    """The refusal for args that name no command, with the closest one to run instead, or None when they name one. What was
+    typed is kept as it is: only the CLI's own answer (`shared/command_rules/corrections`) knows each option."""
+    unknown = find_unknown_command(args)
+    if unknown is None:
+        return None
+    places = _find_name_words(args)
+    words = [args[place] for place in places]
+    is_daemon_chat = bool(session_id) and session_profile(session_id) == RECORDER_DAEMON
+    found = find_closest_command(words, is_daemon_chat)
+    if found is None:
+        return make_unknown_command_line(unknown, "cli search " + _show_typed_word(" ".join(words), is_text=True))
+    name, size = found
+    rest = args[places[min(size, len(places)) - 1] + 1:]
+    return make_unknown_command_line(unknown, _fill_plain_words(name, rest), args[:places[0]])
+
+
+def make_unknown_command_line(unknown: "list[str]", instead: str, root_options: "list[str] | tuple" = ()) -> str:
+    """`root_options`: what stood before the command's name (`--base-url URL`), kept: it says which Probe is asked."""
+    shown = [_show_typed_word(option) for option in root_options if option != "--"]
+    return "There is no probe %s. Use: %s" % (
+        " ".join(unknown)[:_LONGEST_SHOWN_VALUE], " ".join(["probe", *shown, instead]))
+
+
+def quote_shown_value(value: str, is_text: bool = False, name: str = "TEXT") -> str:
+    """`value` as a command line in a message shows it: quoted when the shell needs it, always for free text. A long one,
+    or one of several lines, is `name`, for the agent to fill in."""
+    import shlex
+
+    if len(value) > _LONGEST_SHOWN_VALUE or not value.isprintable():
+        return name
+    quoted = shlex.quote(value)
+    return "'" + value + "'" if is_text and quoted == value else quoted
+
+
+def _show_typed_word(word: str, is_text: bool = False) -> str:
+    """A word as the shell line had it. The hook reads that line before the shell does, so `"$RUN"` stays one variable;
+    anything more the shell would do (`$(...)`) is left to fill in, never written out to be run."""
+    if word == _SHELL_VALUE_STANDIN or not _SHELL_EXPANSION_CHARS.isdisjoint(word):
+        return '"' + word + '"' if word[:1] == "$" and word[1:].isidentifier() else "TEXT"
+    return quote_shown_value(word, is_text)
+
+
+def _fill_plain_words(name: str, rest: "list[str]") -> str:
+    """`name` with the words and options of `rest`, each as typed: one left out could change what the command does. Its
+    `--help` where they do not fit. `--yes` is never carried over: it said yes to another name."""
+    command, _space, option = name.partition(" --")
+    parts = None if "--" in rest else _split_options(rest, sorted(NO_VALUE_OPTIONS | {"--json"}))
+    shape = _COMMAND_WORDS.get(command)
+    if parts is None or not shape:
+        return command + " --help"
+    row = _SPELLINGS.get(command, {})
+    named = row.get("word") or row.get("words")
+    words = ([value for typed, value, _tokens in parts if typed is not None and typed == named and value]
+             + [value for typed, value, _tokens in parts if typed is None])
+    options = [(typed, value) for typed, value, _tokens in parts if typed not in (None, named, *YES_FLAGS)]
+    if option:
+        options.insert(0, ("--" + option, words.pop(0) if words else None))
+    fewest, most = shape
+    is_text = command in TEXT_COMMANDS
+    if is_text and most == 1 and words:
+        words = [" ".join(words)]
+    if not words and fewest == 1 and named:
+        words = [named.lstrip("-").upper()]
+        is_text = False
+    if len(words) < fewest or (most is not None and len(words) > most):
+        return command + " --help"
+    shown = [_show_typed_word(word, is_text) for word in words]
+    for at, (typed, value) in enumerate(options):
+        shown.append(typed if typed.lstrip("-").replace("-", "").isalnum() else "OPTION")
+        if value is not None or (option and at == 0):
+            blank = typed.lstrip("-").replace("-", "_").upper()
+            shown.append(blank if value is None or is_secret_option(typed) else _show_typed_word(value))
+    return " ".join([command, *shown])
+
+
+def is_secret_option(option: str) -> bool:
+    """Does an option's name say its value is a secret? Then no message repeats it."""
+    return any(word in option for word in ("token", "secret", "password", "api-key", "credential"))
 # ---------------------------------------------------------------------------
 # THE DAEMON'S WRITE LEASE. `<sessions_dir>/<sid>.writer`, JSON written ONLY by the tap plugin's companion worker
 # (tap/companion_lease.py) and read here by the CLI write gate, the hooks and the status line:

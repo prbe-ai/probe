@@ -1703,7 +1703,7 @@ def _daemon_context() -> str:
 
 def paper_find_ready() -> "bool | None":
     """Does this machine's CLI have `probe paper find`? True when its `--help`
-    exits 0, False when click answers `No such command` (exit 2: an older CLI),
+    exits 0, False when it answers there is no such command (exit 2: an older CLI),
     None for anything else (no CLI, a timeout, a crash mid-update): a caller must
     not remember None, or one bad start would switch the hook off."""
     try:
@@ -1714,7 +1714,8 @@ def paper_find_ready() -> "bool | None":
         return None
     if out.returncode == 0:
         return True
-    if out.returncode == 2 and "No such command" in (out.stderr or "") + (out.stdout or ""):
+    said = (out.stderr or "") + (out.stdout or "")
+    if out.returncode == 2 and ("No such command" in said or "There is no probe" in said):
         return False
     return None
 

@@ -2658,7 +2658,7 @@ def _deny(payload: dict, session_id: str, *, is_agent_checked: bool = False) -> 
     if _is_auto_launch(matched, session_id):
         matched = None
     if matched:
-        _refuse(deny.format(matched=matched))
+        _refuse_command(deny, matched, command, session_id)
         return
     if off:
         # READS ARE DENIED ONLY HERE. Under `read-only` they are the point of
@@ -2668,7 +2668,20 @@ def _deny(payload: dict, session_id: str, *, is_agent_checked: bool = False) -> 
         # added to stop.
         matched = probe_read(command)
         if matched:
-            _refuse(deny.format(matched=matched))
+            _refuse_command(deny, matched, command, session_id)
+
+
+def _refuse_command(deny: str, matched: str, command: str, session_id: str) -> None:
+    """Refuse `matched`, a command of `command`'s line, with `deny`; one that does not exist gets the closest one that
+    does instead. A warm host may hold an older `_session_marker` without that."""
+    get_unknown_command_text = getattr(_session_marker, "get_unknown_command_text", None)
+    if get_unknown_command_text is not None:
+        for args in _probe_invocations(command):
+            text = get_unknown_command_text(args, session_id)
+            if text is not None and text.startswith("There is no " + matched):
+                _refuse(text)
+                return
+    _refuse(deny.format(matched=matched))
 
 
 #: Set by the lean `probe-research-daemon` plugin's routes.json: this machine's
@@ -2760,7 +2773,7 @@ def _deny_daemon_profile(payload: dict, session_id: str) -> None:
         # `probe exec` still runs, unrecorded (`write_gate.exec_child`).
         matched = probe_write(command)
         if matched and matched != _EXEC and not _is_auto_launch(matched, session_id):
-            _refuse(_session_marker.get_deny_reason(state, session_id).format(matched=matched))
+            _refuse_command(_session_marker.get_deny_reason(state, session_id), matched, command, session_id)
 
 
 def _refuse_off_profile(payload: dict, session_id: str) -> bool:
