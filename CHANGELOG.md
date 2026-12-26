@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1005.0
+
+- **A token you save with `probe mcp token set` stays until you remove it.** After a later sign-in, Probe could delete
+  it from this computer, and the server then ended it after 30 days without use. So an MCP client you set up yourself
+  with `probe mcp env` stopped working. Now it stays until you save another, run `probe mcp token unset` or sign out. A
+  token saved with an earlier version isn't covered: run `probe mcp token set` once more to keep one.
+- **Secrets inside quoted JSON are hidden too.** A password or key written inside a JSON string, such as
+  `{"cmd": "API_KEY=\"...\""}` or a JSON document saved as text, was not hidden in the chat transcripts and files Probe
+  sends. It now is, however many strings it is inside, and the line around it still parses. To send such text as it is,
+  allow it as before (`--keep-secrets`).
+- **A folder on a run is judged by the newest file in it, not by its own date.** A checkpoint folder saved over in
+  place is shown as made by its run again, and a data folder the run only read is not. `probe artifact add` now
+  judges folders too; `--produced` or `--not-produced` still says it outright.
+- **Commands say what they do.**
+  - `probe run start` and `probe run child` no longer say they will stop working. They keep working.
+  - `probe span add --type step` without `--step` is refused at once. It used to print an ID and fail later, unseen.
+  - `probe summary push` with nothing checked out names a plain `probe summary checkout`. It used to name `--steal`, which throws away edits nobody pushed.
+  - `probe outbox discard`, `adopt`, `pause`, `rename` and `resume` are the researcher's own: a coding agent is now refused in every chat, inline ones included.
+  - `probe mcp token set` on a computer whose agents all use its own key says they will not use the token.
+  - Probe's warnings in a command print as one sentence, with no file name or line of code.
+  - Help is corrected for `exec --json`, `run set --status`, `summary append`, `session default`, `session track` and `session send`.
+- **`probe notes push` and `probe summary push` save the text they merged.** When a teammate had changed it first, they merged, saved nothing and still reported success. If it keeps changing, they now say it was not saved.
+- **A message sent with `probe session send` arrives within about 30 seconds.** Some took 60, and one sent near the end of a chat never arrived.
+- **`probe run reproduce` never leaves part of a file.** When the disk fills up, `--export` and `--materialize` keep the old file, or write none.
+
 ## 0.1004.0
 
 - **A file added to a run is no longer always shown as made by it.** `probe artifact add` compares when the
