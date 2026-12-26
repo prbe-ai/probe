@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1010.0
+
+- **`probe run resume` tried again after a failure works.** The checkpoint the first try downloaded is checked and used; before, its folder made every later try fail. A folder with other or changed files is still refused, and the message names `--download-to`.
+- **Two W&B runs of one ID that started in the same second are told apart** when Probe looks for runs an older import left out. Finished imports are looked at once more.
+
 ## 0.1009.0
 
 - **Large data files no longer make a run "code not tracked".** A data file over 1 MB that is not saved is named in one plain line at the start, such as `2 large data files are saved as references only: train.parquet (240 MB), val.parquet (38 MB)`, and `probe run check` shows it as a note. Any other file over 1 MB still warns.
