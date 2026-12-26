@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1008.0
+
+- **W&B imports: two projects may use the same run ID.** With `wandb.init(id="baseline")` in two projects, the import
+  took the second run for the first: it never came in, and the report said an older Probe CLI had handled it. Both now
+  come in, each in its own Probe project. A run split over several folders is whole even when another project's run sits
+  between them. After the update, Probe brings in runs an earlier import left out this way by itself, as a small import of their own.
+- **W&B imports: a damaged log is reported as what is known.** The report names the log and the runs it may hold more of.
+  Those runs show how they ended when their readable log says so, and the next `probe import start` tries again.
+- **`probe import review` counts W&B run folders on this computer.** It said runs, but a resumed run has several folders.
+- **`probe import status` says "Partially complete".** It printed `succeeded` for an import that left something out. It now
+  uses the wizard's words for every state; `--json` keeps `state` and adds `partial`.
+
 ## 0.1007.0
 
 - **A saved MCP token goes to its own server only.** `probe mcp token set` refuses a token for another server than
