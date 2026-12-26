@@ -3859,7 +3859,7 @@ _SPELLINGS = {
     'run check': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json', '--verify']},
     'run child': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
     'run commands': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
-    'run compare': {'words': '--run', 'is_repeatable': True, 'fewest': 1, 'most': None, 'flags': ['--json']},
+    'run compare': {'words': '--run', 'is_repeatable': True, 'keeps_repeats': True, 'fewest': 1, 'most': None, 'flags': ['--json']},
     'run config': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--file', '--json']},
     'run coordinates': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--json']},
     'run delete': {'word': '--run', 'fewest': 1, 'most': 1, 'flags': ['--dry-run', '--json', '--yes']},
@@ -3934,7 +3934,9 @@ def _spell_words(row: dict, typed: "list[str]") -> "list[str]":
         parts = [(own, value, [own, value]) if option == other else (option, value, tokens)
                  for option, value, tokens in parts]
     named = row.get("word") or row.get("words")
-    given = list(dict.fromkeys(value for option, value, _tokens in parts if option is not None and option == named))
+    given = [value for option, value, _tokens in parts if option is not None and option == named]
+    if not row.get("keeps_repeats"):
+        given = list(dict.fromkeys(given))
     if given:
         words = [value for option, value, _tokens in parts if option is None] + typed[end + 1:]
         needs_second = "second_unless" in row and all(option != row["second_unless"] for option, _value, _tokens in parts)
@@ -3983,7 +3985,9 @@ def _place_words(row: dict, given: "list[str]", words: "list[str]") -> "list[str
     fewest, most = row["fewest"], row["most"]
     if "words" in row:
         if words:
-            return [] if set(given) <= set(words) and (row.get("is_repeatable") or len(words) == 1) else None
+            if not set(given) <= set(words) or not (row.get("is_repeatable") or len(words) == 1):
+                return None
+            return given if row.get("keeps_repeats") else []
         return given if row.get("is_repeatable") or len(given) == 1 else None
     if len(given) > 1:
         return None
