@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.998.0
+
+- **`probe outbox drain` on another machine finds the files a dead machine had not sent yet.** When a machine died while a run's end was still sending its output files, and Probe's outbox was on that machine's own disk, `drain` could say `0 remaining` with files missing. It now sends them from the output folder if it can see that, and otherwise names the machine that has them and exits with code 2. A recovery that is killed as it starts no longer blocks the next one for ten minutes.
+- **Your agent learns the new command names.** The skills, the daemon's prompts, the hooks' messages and the docs now say `probe lineage add`, `probe code save`, `probe metrics view create`, `probe session project set` and the other names from the rename, so an agent no longer runs an old name and reads that it moved. Old names still work.
+
+### Fixed
+
+- **Two skill examples that could stop with an error.** Sending your own command to a running script used `StrEnum`, which Python 3.10 does not have; the example and the SDK's own message now show one that works on every supported Python. The check that no file is still on the training machine no longer fails on a file with no address yet.
+- **Commands take the spelling you try first.** The spellings that worked before still do.
+  - A run, project or experiment can be a plain word or its option: `run get R` or `run get --run R`, `paper list P` or
+    `paper list --project P`.
+  - `--query` works on every text search: `notes find`, `decision list`, `samples list`, `samples tasks`, `project suggest`.
+  - `run show`, `project show` and `experiment show` are `get`.
+  - A project's or experiment's id works without `id:` when no slug has that name.
+    A delete with `--yes` still wants the `id:`.
+  - `experiment get` and `experiment set` take `--project`.
+  - `completed` and `complete` both work as a status.
+- **A mistyped command is answered with the one to run.** `probe notes list --limit 5` says `No --limit here. Use: probe
+  notes list`. A command that does not exist names the closest one, in every mode: `There is no probe auth. Use: probe
+  whoami`.
+- **Searching a note finds words typed in quotes.** `probe notes find 'lr sweep'` looked for that exact phrase and often found nothing; it now finds every paragraph with both words. The `edit-notes` skill shows the search without quotes, which finds any of the words.
+- **Workspace digests left the SDK.** `Client.get_workspace_digest()` and `client.digest.get_workspace()` are gone, with
+  the server feature behind them. `client.digest` keeps the research directions.
+
 ## 0.997.0
 
 - **The skills your agent records ML work with are shorter, in plain words.** `track-work` is under half its old
