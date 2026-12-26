@@ -156,7 +156,7 @@ be rebuilt: want "0 unavailable".
   run, so anyone can rebuild it.
 - Named, not saved: a new or binary file over 1 MB, a text file whose change is
   over 1 MB, one git ignores (`--include` saves it, up to 1 MB), one that looks
-  like a key. Large data you never commit: list it in `.probeignore`.
+  like a key. Data over 1 MB is only named, no warning.
 - No git, or a commit nobody pushed: the run says "code not tracked" until you run
   the command its message names, during or after the run:
 
