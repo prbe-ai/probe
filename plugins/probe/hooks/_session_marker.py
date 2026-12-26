@@ -1324,6 +1324,8 @@ WRITE_GROUPS = frozenset(
         "lineage",
         # Decisions (decisions PR2): `add` records, `list` reads, `remove` removes.
         "decision",
+        # Research threads: `list` and `get` read.
+        "thread",
         # Plan stages: `save`, `update`, `cite` and `uncite` record; `show` reads.
         "plan",
         "trial",
@@ -1458,8 +1460,8 @@ READ_VERBS = frozenset(
 REMOVAL_VERBS = frozenset({"delete", "remove", "rm", "prune", "purge"})
 
 #: ...except these, which are writes: an unpin changes what the whole team sees, so `read` and
-#: `off` refuse it as they refuse `pin add` (pinned views D12).
-REMOVAL_WRITES = frozenset({"pin remove"})
+#: `off` refuse it as they refuse `pin add` (pinned views D12). A thread's delete erases teammates' words.
+REMOVAL_WRITES = frozenset({"pin remove", "thread delete"})
 
 #: "group verb" pairs (three words under a `SUBGROUPS` entry) inside a write
 #: group that are machine plumbing, not a
@@ -1714,6 +1716,7 @@ _COMMAND_SETS = {
         "project contributors", "project get", "project list",
         "run count", "run group get", "run group list", "run list",
         "source list", "source show",
+        "thread get", "thread list",
     }),
 }
 # END COMMAND_TABLE
@@ -4371,6 +4374,16 @@ _COMMAND_WORDS = {
     'sync': (0, 1),
     'team-key create': (),
     'team-key list': (0, 0),
+    'thread add': (),
+    'thread attempt': (),
+    'thread comment': (),
+    'thread delete': (1, 1),
+    'thread get': (1, 1),
+    'thread link': (2, None),
+    'thread list': (0, 0),
+    'thread resolve': (),
+    'thread set': (1, 1),
+    'thread unlink': (2, None),
     'token create': (),
     'token extend': (1, 1),
     'token list': (0, 0),
@@ -6886,7 +6899,7 @@ TEAM_FEATURES_FILENAME = "team-features.json"
 TEAM_FEATURES_KEEP_S = 30 * 24 * 3600.0
 #: Entries kept, newest first: run-scoped SDK tokens each add one, and every prompt hook parses the file.
 TEAM_FEATURES_MAX_ENTRIES = 16
-#: The team switch for decisions (the daemon's `bite.DECISIONS_FEATURE`, the server's `team_features.DECISIONS`).
+#: The team switch for decisions (the daemon's `switches.DECISIONS`, the server's `team_features.DECISIONS`).
 DECISIONS_FEATURE = "decisions"
 #: Added while the cache says the team has decisions off (D1), to the rules of a chat whose agent records Probe
 #: itself (DECISIONS_LINE_KINDS). Short: every team's note room pays for it (`get_team_note_room`).

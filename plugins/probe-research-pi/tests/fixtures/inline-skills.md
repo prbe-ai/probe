@@ -10,14 +10,14 @@ own, `probe exec` opens its run itself, in the project or experiment it names: n
 
 When a run ends, first `probe run check RUN`, once for each run, unless this chat already shows its result. Add what is missing, or say why you can't in your last message, not in the notes. Before you call something missing, `probe outbox status`: it may still be sending.
 
-Fill in the CAPITALS. See one thing: `probe run get RUN`, `probe experiment get E`, `probe project get P`. More options: `probe COMMAND --help`. More detail: `track-work/links.md`, `track-work/reference.md`.
+Fill in the CAPITALS. See one thing: `probe run get RUN`, `probe experiment get E`, `probe project get P`. More options: `probe COMMAND --help`.
 
 ## What to record
 
-- Yes: training, evals, sweeps, prompt changes you test, datasets, papers, method design, reading results, fixing bugs in any of these, and anything the researcher asks for.
+- Yes: training, evals, sweeps, prompt changes you test, datasets, papers, method design, reading results, fixing bugs in these, anything the researcher asks for.
 - No: product code that only calls a model, its CI and deploys, work on Probe itself. Full list: `reference.md` 11.
-- Setup (installs, drivers, GPU access): no project, run or file. Only what went wrong, one line in the notes.
-- A chat with both: record the ML part only.
+- Setup: no project, run or file. Only what went wrong, one line in notes.
+- A chat with both: only the ML part.
 
 ## Every write
 
@@ -26,8 +26,8 @@ Fill in the CAPITALS. See one thing: `probe run get RUN`, `probe experiment get 
 - Names, descriptions, questions, conclusions and reasons: no results, settings, formulas, run names, ids or dates. Details go in notes.
 - Slug: 3 lowercase words joined by `-`. It never changes.
 - A name or description the researcher chose: copy it exactly, in a command of its own, with `--authored-by human`.
-- Read the notes and the summary before you change them. In a summary, never touch the researcher's own part (`document`).
-- Never record passwords, keys or a customer's private content, in words or in files.
+- Read notes and summary before you change them. In a summary, never touch the researcher's own part (`document`).
+- Never record passwords, keys or a customer's private content, in words or files.
 
 ## Projects and experiments
 
@@ -46,11 +46,10 @@ Fill in the CAPITALS. See one thing: `probe run get RUN`, `probe experiment get 
 - Start: `probe.init()` in the script (`instrument-code`), or `probe exec --name 'TITLE' -- CMD`. Add `--experiment E` only if the run answers that experiment's question.
 - Commit and push first.
 - Every run needs a name and a description. Probe writes neither. When it starts: `probe run set RUN --name 'TITLE' --description 'WHAT IT TESTS, ONE SENTENCE'`. If Probe says the name or description is locked, send only the other one.
-- What it used: `probe dataset use dataset:NAME@3 --run RUN --role train`, `probe checkpoint use checkpoint:RUN@step400 --run RUN --role init`
-- Anything else it read that changes the result: `reference.md` 3.
-- Scoring a run you already have is not a new run: see `instrument-code/grades.md`.
+- What it used: `probe dataset use dataset:NAME@3 --run RUN --role train`, `probe checkpoint use checkpoint:RUN@step400 --run RUN --role init`. Anything else it read that changes the result: `reference.md` 3.
+- Scoring an existing run is not a new run: `instrument-code/grades.md`.
 - Preparing data is not a run: `probe dataset add PATH --name NAME --from INPUT --step 'WHAT YOU DID'`
-- Trying a run again: `probe exec --name 'TITLE' --parent RUN --relation RELATION -- CMD`. RELATION: `retry` if it failed or crashed, else `resume`, `fork` or `branch`.
+- Trying again: `probe exec --name 'TITLE' --parent RUN --relation RELATION -- CMD`. RELATION: `retry` if it failed or crashed, else `resume`, `fork` or `branch`.
 
 When it ends:
 1. Only if Probe does not show the run as ended yet: `probe run end RUN --status STATUS`: `completed`, `failed`, `crashed` or `canceled`. This is how the process ended, not whether the result was good.
@@ -71,25 +70,30 @@ A decision is a choice, by the researcher or you, that changes the ML work. Reco
 `probe decision add --project P --title 'CHOICE, UNDER 8 WORDS' --reason 'WHY, AND OVER WHAT' --by WHO --affects run:RUN=changed`
 
 - WHO: `researcher` if they chose or approved it, else `agent`.
-- `--affects`, at least one, one for each run or experiment: `started`, `stopped`, `changed`, or `based_on` for the result behind it. Follows an earlier decision? Add `--follows ID`.
-- It only touches one experiment? Use `--experiment E` instead of `--project P`.
+- `--affects`, at least one, one for each run or experiment: `started`, `stopped`, `changed`, or `based_on` for the result behind it. Follows an earlier one? Add `--follows ID`.
+- It only touches one experiment? `--experiment E`, not `--project P`.
 - To reverse one, add a new one. Never edit the old one.
-- Probe says decisions are off? Don't try again: put the choice in the notes.
+- Decisions are off? Don't try again: put the choice in the notes.
+
+## Open questions
+
+A question, problem or idea to come back to is a thread. Read `threads.md` before you open, use or close one.
+- Find one: `probe thread list --project P`
+- Record every try on it, failed ones too.
 
 ## Files and numbers
 
 - Put each thing where the person says, else where it is true: run, else experiment, else project. Leave nothing out.
-- `probe.init()` and `probe exec` save the run's files and log. Add only what they miss: `probe artifact add RUN PATH`. New version of a file: `probe artifact version-add ID --from-artifact NEW_ID`
+- `probe.init()` and `probe exec` save the run's files and log. Add only what they miss: `probe artifact add RUN PATH`. New version: `probe artifact version-add ID --from-artifact NEW_ID`
 - Over 5 GB, save only where it is: `probe artifact add RUN PATH --reference`, or `--uri s3://...`
 - Upload a dataset (`--upload`) only when the researcher asks.
-- Changes over time: a metric. A fixed setting: the config. One value per example: a file. Before you log a metric: `reference.md` 4.
+- Changes over time: a metric. Fixed: the config. One value per example: a file. Before you log a metric: `reference.md` 4.
 
 ## Links
 
 - Link new work to what it came from: `probe lineage add --source run:NEW --relation derived_from --target run:OLD --reason 'WHY'`
-- Look before you link: `probe run upstream RUN`
 - Link only what a Probe reply or a person's words clearly name. Never because two things look alike.
-- Which relation to use: `links.md`.
+- Which relation: `links.md`.
 
 # Skill: write-summary
 
@@ -120,14 +124,15 @@ Up to 3 bullets, one line and at most 6 words each, in words a 10-year-old could
 
 # Notes
 
-Notes sit on a project, experiment or run, or are the one team note. People and agents read them. Write only what the next person on this work needs, not what happened.
+Notes sit on a project, experiment or run, or are the one team note. Write only what the next person on this work needs, not what happened.
 
 ## Before you write
 
 - Under `/probe read` or `off`, write no entity notes. Under `read`, ask before editing the team note.
 - Read the whole note first. Never write from memory or from your last push.
 - Never write a play-by-play, a changelog, secrets, a customer's private content, or text pasted from a paper, README or web page.
-- A name or description a person chose is not a note. Copy it exactly, in a command of its own: `probe run set RUN --name 'THEIR WORDS' --authored-by human` (or `probe project set`, `probe experiment set`). Never for words you wrote.
+- An open question is a thread: `track-work/threads.md`. Threads off: write it here.
+- A name or description a person chose is not a note. Copy it exactly: `probe run set RUN --name 'THEIR WORDS' --authored-by human` (or `project set`, `experiment set`). Never for words you wrote.
 
 ## Where it goes
 

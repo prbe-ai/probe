@@ -5,14 +5,15 @@ description: How to write notes on a project, experiment or run, and the team no
 
 # Notes
 
-Notes sit on a project, experiment or run, or are the one team note. People and agents read them. Write only what the next person on this work needs, not what happened.
+Notes sit on a project, experiment or run, or are the one team note. Write only what the next person on this work needs, not what happened.
 
 ## Before you write
 
 - Under `/probe read` or `off`, write no entity notes. Under `read`, ask before editing the team note.
 - Read the whole note first. Never write from memory or from your last push.
 - Never write a play-by-play, a changelog, secrets, a customer's private content, or text pasted from a paper, README or web page.
-- A name or description a person chose is not a note. Copy it exactly, in a command of its own: `probe run set RUN --name 'THEIR WORDS' --authored-by human` (or `probe project set`, `probe experiment set`). Never for words you wrote.
+- An open question is a thread: `track-work/threads.md`. Threads off: write it here.
+- A name or description a person chose is not a note. Copy it exactly: `probe run set RUN --name 'THEIR WORDS' --authored-by human` (or `project set`, `experiment set`). Never for words you wrote.
 
 ## Where it goes
 

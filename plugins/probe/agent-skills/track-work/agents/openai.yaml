@@ -1,4 +1,4 @@
 interface:
   display_name: "Track Work"
   short_description: "How to track ML work in Probe"
-  default_prompt: "How to record ML work in Probe - training, evals, sweeps, prompts, datasets, papers, method design and ALL related work. Use it unprompted during any ML work while tracking is on (`$probe`). Not for product code that only calls a model, its CI or deploys, or work on Probe's own code."
+  default_prompt: "How to record ML work in Probe - training, evals, sweeps, prompts, datasets, papers, open questions, method design and ALL related work. Use it unprompted during any ML work while tracking is on (`$probe`). Not for product code that only calls a model, its CI or deploys, or work on Probe itself."
