@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.999.0
+
+- **`probe outbox drain` no longer says a stored console log may be lost.** After a machine died while its job sent its last
+  files, the command kept ending with exit 2 on another machine, though the server had everything. It now asks the server for that log.
+- **An agent is told when Probe can't record its chat.** When `probe session state on` can't start the recording, its reply now opens with a `problem` that says so, and what to do: in auto mode, switch the chat to inline and keep recording. It no longer says "your agent turned it on" over a chat nothing records.
+- **Each Probe write says when the Probe daemon is down.** `probe log`, `probe run start` and every other write still go through, and now also print the problem and the next step on stderr.
+- **`probe doctor` shows refused hooks.** A new "Hooks refused" row names the agent, how many of its hook calls Probe refused in the last hour, when the last one came and which programs sent it. The program names stay on your computer.
+- **Antigravity records in every edition.** Chats in the VS Code extension, the IDE, Zed, JetBrains, Android Studio
+  and on a machine the App opens over SSH were not recorded: Probe refused their hooks. It now knows each edition
+  by the program it runs, in any folder.
+- **`probe session state on` records the chat it is typed in.** From an Antigravity, Codex, Kimi Code or Cursor shell
+  it looked for the chat in Claude Code's folder and recorded nothing. It now finds that agent's own chat, also in an
+  Antigravity home you moved (`PROBE_ANTIGRAVITY_HOME`). A Cursor chat from before Probe was installed still needs an
+  import.
+- **Antigravity gets Probe's messages during a turn.** An answer to `probe ask`, a run alert, an inbox message or a
+  hint used to wait for the end of the turn or the next prompt. Now it reaches the agent at its next step, once.
+- **An Antigravity, Cursor or pi started from a Claude Code or Codex shell gets its own Probe messages.** Its
+  prompts looked for messages in the chat that started it, so its own waited.
+- **Tool calls no longer start Probe's message check again and again in a chat with nothing new.**
+- **See what differs between runs.** `probe run compare RUN RUN` shows, for 2 to 10 runs, the settings that changed (and how many did not), the final numbers, the data versions and whether the code was the same. Anything missing or not readable is said. `--json` has every row. Agents get the same comparison from the Probe MCP: `entity` with `view="compare"`.
+- **`probe outbox status`, `summary push`, `visuals set` and `service start` no longer count as used wrongly.** They end with code 2 to report something (writes still waiting, someone else's change to merge, an uninstall under way), and the daily command counts read that as a mistake.
+- **A mistyped command is never answered with its opposite.** `probe notes push --no-force` was answered with `… --force`, which replaces the server's note, and `experiment unfreeze` with `experiment freeze`. Two `--status` options on `probe run list` now find runs with either status; the suggested filter used to match nothing.
+- **Agents attach a file where you tell them to.** `track-work` said to put each thing "where it is true", and an agent asked to attach a file to a run could refuse because it doubted the file was that run's. What you say now comes first.
+
 ## 0.998.0
 
 - **`probe outbox drain` on another machine finds the files a dead machine had not sent yet.** When a machine died while a run's end was still sending its output files, and Probe's outbox was on that machine's own disk, `drain` could say `0 remaining` with files missing. It now sends them from the output folder if it can see that, and otherwise names the machine that has them and exits with code 2. A recovery that is killed as it starts no longer blocks the next one for ten minutes.
