@@ -64,6 +64,7 @@ export const DaemonReason = {
   Error: "error",
   DiskFull: "disk_full",
   ServiceDown: "service_down",
+  CannotStart: "cannot_start",
 } as const;
 
 /** `session_marker.LEASE_STOPPED`: a lease its worker released when it let go of the chat for good. No worker holds
@@ -86,6 +87,7 @@ export const DAEMON_REASON_WORDS: Readonly<Record<string, string>> = {
   [DaemonReason.Error]: "hitting an error",
   [DaemonReason.DiskFull]: "out of disk space",
   [DaemonReason.ServiceDown]: "not running because the Probe service isn't running",
+  [DaemonReason.CannotStart]: "unable to start in this chat",
 };
 
 /** `session_marker._RESTART_FIX`: a chat `/probe on` does not bring back, or one the Probe service can't be told up for. */
@@ -112,6 +114,7 @@ export const DAEMON_FIXES: Readonly<Record<string, string>> = {
   [DaemonReason.DiskFull]: "free disk space, then it retries by itself",
   [DaemonReason.Budget]: "none needed: this chat switches to inline by itself while the team's Probe daemon allowance is spent",
   [DaemonReason.ServiceDown]: "run `npx -y probe-research@latest service start`",
+  [DaemonReason.CannotStart]: "run `npx -y probe-research@latest doctor`",
 };
 
 /** `session_marker.NONE_WAITING`: how a text says no run waits yet. */
@@ -702,6 +705,20 @@ function isSuccessorStarting(sessionId: string, lease: Record<string, unknown> |
   return written !== null && written <= stamp.atMs / 1000;
 }
 
+/** `session_marker.UNRECORDED_SUFFIX`: `probe session state` could not start recording this chat (`{reason, at}`). */
+export const UNRECORDED_SUFFIX = ".unrecorded";
+
+/** `session_marker.is_start_blocked`: that fact is newer than the chat's lease and worker stamp, and the Probe service
+ * does not record the chat now. A tie is a start: it always wins. */
+function isStartBlocked(sessionId: string, lease: Record<string, unknown> | null, deps: OutageDeps): boolean {
+  const at = readJsonObject(deps, join(deps.sessionsDir, `${sessionId}${UNRECORDED_SUFFIX}`))?.at;
+  if (typeof at !== "number" || !Number.isFinite(at)) return false;
+  const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
+  if (stamp !== null && stamp.atMs >= at * 1000) return false;
+  const written = lease === null ? 0 : toFinite(lease.renewed_at || lease.expires_at) ?? toFinite(lease.expires_at) ?? 0;
+  return written < at && !isRecordedNow(sessionId, deps);
+}
+
 /**
  * `session_marker.get_daemon_outage`, line for line, for a chat already known to be in the `daemon` state: why its
  * Probe daemon is down (a `DAEMON_REASON_WORDS` key), or null while it runs, hands over, or is still starting.
@@ -713,6 +730,11 @@ export function getDaemonOutage(sessionId: string, deps: OutageDeps): string | n
   const lease = readLease(sessionId, deps);
   const leaseReason = getLeaseReason(sessionId, lease, deps, at);
   if (leaseReason === null || leaseReason === DAEMON_HANDOVER) return null;
+  const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
+  if (isStartBlocked(sessionId, lease, deps)) {
+    if (isServiceRunning(sessionId, deps) === false) return DaemonReason.ServiceDown;
+    return companionKeyHeld(keyDeps) ? DaemonReason.CannotStart : DaemonReason.Unauthorized;
+  }
   let reason = leaseReason || DaemonReason.Expired;
   if (reason === DaemonReason.NotStarted) {
     if (isWorkerOnItsWay(sessionId, deps, at)) return null;
@@ -722,19 +744,19 @@ export function getDaemonOutage(sessionId: string, deps: OutageDeps): string | n
     reason = DaemonReason.NotStarted; // R38: no worker is left to retry its model
   }
   if (RESTART_REASONS.includes(reason) && isServiceRunning(sessionId, deps) === false) return DaemonReason.ServiceDown;
-  const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
   if (reason === DaemonReason.NotStarted && !companionKeyHeld(keyDeps)) return DaemonReason.Unauthorized;
   return reason;
 }
 
 /** `session_marker.needs_person`: can this chat's Probe daemon come back from outage `reason` only through a person
- * (D7)? A refused key, a full disk, the service down, a worker the service gave up on and `budget`: yes; a crash loop
- * (the service keeps retrying, R30), a worker asked for after the lease within the grace, and `gateway` (its worker
+ * (D7)? A refused key, a full disk, the service down, a recording that could not start, a worker the service gave up
+ * on and `budget`: yes; a crash loop (the service keeps retrying, R30), a worker asked for after the lease within the grace, and `gateway` (its worker
  * runs, R38): no;
  * `not-started`, `expired`, `error` and an unknown reason: yes. */
 export function needsPerson(sessionId: string, reason: string | null, deps: OutageDeps): boolean {
   const always: readonly string[] = [
-    DaemonReason.ServiceDown, DaemonReason.Unauthorized, DaemonReason.DiskFull, DaemonReason.Budget,
+    DaemonReason.ServiceDown, DaemonReason.CannotStart, DaemonReason.Unauthorized, DaemonReason.DiskFull,
+    DaemonReason.Budget,
   ];
   if (reason !== null && always.includes(reason)) return true;
   const stamp = loadWorkerStamp(sessionId, { env: deps.env, readFileSync: deps.readFileSync }, deps.sessionsDir);
@@ -838,7 +860,9 @@ export function getLineOutage(sessionId: string, deps: OutageDeps): string | nul
  * no outage for it, with the daemon's key held. pi's footer reads it. */
 export function isDaemonStarting(sessionId: string, deps: OutageDeps): boolean {
   const at = deps.now() / 1000;
-  if (getLeaseReason(sessionId, readLease(sessionId, deps), deps, at) !== DaemonReason.NotStarted) return false;
+  const lease = readLease(sessionId, deps);
+  if (getLeaseReason(sessionId, lease, deps, at) !== DaemonReason.NotStarted) return false;
+  if (isStartBlocked(sessionId, lease, deps)) return false;
   const keyDeps = { env: deps.env, readFileSync: deps.readFileSync } as DaemonNoticeDeps;
   return companionKeyHeld(keyDeps) && isWorkerOnItsWay(sessionId, deps, at);
 }

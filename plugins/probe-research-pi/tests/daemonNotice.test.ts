@@ -184,6 +184,8 @@ interface OutageCase {
   lease?: { reason?: string; expires_in: number; renewed_ago?: number; pid?: "alive" | "dead" | "huge" };
   stamp?: { state: string; ago: number };
   update_hold_released_ago?: number;
+  /** `<sid>.unrecorded`: `probe session state on` could not start recording the chat this long ago. */
+  unrecorded_ago?: number;
   state_ago?: number;
   update_hold_ago?: number;
   update_hold_owner?: "alive" | "dead" | "reused" | "none" | "unreadable" | "huge";
@@ -288,6 +290,9 @@ describe("getDaemonOutage", () => {
       }));
     }
     if (c.stamp) write(join(sessions, `${CASE_SID}.worker`), JSON.stringify({ state: c.stamp.state, at: at - c.stamp.ago }));
+    if (c.unrecorded_ago !== undefined) {
+      write(join(sessions, `${CASE_SID}.unrecorded`), JSON.stringify({ reason: "no agent process", at: at - c.unrecorded_ago }));
+    }
     if (c.update_hold_ago !== undefined) {
       // As the service writes it (`barrier._write`): its owner's `<pid> <start>`.
       const owner = c.update_hold_owner ?? "alive";

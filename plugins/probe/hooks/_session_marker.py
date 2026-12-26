@@ -2395,7 +2395,7 @@ def get_daemon_down_deny(session_id: str, reason: str, is_auto: bool, is_write: 
     daemon-files-runs D16): the outage's agent text, never "the Probe daemon records this session". A chat that
     does not switch (manual, or auto while its Probe daemon comes back by itself: D7) keeps `--directed`."""
     should_switch = is_auto and needs_person(session_id, reason)
-    text = make_daemon_down_agent_text(reason, get_waiting_names(session_id), is_auto, should_switch, session_id)
+    text = get_outage_agent_text(session_id, reason)
     said = DAEMON_DOWN_DENY_HEAD + text.replace("{", "{{").replace("}", "}}")
     return said + "\n\n" + DIRECTED_RETRY if is_write and not should_switch else said
 
@@ -4639,6 +4639,8 @@ DAEMON_NOT_STARTED = "not-started"
 #: DAEMON_START_GRACE_S from the chat's own start: nothing asked for a worker, so the Probe service is not running
 #: (`get_daemon_outage`).
 DAEMON_SERVICE_DOWN = "service_down"
+#: `probe session state on` could not start recording this chat, and nothing has since (`is_start_blocked`).
+DAEMON_CANNOT_START = "cannot_start"
 DAEMON_REASON_WORDS = {
     DAEMON_NOT_STARTED: "not running",
     "expired": "not responding",
@@ -4648,6 +4650,7 @@ DAEMON_REASON_WORDS = {
     "error": "hitting an error",
     "disk_full": "out of disk space",
     DAEMON_SERVICE_DOWN: "not running because the Probe service isn't running",
+    DAEMON_CANNOT_START: "unable to start in this chat",
 }
 #: The reasons a restart is the fix for, and `gateway` (its worker retries only while something runs it, R38):
 #: `DAEMON_SERVICE_DOWN` instead while nothing supervises the worker (D6).
@@ -4684,6 +4687,7 @@ DAEMON_FIXES = {
     "disk_full": "free disk space, then it retries by itself",
     "budget": "none needed: this chat switches to inline by itself while the team's Probe daemon allowance is spent",
     DAEMON_SERVICE_DOWN: f"run `{PROBE_LAUNCHER} service start`",
+    DAEMON_CANNOT_START: f"run `{PROBE_LAUNCHER} doctor`",
 }
 #: How a text says no run waits yet (`describe_waiting_runs`).
 NONE_WAITING = "none waiting yet"
@@ -4806,6 +4810,17 @@ def make_daemon_down_agent_text(reason: "str | None", names: "list[str]", is_aut
         text = DAEMON_DOWN_AGENT_AUTO_WAIT if is_auto else DAEMON_DOWN_AGENT_MANUAL
     return text.format(reason=get_daemon_words(reason), waiting=describe_waiting_runs(names),
                        footer=make_daemon_down_footer(reason, names, is_switched, session_id))
+
+
+def get_outage_agent_text(session_id: str, reason: "str | None" = None) -> "str | None":
+    """The agent's text for this chat's outage now (`reason`, when its caller read it), or None while there is none:
+    whether to switch (D7) and its waiting runs read here."""
+    reason = reason or get_daemon_outage(session_id)
+    if reason is None:
+        return None
+    is_auto = is_auto_chat(session_id)
+    return make_daemon_down_agent_text(reason, get_waiting_names(session_id), is_auto,
+                                       is_auto and needs_person(session_id, reason), session_id)
 
 
 def make_daemon_down_banner(reason: "str | None", name: str, session_id: "str | None" = None) -> str:
@@ -5064,7 +5079,7 @@ def is_daemon_starting(session_id: str, daemon: "tuple | None", config: "dict | 
     start."""
     if daemon is None or daemon[1] != DAEMON_NOT_STARTED or not companion_key_held(config):
         return False
-    return _is_worker_on_its_way(session_id)
+    return not is_start_blocked(session_id) and _is_worker_on_its_way(session_id)
 
 
 def is_start_told(session_id: str, daemon: "tuple | None", state: "str | None" = None) -> bool:
@@ -5188,12 +5203,18 @@ def get_daemon_outage(session_id: str, state: "str | None" = None, now: "float |
     stamped or not (`_is_worker_on_its_way`). A `gateway` lease whose worker is gone reads as no worker (R38: nothing
     retries its model). A restart reason (`DAEMON_RESTART_REASONS`) reads `DAEMON_SERVICE_DOWN` when nothing that
     supervises the worker is known to run (`_is_service_running` is False, never None; D6: only then does `service
-    start` help); a chat with no worker is otherwise `not-started`, or `unauthorized` without the daemon's key. The
+    start` help); a chat with no worker is otherwise `not-started`, or `unauthorized` without the daemon's key. A chat
+    whose recording could not start (`is_start_blocked`) is down at once, before any grace or hold: `service_down`,
+    else `unauthorized`, else `cannot_start`. The
     hooks, the SDK's banner, the researcher's line and pi's copy (`daemonNotice.getDaemonOutage`) all read it; the
     status line's `is_daemon_starting` is its no-outage answer for a chat with no worker, and also needs the key."""
     status = daemon_status(session_id, state, now)
     if status is None or status[0] == DAEMON_LIVE or status[1] == DAEMON_HANDOVER:
         return None
+    if is_start_blocked(session_id):
+        if _is_service_running(session_id) is False:
+            return DAEMON_SERVICE_DOWN
+        return DAEMON_CANNOT_START if companion_key_held() else "unauthorized"
     reason = status[1] or "expired"
     if reason == DAEMON_NOT_STARTED:
         if _is_worker_on_its_way(session_id, now):
@@ -5212,12 +5233,12 @@ def get_daemon_outage(session_id: str, state: "str | None" = None, now: "float |
 def needs_person(session_id: str, reason: "str | None") -> bool:
     """Can this chat's Probe daemon come back from outage `reason` only through a person (D7)? Then an auto chat
     switches to inline and files its runs itself; otherwise it stays, and its runs wait. A refused key, a full disk,
-    the Probe service down, a worker the service gave up on (`gave_up`) and `budget` (it switches by itself, as
+    the Probe service down, a recording that could not start (`cannot_start`), a worker the service gave up on (`gave_up`) and `budget` (it switches by itself, as
     before): yes. A crash loop (the service keeps retrying, R30), a worker asked for after the lease, within the
     grace (a retry since the read) and `gateway` (its worker runs, R38): no. `not-started`, `expired` and `error`
     with the Probe service up, the chat not kept down and not recorded now: no, a revive brings it back (B6,
     `can_come_back`); else they and an unknown reason: yes."""
-    if reason in (DAEMON_SERVICE_DOWN, "unauthorized", "disk_full", "budget"):
+    if reason in (DAEMON_SERVICE_DOWN, DAEMON_CANNOT_START, "unauthorized", "disk_full", "budget"):
         return True
     stamp = read_worker_stamp(session_id)
     if stamp is not None and stamp["state"] == WORKER_GAVE_UP:
@@ -5520,6 +5541,52 @@ def _is_successor_starting(session_id: str, now: "float | None" = None) -> bool:
     return written <= stamp["at"]
 
 
+#: `<sid>.unrecorded`: `probe session state` could not start recording this chat: `{"reason": <why>, "at": <unix
+#: seconds>}`. Nobody clears it: it counts only while it is the chat's newest news (`is_start_blocked`).
+UNRECORDED_SUFFIX = ".unrecorded"
+
+
+def get_unrecorded_path(session_id: str) -> Path:
+    return sessions_dir() / (session_id + UNRECORDED_SUFFIX)
+
+
+def write_unrecorded(session_id: str, reason: str, now: "float | None" = None) -> bool:
+    """Record that this chat's recording could not start, and why. True when it landed; never raises."""
+    if not valid_session_id(session_id):
+        return False
+    record = {"reason": reason, "at": time.time() if now is None else now}
+    try:
+        return _publish_atomically(get_unrecorded_path(session_id), json.dumps(record) + "\n")
+    except OSError:
+        return False
+
+
+def _read_unrecorded_at(session_id: str) -> "float | None":
+    """When this chat's recording last could not start, or None (no fact, or one that won't read)."""
+    if not valid_session_id(session_id):
+        return None
+    try:
+        data = json.loads(get_unrecorded_path(session_id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    at = data.get("at") if isinstance(data, dict) else None
+    return float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) and abs(at) < math.inf else None
+
+
+def is_start_blocked(session_id: str) -> bool:
+    """Could this chat's recording not start, with no start since: is `<sid>.unrecorded` newer than its lease and its
+    worker stamp, and does the Probe service not record it now? A tie is a start: it always wins."""
+    at = _read_unrecorded_at(session_id)
+    if at is None:
+        return False
+    stamp, lease = read_worker_stamp(session_id), read_lease(session_id)
+    if stamp is not None and stamp["at"] >= at:
+        return False
+    try:
+        written = 0.0 if lease is None else float(lease.get("renewed_at") or lease["expires_at"])
+    except (TypeError, ValueError, OverflowError):
+        written = float(lease["expires_at"])
+    return written < at and not _is_recorded_now(session_id)
 #: `<sid>.waiting`: the runs of this chat that wait on this machine for its project (daemon-files-runs B4):
 #: `{"runs": [{"ref", "name", "queue", "op", "offline"?}]}`, `op` the name of the run's queued create in
 #: `<queue>/ops/`; `offline: true` for a `PROBE_MODE=offline` run's (only `probe sync` sends it, P25: no drain is
@@ -8318,6 +8385,7 @@ DAEMON_REASON_FIXES = {
     "error": "see probe doctor",
     "disk_full": "free some disk space",
     DAEMON_SERVICE_DOWN: "run probe service start",
+    DAEMON_CANNOT_START: "see probe doctor",
 }
 #: `get_daemon_fix` on Windows: no fix brings the Probe daemon there (`DAEMON_WINDOWS_FIX`).
 DAEMON_WINDOWS_HINT = "type /probe inline: no Probe daemon on Windows"
