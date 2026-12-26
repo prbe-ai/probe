@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1001.0
+
+- **`probe run compare` tells a data version from a path.** Data named `source:git:host/repo@release/v2` showed
+  "not clear which version". When the version was saved apart from the name, the comparison now shows it, here and in
+  the Probe MCP's `view="compare"`.
+- **`probe run compare` refuses a run named twice however you type it.** `--run A --run A --run B` compared A and B,
+  while `A A B` was refused. Both now say that A is named twice.
+- **Three more mistyped options are no longer answered with their opposite.** `probe notes push --nforce` was answered with `--force`, `probe uninstall --dontdiscard-unsent` with `--discard-unsent`, and `probe sync --allow-match` with `--allow-mismatch`. Each now shows the command's help.
+- **`query_sql` reads metric values from one place.** `metric_points` is in `source="samples"` alone, for up to 50 named
+  runs; asking the research tables for it answers with the call to make instead of a partial table.
+- **`probe code restore` never leaves part of a file.** When the disk filled up, the file being written was left cut short, and one it replaced was already gone. The old file now stays, or there is none.
+
 ## 0.1000.0
 
 - **Past Antigravity chats can be imported.** Antigravity keeps a shortened copy of each chat beside the
