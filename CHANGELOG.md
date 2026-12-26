@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.1004.0
+
+- **A file added to a run is no longer always shown as made by it.** `probe artifact add` compares when the
+  file last changed with the run's start and end. A file from before or after the run is saved on it, with no
+  "produces" link, and the command says so. `--produced` or `--not-produced` (`"produced"` in a manifest) says it
+  outright.
+- **Commands that could never work are gone or fixed.**
+  - `probe access-group create|rename|delete|add|remove` and `probe workspace writers set` always refused, even for a team's owner. They are removed, and their old names say where in the dashboard to do it.
+  - `probe shared download` works for team datasets: one link for a one-file dataset, one per file for a bigger one, and where the data is when Probe doesn't store it.
+  - `probe artifact add` no longer offers `--workspace` and `--shared`, which were always refused.
+  - `probe code attach|list|commits|confirm|detach` say when they may not be turned on for your account, instead of "Not Found".
+- **`probe example delete` asks first**, as every other delete does. Pass `--yes` to skip the question; `--json` needs it.
+- **`probe workspace get` shows the workspace's best experiment**, `probe project contributors --remove` says what it removed, and `probe workspace use` with no workspace asks for one.
+- **A script that crashed is recorded as failed, whichever library prints the error.** When another library took over
+  Python's error printing after `probe.init()`, as `rich.traceback.install()` does, a crashed run was recorded as
+  completed, and so was one stopped with Ctrl-C. The run now says failed, with the error, or canceled. An error your
+  script recovered from never changes how its run ends.
+- **`probe mcp env` says how to make the token it needs.** On a signed-in computer it told you to sign in, which changed
+  nothing. It now names `probe mcp token set`.
+- **`probe backfill FOLDER --json` imports only with `--yes`.** It said you would approve the plan, then imported
+  without asking. Now `--json`, or a script where nobody can answer, shows the plan and imports nothing. A script that
+  relied on the old behavior must add `--yes`. The same goes for `--transcripts-only`, `probe wizard --action backfill`
+  and `probe wizard --action transcripts`.
+- **`probe backfill` fails on a folder that isn't there.** It said so but exited 0; now it exits 1.
+- **`probe wandb discover` shows what an import would copy.** It said "no metric data" for W&B runs that
+  `probe import start` then copied whole. Both now read them the same way.
+- **W&B imports find the key `probe wandb key set` saved.** `probe import review --wandb-project` said there was no key;
+  `probe wandb find` lists it too.
+- **`probe wizard --action imports --yes` prints your imports.** On a terminal it opened a menu and waited.
+- **A W&B run named after it started imports as one run.** `run.name = ...` during an online run split its W&B log into
+  two runs, the first with only part of the history.
+- **A run is a run, however you name it.** Every command that takes a run by its slug or id now takes `run:<slug or id>`
+  too, as `probe lineage show` prints it. `probe metrics latest`, `probe lineage show`, `probe pane data --runs`,
+  `probe run edit --from-run` and `probe pin add|remove --run` also take a slug, where they took only an id.
+  `probe pin --experiment` takes the experiment's slug, `probe metrics view data` a view's name, and
+  `probe compute history` a node's hostname or key.
+- **`--fields experiment` reads `experiment_id`** (and `project` reads `project_id`) on every read with that field, and
+  `probe code list --fields` picks fields instead of being ignored. The `--fields` examples for papers, code and
+  contributors now name fields those reads have.
+- **`probe episodes commands` no longer says a page is empty while it has more.** With `--limit` it reads on until it
+  has that many commands asked of rollouts. `probe episodes live` heads its id column ROLLOUT, as its other commands do.
+- **`probe lineage remove` says which edge it removed** instead of `null`. `probe metrics plot --key` exits 1 when the
+  run has none of the keys asked for.
+- **Plainer messages.** `probe run compare` says "No record of which data ... used", not that the run has no data.
+  `probe run logs --output` no longer says earlier output is missing from a whole file. A forgotten metric in
+  `probe log` is called `key=value`, not METRIC, and `probe episodes show` says when it needs an episode.
+- **`step=` works when you save a file.** `probe.log_artifact("model.pt", path="model.pt", step=400)` used to drop the
+  step with a warning, and `probe run resume` then could not start from that checkpoint. `probe.span` takes it too.
+  `step_index=` works as before, and with either, a step that is not a number is left out with a warning instead of
+  losing the file.
+- **`probe run resume` says how to fix a checkpoint saved without its step,** instead of only refusing it.
+- **A checkpoint that is one file is handed to your script as that file.** After `probe run resume`,
+  `run.resume_checkpoint` was the folder the file was downloaded into, so `torch.load(run.resume_checkpoint)` and
+  Lightning's `ckpt_path=` failed. A checkpoint that is a folder is still handed over as a folder.
+- **Every setting changed with `probe run resume --config` is recorded.** With Hugging Face or Lightning, which set the
+  learning rate themselves, a later `run.confirm_resume_overrides()` for the other settings recorded nothing.
+
 ## 0.1003.0
 
 - **Ctrl-C ends a training script as an interrupt again.** A script stopped with Ctrl-C while Probe recorded it exited
