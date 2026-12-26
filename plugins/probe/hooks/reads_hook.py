@@ -713,9 +713,10 @@ def notice_change(sid: str, now: "float | None" = None) -> "tuple[str | None, st
     except OSError:
         last, seen = f"{STATUS_OK}|", False
     if key == last:
-        # The baseline, written once, and a waiting-list change with nothing new to say (a run waiting while the
-        # Probe daemon runs): recorded again, so the fast path's `-nt` goes quiet instead of waking every tool call.
-        if not seen or _is_waiting_newer(sid, shown_file):
+        # The baseline, written once, and a rewritten status or waiting list with nothing new to say (a run waiting
+        # while the Probe daemon runs): recorded again, so the fast path's `-nt` goes quiet instead of waking every
+        # tool call.
+        if not seen or _is_state_newer(sid):
             _record_notice(sid, key)
         return None
     if state == STATUS_OK:
@@ -726,14 +727,21 @@ def notice_change(sid: str, now: "float | None" = None) -> "tuple[str | None, st
     return (text.format(reason=reason or "unknown", why=reason or "unknown") if text else None), key
 
 
-def _is_waiting_newer(sid: str, shown_file: Path) -> bool:
-    """Is this chat's waiting list (`<sessions>/<sid>.waiting`, the path routes.json's fast path and
-    `dispatch.reads_waiting` stat) newer than the last state shown? Unreadable: no."""
+def _is_state_newer(sid: str) -> bool:
+    """Is this chat's status file or its waiting list (`<sessions>/<sid>.waiting`), the two paths routes.json's
+    fast path and `dispatch.reads_waiting` stat, newer than the last state shown? Unreadable: no."""
+    status_file, shown_file = _status_paths(sid)
     try:
-        waiting = _root().parent / "sessions" / f"{_safe(sid)}.waiting"
-        return waiting.stat().st_mtime > shown_file.stat().st_mtime
+        shown_at = shown_file.stat().st_mtime
     except OSError:
         return False
+    for path in (status_file, _root().parent / "sessions" / f"{_safe(sid)}.waiting"):
+        try:
+            if path.stat().st_mtime > shown_at:
+                return True
+        except OSError:
+            pass
+    return False
 
 
 def _record_notice(sid: str, key: str) -> bool:
