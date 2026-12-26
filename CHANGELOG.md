@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1012.0
+
+- **A queued write keeps where it was typed.** A write that waited while Probe could not be reached went out marked as
+  coming from whatever sent it later. It now says `cli`, `sdk` or the like, as typed. Writes queued by an older version
+  are sent as before.
+- **Agents learn research threads.** `track-work` has an Open questions section and a page, `threads.md`: when a question
+  is worth a thread, how to look first, record each try and close it with the answer. The daemon reads them only for
+  teams that have threads.
+- **`probe thread`: read and write research threads.** Ten commands: `add`, `list`, `get`, `set`, `attempt`, `comment`,
+  `link`, `unlink`, `resolve` and `delete`. `add`, `attempt`, `comment` and `link` are kept and sent later when Probe
+  cannot be reached. A team or a server without threads answers in one line.
+- **Agents read threads over MCP.** `browse(mode="threads")` lists them, `entity("thread:ID")` opens one with what was
+  tried, and `view="threads"` on a project, experiment or run shows its open questions. No new tool; still read-only.
+
 ## 0.1011.0
 
 - No user-facing changes.
