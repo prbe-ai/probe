@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1007.0
+
+- **A saved MCP token goes to its own server only.** `probe mcp token set` refuses a token for another server than
+  your account's. If your account moves to another server later, or you name another one with `--base-url`, agents and
+  `probe mcp status` no longer send the old token there. Signing out or uninstalling ends it at the server that made it.
+
 ## 0.1006.0
 
 - **One W&B log that can't be read no longer stops an import.** `probe import start` names it, imports the rest and
