@@ -4458,43 +4458,60 @@ def find_unknown_command(args: "list[str]") -> "list[str] | None":
     return None
 
 
-#: How a word that undoes or refuses begins.
-_REVERSED = ("no", "not", "non", "un", "dis", "de", "ex")
-
-
-def is_opposite(typed: str, found: str) -> bool:
+def is_opposite(typed: str, found: str, is_switch: bool = False) -> bool:
     """Does `typed` say something else than `found`, the name spelled nearest it, or the reverse? Three ways:
-    - words more than `found` has, or fewer: `--dont-force` and `--force`, `--revoke` and `--revoke-all`;
-    - a word that undoes the other's: `--noforce` and `--force`, `unfreeze` and `freeze`, `--discard-sent` and `-unsent`;
-    - another word in its place: `--allow-read` and `--allow-write`."""
-    import difflib
-
-    def compare(one: str, other: str) -> float:
-        return difflib.SequenceMatcher(None, one, other).ratio()
-
-    def is_part_nearer(one: str, other: str, parts: "list[str]") -> bool:
-        return any(compare(part, other) > compare(one, other) for part in parts)
-
+    - two letters or more where a word starts, that one has and the other has not. Whatever they say, joined on or not,
+      other mistakes or none: `--dont-force`, `--noforec` and `--force`, `--allow-match` and `--allow-mismatch`;
+    - an "n" before a switch (`is_switch`): `--nforce`. Before any other name it is a typing mistake: `--nkey loss`;
+    - another word in its place: `--allow-read` and `--allow-write`, `--do-upload` and `--no-upload`."""
     names = [name.replace("_", "-").strip("-") for name in (typed, found)]
     words = [name.split("-") for name in names]
-    if len(words[0]) == len(words[1]):
-        pairs = [*zip(*words)]
-    elif any(is_part_nearer(one, other, ["-".join(part) for at in range(1, len(own)) for part in (own[at:], own[:at])])
-             for one, other, own in ((*names, words[0]), (*names[::-1], words[1]))):
+    if len(words[0]) == len(words[1]) and any(_compare(*pair) < 0.5 and sorted(pair[0]) != sorted(pair[1])
+                                              for pair in zip(*words)):
         return True
-    else:
-        pairs = [names]
-    # The same letters are the same word, mistyped: `edned` for `ended`.
-    return any((compare(one, other) < 0.5 and sorted(one) != sorted(other)) or is_part_nearer(
-                   one, other, [one[len(start):] for start in _REVERSED if one.startswith(start)])
-               for pair in pairs for one, other in (pair, pair[::-1]))
+    is_mistake = _is_one_mistake(*names)
+    one, other = ("".join(each) for each in words)
+    if names[1].startswith("no-") and (words[0][0] == "do" or not (is_mistake or one.startswith("no"))):
+        return True
+    if is_switch and one.startswith("n") and (one[1:] == other or (
+            not is_mistake and _compare(one[1:], other) > _compare(one, other))):
+        return True
+    return not is_mistake and (_has_more(*words) or _has_more(*words[::-1]))
 
 
-def find_near(typed: str, names: "list[str]", cutoff: float) -> "list[str]":
-    """The one of `names` spelled nearest `typed`, or nothing: none is near, or the nearest says something else."""
+def _compare(one: str, other: str) -> float:
     import difflib
 
-    return [name for name in difflib.get_close_matches(typed, names, n=1, cutoff=cutoff) if not is_opposite(typed, name)]
+    return difflib.SequenceMatcher(None, one, other).ratio()
+
+
+def _is_one_mistake(one: str, other: str) -> bool:
+    """One letter more, fewer or another, or the same letters in another order: `edned-at` for `ended-at`."""
+    import os.path
+
+    start = len(os.path.commonprefix([one, other]))
+    end = len(os.path.commonprefix([one[start:][::-1], other[start:][::-1]]))
+    return max(len(one), len(other)) - start - end <= 1 or sorted(one) == sorted(other)
+
+
+def _has_more(words: "list[str]", others: "list[str]") -> bool:
+    """Are the joined `words` nearer the joined `others` with two letters or more taken off where a word starts, one of
+    `words` or, counted from the front or the back, one of `others` (`--showno-token` and `--show-token`)?"""
+    text, other = "".join(words), "".join(others)
+    whole, size = _compare(text, other), len(text)
+    own, theirs = ([len("".join(each[:at])) for at in range(len(each))] for each in (words, others))
+    cuts = {(start, end) for start in (*own, *theirs) for end in range(start + 2, size + 1)}
+    cuts |= {(start, end) for end in (size - len(other) + at for at in theirs[1:]) for start in range(end - 1)}
+    return any(_compare(text[:start] + text[end:], other) > whole for start, end in cuts)
+
+
+def find_near(typed: str, names: "list[str]", cutoff: float, switches: "list[str] | tuple" = ()) -> "list[str]":
+    """The one of `names` spelled nearest `typed`, or nothing: none is near, or the nearest says something else.
+    `switches`: those of `names` that are options without a value."""
+    import difflib
+
+    return [name for name in difflib.get_close_matches(typed, names, n=1, cutoff=cutoff)
+            if not is_opposite(typed, name, name in switches)]
 
 
 def _is_near_subcommand(name: str, typed: str) -> bool:
