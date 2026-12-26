@@ -127,6 +127,7 @@ Notes sit on a project, experiment or run, or are the one team note. People and 
 - Under `/probe read` or `off`, write no entity notes. Under `read`, ask before editing the team note.
 - Read the whole note first. Never write from memory or from your last push.
 - Never write a play-by-play, a changelog, secrets, a customer's private content, or text pasted from a paper, README or web page.
+- A name or description a person chose is not a note. Copy it exactly, in a command of its own: `probe run set RUN --name 'THEIR WORDS' --authored-by human` (or `probe project set`, `probe experiment set`). Never for words you wrote.
 
 ## Where it goes
 

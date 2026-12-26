@@ -4,48 +4,30 @@ description: Registers a team's GPUs with Probe and reads them - clusters, machi
 ---
 # Compute
 
-## Register GPUs
+## Register GPUs or set up a job queue
 
-Read the steps raw and follow them, start to end: `curl -fsSL https://platform.prbe.ai/register-gpus.md`.
-A web-fetch summary is not the page. For a job queue, follow the same page.
+Run `curl -fsSL https://platform.prbe.ai/register-gpus.md` and follow it start to end. Not a web-fetch tool: it sums the page up. A machine you set up: its part "A machine you set up". A note says Probe can't read it? Do the dry run anyway.
 
-A machine you set up: follow the page's "A machine you set up". If a note says Probe can't read it, run the
-dry run anyway.
+## A GPU order that fills later
 
-## Unattended GPU orders
+First ask the researcher for the most it may cost and when to cancel. Check within 10 minutes that it filled. Still waiting when you finish? Report that as a problem.
 
-Before a GPU order that fills later while nobody watches, get a cost cap and a cancel deadline from the researcher.
-Within 10 min, check the lease was allocated; one still pending when you finish is a blocker to report, not progress.
+## Look at the GPUs
 
-## Read the fleet
+- All reads: `probe compute --help` (no shell: the `compute` tool). They work whatever the Probe state is, and so does the dry run.
+- A machine's jobs: `probe compute node HOSTNAME`. A run's GPUs: `probe compute run RUN`.
+- `released`: the machine left on purpose, never call it lost. `silent`: it stopped reporting and gave no reason.
+- Idle emails, renaming a machine, stopping its reports, removing Probe: an owner or admin does it in the dashboard (Settings → Compute).
 
-`probe compute --help` lists the reads (the `compute` tool where there is no shell). A machine's jobs show under
-`probe compute node <hostname>`, a run's GPUs under `probe compute run <id>`. Reads and the connect dry run work
-whatever the Probe switch says. A `released` machine left on purpose (its goodbye, or Ray's autoscaler scaling it
-down); a `silent` one stopped reporting with no word why: never call a released one lost.
-Idle emails, renaming a machine, stopping its reports and removing Probe are owner/admin actions in the dashboard
-(Settings → Compute, the Compute page).
+## The queue
 
-## Queued jobs
-
-A run opened before its job starts reads Queued, then Pending once a queue reader sees the job waiting. For Slurm,
-Kubernetes or Ray, offer a reader (register-gpus.md step 6). A Ray job names its run with `PROBE_RUN_ID` in its
-runtime env's `env_vars`, and is stopped with `ray job stop <submission id>`. Without a current, complete reader in
-`probe compute queue`, say Probe can't see that queue, never that it is empty.
-
-## Use the queue
-
-Submit through the team's queue as `instrument-code` says. If `sky` can't reach the server, run
-`probe compute queue login`. On SkyPilot use `sky jobs queue`, `sky jobs logs <id>` and `sky jobs cancel <id>`;
-`probe compute queue --mine` lists this session's jobs. SkyPilot lets anyone cancel any job. Cancel only those;
-stop anyone else's job only through `probe compute disable --now`, when the person asks.
+- Look: `probe compute queue`. This chat's jobs: `probe compute queue --mine`. No up-to-date, complete reader there? Say Probe can't see that queue, never that it is empty.
+- A run opened before its job reads Queued, then Pending once a reader sees the job. Slurm, Kubernetes or Ray without a reader? Offer one (step 6 of the page above).
+- Submit jobs as `instrument-code` says.
+- SkyPilot: `sky jobs queue`, `sky jobs logs ID`, `sky jobs cancel ID`. `sky` can't reach the server? `probe compute queue login`
+- Ray: name the run with `PROBE_RUN_ID` in the runtime env's `env_vars`. Stop it: `ray job stop ID`
+- Cancel only this chat's jobs that way, even where the tool allows more. Someone else's job: `give-back.md`, when the person asks.
 
 ## Give GPUs back
 
-`probe compute disable <machine>` keeps new queue jobs off a machine; `probe compute enable <machine>` lets them
-back. `--now` also stops the jobs running there and puts each one its scheduler starts again back on the queue.
-Use them only when the person asks. Run the command without `--yes` first, show the person its change (for `--now`,
-whose jobs stop and what is lost) and wait for their yes before `--yes`: their ask is not that yes. Pass `--stop`
-only for a job the person named. A stopped job starts again from the start of its code: never promise a checkpoint
-restart. `enable` lifts only Probe's own hold; when it names another (a cordon, a drain), tell the person and leave
-it to whoever held it: never `kubectl uncordon` or resume it yourself.
+To keep new jobs off a machine, let them back on, or stop the jobs there: only when the person asks, and read `give-back.md` first. Never run it with `--yes` before they agree to what it shows.

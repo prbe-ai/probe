@@ -1,12 +1,13 @@
-# inspect-rl-runs: every read, on every surface
+# Every read, as an MCP view, a CLI command and an SDK method
 
-MCP: the `samples` tool, or the `episodes` tool for what only RL training has (episodes, live rollouts, weights);
-`view=` the read. CLI: a `probe` command, most in its `samples` or `episodes` group (`--json` prints the
-server's answer). SDK: a `Client` method. Arguments use the ladder's names everywhere: `run`, `step`, `split`,
-`task`, `episode` (the key), `rollout` (a running rollout's `attempt_id`, from `live`), `sample` (its `sample_id`),
-`turns` (`"a-b"`, `b` excluded). A view missing an argument it needs says which. Every read whose row below names
-`split` takes eval samples too (`split` `eval`); without it `episodes` views `list` and `step_tasks` read every
-split, most others train. `task`'s totals are train only.
+- MCP: the `samples` tool with `view=` the read. Episodes, live rollouts and weights: the `episodes` tool.
+- CLI: a `probe` command. `--json` prints the server's answer.
+- SDK: a method of `Client`.
+- Names are the same everywhere: `run`, `step`, `split`, `task`, `episode` (its key), `rollout` (a running rollout's `attempt_id`, from `live`), `sample` (its `sample_id`), `turns` (`"a-b"`, `b` left out).
+- `split`: every read whose row names it takes `split` `eval`. Without it, `episodes` views `list` and `step_tasks` read every split, and the others read train (`list` and `task_samples` read eval on a run with no train samples).
+- `task`'s totals are always train. A task's eval totals: `tasks` with `split` `eval` and `task`. Its eval samples: `task_samples`. Its eval reward by step: `curve`.
+- An RL run has an Episodes tab. Any other run that saves samples has a Samples tab.
+- This install lacks a read? Use `show` on the whole sample and `logs`.
 
 | Read | MCP view (arguments): the `samples` tool unless it says `episodes` | CLI | SDK |
 |---|---|---|---|
@@ -40,3 +41,24 @@ split, most others train. `task`'s totals are train only.
 | Many samples for code | none: use the CLI or SDK | `probe samples export RUN --out FILE --step N` writes every page; a file write, so the daemon profile runs it only when the researcher directs it; never `--register-dataset` unasked | `export_samples(run_id, step=)`: one page, follow `next_cursor` to the end |
 | Run metrics (the training curves) | the `metrics` tool, `mode="series"` (`run_ids` as run UUIDs, `keys` from the page's `visible_metrics`) | `probe metrics wide RUN --key KEY` | `get_metrics_wide(run_id, key=[...])` |
 | The run's metric keys (when the page names none) | the `entity` tool, `view="metrics"` (`refs` the run) | `probe run series RUN` | `run_series(run_id)` |
+
+## What is open on the dashboard
+
+- `selection.step`, `selection.episode` (its key) and `selection.branches` (the open rollout's samples, root first: "this rollout") say what is open.
+- `selection.page_view` is the list on screen: its rows, and the `query` that listed them ("these").
+- Nothing open? Take the run, step and episode from the question, or find them with `failures`, `list`, or `episodes` view `list` with `step="all"` (newest first).
+
+**Why did these fail, or stop?** (the list on screen)
+
+1. Read the same list with `page_view.query`: `episodes` view `step_tasks` when `page_view.list` is `ranking` or `tasks`, `episodes` view `list` when it is `ranking_task` or `episodes`. It gives the rows and how many the query matches. A `list` with no filter gives no count: use `stats`.
+2. An episode row's `reason` is why it ended that way. For a task row, read its episodes: `episodes` view `list` with the same query and its `task_key` as `task`. Open a few and run `verdict` on a sample of each.
+
+Name every row (past ten: the first ten and how many more), how many the query matched, and the cause those episodes show, or that none is recorded. `failures` covers the whole step, not this list: give it apart.
+
+## Epochs, times and per-rollout metrics
+
+- `data_epoch`, and a trend's `at` when `trend_axis` is `epoch`, count from 0. For eval it is the epoch that trained the weights. No epoch? The trainer sent none: use steps.
+- `timestamp` is the trainer's own clock, if it sent one.
+- Run metrics and `points` (per rollout) are stored apart. No rows from `metric_points` does not mean the run lacks the metric.
+- `grep` misses transcripts saved apart from the row.
+- `episodes` view `list` mixes splits unless you pass one: say which split each row is.

@@ -2,61 +2,26 @@
 name: audit-team-note
 description: Periodic team note audit - should be used in conjunction with edit-notes skill
 ---
-The team note is injected into every session on every machine, so a stale claim taxes the whole team, and a note past its render budget reaches NOBODY at all.
+# Check the team note
 
-Edit the note the way the `edit-notes` skill says. Run this audit in a subagent or another async mechanism when you can, never inline with the user's main work, and only from a session a user can interact with, not a headless one.
+Every chat on every computer reads the team note, and a note over its size limit reaches nobody. Edit it the way `edit-notes` says.
 
-## Triggers & Instructions
+Run this in a subagent or in the background, never in the way of the user's work. The notice in the note tells you to do it yourself first? Then do. Only from a chat a person can answer.
 
-- **Over its render budget** - the truth pass AND the tightening.
-- **Overdue but inside its budget** - nobody has audited it in a week
-    (`PROBE_NOTES_AUDIT_INTERVAL_DAYS`, 7 by default; 0 turns the weekly half
-    off). The truth pass only; leave the length alone. A note with no stamp, or
-    a malformed or future-dated one, counts as overdue.
-- **No dispatch line** (someone asked you directly) - the truth pass only,
-    unless the health file puts the block at or over 80% of its budget. Guessing
-    "both" is the expensive wrong answer.
+## What to do
 
-If deletion is disabled, `edit-notes` says what to do.
+- Told it is over its limit: remove what is false or old, and shorten it.
+- Told it is overdue (not checked for a week, or its date is missing or wrong): remove what is false or old. Leave the length alone.
+- Someone just asked you: the same as overdue. Shorten it too only if `health.json` says it is at 80% of its limit or more.
+- Told that deleting is turned off: correct claims where they stand and delete nothing.
 
-## Local File Copy
+## Steps
 
-`probe notes sync` reconciles with the server and its JSON `document` field IS
-the file: ONE local copy per machine, shared by every agent on it. Never edit
-the rendered block inside `CLAUDE.md` / `AGENTS.md`: it is overwritten on every
-sync and reaches nobody.
+1. `probe notes sync`. Its `document` is the file to edit, the one copy on this computer. Never edit the copy inside `CLAUDE.md` or `AGENTS.md`.
+2. Read the first line: `<!-- audited 2026-09-03 -->`. Today's date? Another chat is on it: stop. Otherwise set it to today (`date -I`; add the line if missing) and save.
+3. Check each claim against evidence and edit.
+4. Shortening? Aim for 10% under `available_bytes` in `health.json`, beside the file (it differs per agent app). Judge by its `block_bytes`, not by the file's length. Delete a whole SUPERSEDED region: its struck lines are already left out.
+5. `probe notes sync` again, then read the file: your edits and the date must still be there.
+6. Report what you deleted and the evidence, what you shortened, what you checked and kept, what you left alone, and the size before and after. "Nothing was old" is a fine result.
 
-## Note Claiming
-
-The stamp is a dated comment on the first line, exactly:
-
-    <!-- audited 2026-09-03 -->
-
-If it is TODAY's date, another session took this cycle - STOP. Otherwise set it
-to today (`date -I`; add the line if missing), save, and go on.
-
-It is best-effort, not a lock: two sessions can read the same expired stamp,
-and separate machines hold separate copies. `probe notes sync` merges
-concurrent work the way git does.
-
-## Size
-
-Over budget the render emits a POINTER instead of the note. `health.json`,
-beside the document, carries the real per-surface numbers - read it, never a
-remembered figure.
-
-- A superseded region's struck lines are ALREADY dropped from the block; only
-  its marker line still costs bytes. Deleting the whole region frees more than
-  deleting the struck text.
-- `block_bytes` measures the RENDERED block, not your prose. Judge your cuts
-  against it, not against the length of the file.
-
-Land about 10% under `available_bytes` (it differs per harness) so the next
-few appends do not re-break it.
-
-## Close
-
-Re-read the file to confirm your edits and the stamp survived the sync merge.
-Report what you deleted and the evidence, what you tightened, what you checked
-and kept, what you left alone, and the size before and after. No changes
-(nothing stale) is an ok result.
+The weekly check is `PROBE_NOTES_AUDIT_INTERVAL_DAYS` (7; 0 turns it off).

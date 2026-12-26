@@ -2,35 +2,41 @@
 name: overview-visuals
 description: Pick an experiment's tables and charts, or a project's tables; you name fields and runs, the server reads the numbers. Read before `probe visuals set`.
 ---
+Never type a number. You name what to show, and the server reads the values. An experiment's results tables and charts go here, in its Metrics center.
 
-Never type a number. Name what to show; the server reads the values. `probe visuals options` writes the experiment's (or project's) current list to a file (its `path`): edit it, then `probe visuals set` on the same one.
+1. `probe visuals options --experiment E` (or `--project P`) writes the current list to a file (its `path`).
+2. Edit that file:
 
-```json
-[{"id": "acc", "kind": "bar", "title": "Accuracy by learning rate",
-  "x": {"config": "lr"}, "group_reduce": "mean",
-  "measures": [{"source": "metric", "key": "eval/accuracy"}]}]
-```
+   ```json
+   [{"id": "acc", "kind": "bar", "title": "Accuracy by learning rate",
+     "x": {"config": "lr"}, "group_reduce": "mean",
+     "measures": [{"source": "metric", "key": "eval/accuracy"}]}]
+   ```
+3. `probe visuals set --experiment E` (or `--project P`): the same one as in step 1.
 
-- Copy keys, paths and run ids verbatim from `probe visuals options`.
-- A measure: `metric` (`key`, `reduce`: last, min, max, mean, sum, count), `summary` or `config` (`path`), or `run` (`field`: name, status).
-- `runs`: `"all"` or this entity's run ids. `sort` + `limit` keep the top N.
-- Save only useful comparisons. `[]` clears the list and leaves metric graphs in place.
+- Copy keys, paths and run ids exactly as `options` prints them.
+- A measure is a `metric` (`key`, `reduce`: last, min, max, mean, sum, count), a `summary` or `config` (`path`), or a `run` (`field`: name, status).
+- `runs`: `"all"` or a list of run ids. `sort` and `limit` keep the top N.
+- Save only comparisons that help. `[]` clears the list and leaves the metric charts.
 
-# Kinds
+## Kinds
 
-- `table`: a row per run, configs and scores (`columns`). Each row already shows its run's name (the Run column): never add a `run` `name` column.
-- `bar` / `stacked_bar`: one score across runs, a config or a dimension (`x`, `measures`).
+- `table`: a row per run, with configs and scores (`columns`). The run's name is always there: don't add it.
+- `bar`, `stacked_bar`: one score across runs, a config or a dimension (`x`, `measures`).
 - `scatter`: one value against another, a point per run (`x`, `y`).
-- `heatmap`: a sweep grid, two configs and a score per cell (`x`, `y`, `value`).
-- `box`: spread across seeds or repeats (`measure`, `group`).
-- `histogram`: how a score is distributed (`measure`, `over`).
+- `heatmap`: two configs and a score (`x`, `y`, `value`).
+- `box`: spread across seeds (`measure`, `group`).
+- `histogram`: how a score spreads (`measure`, `over`).
 - `parallel`: many configs and scores, a line per run (`axes`).
-- `metric_grid`: one run's scores keyed `{row}/{column}` (`rows`, `columns` with `label`, `value`), instead of a one-row table. The newest run unless `runs` names it; `group_reduce` folds several.
-- No `line`: the metric section already charts every metric over steps. One number or a summary is the page's job.
-- Use `write-pane` only when a pane clarifies the results.
+- `metric_grid`: one run's scores named `{row}/{column}` (`rows`, `columns` with `label`, `value`). Use it instead of a one-row table. It takes the newest run unless `runs` names one; `group_reduce` joins several.
+- No `line`: every metric over steps already has a chart. One number is the page's job.
+- A ratio or gap of two metrics over steps, on one run, is a saved view. It follows the run as it logs:
+  `probe views create RUN 'TITLE' --spec '{"op":"binary","fn":"div","left":{"op":"series","kind":"KIND","key":"reward/train"},"right":{"op":"series","kind":"KIND","key":"reward/eval"}}'`
+  Copy each `kind` and `key` from `probe run series RUN`. A gap is `"fn":"sub"`.
+- None fits? `write-pane`, only when a pane makes the results clearer.
 
-Every `table` and `metric_grid` has a readable `title` and a `description` of one or two short sentences (at most 600 characters), shown just below the title. Explain what the rows compare, what the measures mean, and the checkpoint or evaluation scope when known. Describe the table, without inventing results or typing numeric scores; the server supplies those. Add a description to existing captionless tables when updating their overview. For example: "Compare the recipes at their final dev checkpoint. Each row reports clean-row rate, reward, and fully judged rows."
+Every `table` and `metric_grid` needs a clear `title` and a `description` of 1-2 short sentences (at most 600 characters): what the rows compare, what the scores mean, and which checkpoint or eval. No results in it. Add one to old tables that lack it.
 
-# A project's tables
+## A project's tables
 
-`table` and `metric_grid` only: its runs side by side across experiments, metrics by `last`, `min` or `max`. At most 12 columns, 8 tables and 200 runs per table (`limit`; 50 if unset).
+Only `table` and `metric_grid`: runs side by side across experiments, metrics by `last`, `min` or `max`. At most 12 columns, 8 tables and 200 runs per table (`limit`; 50 if unset).

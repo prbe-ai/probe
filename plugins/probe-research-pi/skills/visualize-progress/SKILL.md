@@ -2,92 +2,19 @@
 name: visualize-progress
 description: Renders progress of the current project/work tracked in Probe - meant to be used to help the user visualize what is going on.
 ---
-# Visualize research progress
+# Show research progress
 
-## THE ONE RULE:
+Draw where the work stands. Read every fact from Probe now, never from memory.
 
-**Every line is a CLAIM that needs a READ**, never a memory of this session.
-Writes QUEUE: `probe outbox status` must be clean, or the run closed via
-`probe run end`, before a stage or count is stated as done.
+## Where to read
 
-## READS:
+- The team's work: the MCP's `browse`, and `entity(refs=[...], view=...)` for one item. Never guess a name.
+- Is Probe on: `probe session status`
+- Still being sent: `probe outbox status`. Call nothing done until it is empty or the run is closed (`probe run end`).
 
-Team data comes from the MCP - `browse` for what exists, `entity(refs=[...],
-view=...)` for one entity's interior. THIS MACHINE'S state has no MCP door and
-comes from the CLI - `probe session status` for tracking, `probe outbox
-status` for what has not landed yet.
+## Draw it
 
-## THE STATUS BLOCK:
-
-Render this first - the timeline cannot carry it. **Every line must be able to
-change what happens next; a line that cannot is not rendered.** Four lines is
-the ceiling and two is the usual render.
-
-```
-STATUS  ·  bird-sql-agentic-rl — RL fine-tuning for SQL agents
-  missing    last run has no snapshot ⚠ · 2 experiments have no summary
-  attention  <the sharpest live caveat from the notes, verbatim-short>
-```
-
-| line | render it | read it from |
-| --- | --- | --- |
-| `missing` | what SHOULD exist and does not - no question, no summary, a running run with no snapshot, an undelivered outbox | `browse` + the cards |
-| `attention` | the sharpest live caveat, one line. Omit rather than INVENT | the project card's notes excerpt - `view="notes"` for the whole document |
-| `tracking` | ONLY when it is not the quiet default - tracking OFF, or a run live. If OFF say so and render the rest ANYWAY | `probe session status` |
-| `tracked` | ONLY on the first render of a project - counts orient an arrival and are noise on a redraw | `browse`, and `view="summary"` for the Summary tab's text |
-| `code` | ONLY when actionable - a suggested repo waiting for confirm, or no code source at all. A commit count is trivia, and a repo is never GUESSED from prose | the project card's `code` block |
-
-Nothing to put on any line means nothing is wrong - just omit it from the
-rendering.
-
-Emit it inside a fence. The columns are the readability, and markdown outside
-a fence reflows them.
-
-
-## THE TIMELINE:
-
-Research steps (curate, train, evaluate) and tracking steps (question,
-snapshot, close, publish) take turns - a snapshot belongs BEFORE the run
-starts, not beside it. Draw them as ONE track, in the order they actually
-happen.
-
-| stage | done when | read it from |
-| --- | --- | --- |
-| project | it resolves | `browse`, or the project card |
-| question | `question` is non-null | experiment card, or a run's `reproduce` |
-| conclusion | `conclusion` is non-null | experiment card |
-| reuse check | the name resolves at the shared level | `entity(refs=["artifact:<name>"], view="versions")` |
-| snapshot | `env_ref` set **and** the record resolves | `reproduce` - `execution_record` in `missing` means NOT done |
-| inputs captured | `0 unavailable` | `probe snapshot-restore --verify-only` |
-| run open | status `running` | run card |
-| logging | `series` is non-empty | `handoff` |
-| in-run phase | which `span_types` have counts, which `series` prefixes exist | `handoff` |
-| outputs | `artifact_total` > 0 | `handoff` |
-| eval | an `eval/*` series or an eval span exists | `handoff` |
-| close | status is `completed` / `failed` / `crashed` / `canceled` | run card |
-| publish | the experiment has a version | experiment `versions` |
-
-Stages from the researcher's brief ("ablate the KL grid", "write it up") get
-drawn too, but only a table stage earns a `✓`.
-
-### Glyphs
-
-```
-✓  done, evidence under the label     ?  Probe has no signal - NOT "not done"
-▶  where the work is now              !  out of order or at risk - focus line says why
-○  ahead, not started
-```
-
-A missing snapshot on a run already training is `!`, not `○` - the moment has
-passed, it is not still coming.
-
-### Draw it
-
-A **13-column grid**: each cell is one marker plus twelve connectors, solid
-`━` behind the work and light `─` ahead. Under each marker its label, under
-that ONE evidence token, both up to 12 characters - real words (`question`,
-not `hypoth`), blank where there is nothing. Close with a focus line for the
-current stage.
+One fenced block. First what needs attention, then one line of stages in the order they happened.
 
 ```
 STATUS  ·  bird-sql-agentic-rl — RL fine-tuning for SQL agents
@@ -103,23 +30,39 @@ RESEARCH ARC  ·  bird-sql-agentic-rl / grpo-kl-sweep                     4 of 8
  NEXT  probe artifact add tunneling-sambar-254 ckpt-4000.pt --name ckpt
 ```
 
-**Wrap, never shrink.** Eight stages fill about 99 columns; when the next cell
-would overflow, end the track in `━━━→` and continue on a fresh block,
-repeating nothing. Never narrow a cell or drop a middle stage. Drop the
-evidence row when no stage has a token worth writing.
+- `✓` done · `▶` now · `○` not started · `?` Probe can't tell · `!` late or at risk: say why in the `▶` line. No snapshot on a run already training is `!`.
+- Each stage: one mark and twelve connectors, `━` behind, `─` ahead. Under it a label in real words, then one fact, up to 12 characters each. No facts at all? Drop that row.
+- Too long (about 8 stages)? End the line with `━━━→` and go on in a new block, repeating nothing. Never narrow or drop a stage.
 
-## CLOSE WITH ONE NEXT ACTION:
+## Status lines
 
-One command - the one that advances `▶`, not a menu. If what comes next is a
-DECISION, say so in one line and stop.
+At most four, usually two. Only what could change what happens next.
 
-**Redraw, do not narrate.** Redraw when a stage flips, before a launch, and at
-handoff. Work with no arc gets no drawing - fixing a data loader bug is a bug.
+- `missing`: what should exist and doesn't, like a question, a summary, a live run's snapshot, or unsent writes.
+- `attention`: the sharpest open warning in the project's notes, one line. None? Leave it out, never make one up.
+- `tracking`: only when Probe is off or a run is live. Off? Say so and draw the rest.
+- `tracked`: the counts, only the first time you draw a project.
+- `code`: only a suggested repo to confirm, or no code at all. Never guess a repo.
 
-## WHAT THIS IS NOT:
+## When a stage is done
 
-- **Not a write.** `track-work` records what it shows as missing.
-- **Not a report to file.** It goes in the session; a durable claim goes in
-    the notes (`probe notes checkout`, then `push`).
-- **Not a plan of record.** Brief-derived stages change as the work does -
-    when one turns out wrong, note it and redraw.
+- project: it is found (`browse`)
+- question, conclusion: filled in (experiment card, or a run's `reproduce`)
+- reuse check: `entity(refs=["artifact:NAME"], view="versions")` finds it at the shared level
+- snapshot: `env_ref` is set, and `missing` does not name `execution_record` (`reproduce`)
+- inputs captured: `0 unavailable` (`probe snapshot-restore RUN --verify-only`)
+- run open: status `running`. close: `completed`, `failed`, `crashed` or `canceled` (run card)
+- logging: `series` is not empty (`handoff`, as for the next three)
+- in-run phase: its `span_types` or `series` prefix has entries
+- outputs: `artifact_total` above 0
+- eval: an `eval/*` series or an eval span
+- publish: the experiment has a version (experiment `versions`)
+
+Draw the stages of the researcher's own plan too, but only the ones above get a `✓`. One turns out wrong? Say so and draw again.
+
+## End with one next step
+
+- `NEXT` is the one step that moves `▶` on. A decision comes next? Say so in one line and stop.
+- Draw again when a stage changes, before a launch and at handoff. Don't retell it in words. A small fix gets no drawing.
+- Show it in the chat only, never save it as a report.
+- Not a write: `track-work` records what is missing. What must last goes in the notes.

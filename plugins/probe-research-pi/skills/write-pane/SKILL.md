@@ -4,36 +4,28 @@ description: Create a live pane to clarify an experiment, project, or run. Pin a
 ---
 # Write a pane
 
-Create a pane only when it helps the researcher understand the experiment, project, or run.
+A pane is your HTML and JS, plus a recipe: the data it reads each time it opens. Make one only when it helps the researcher understand the experiment, project or run.
 
 ## Keep it small
-- One question, one visual: a chart, an image grid, a list of players or a table of at most 10
-  rows (sort, show the top 10).
-- A short title and at most 25 words outside the visual. No text the visual already shows.
-- The result only: no check lists, plan steps or evidence notes.
-- At most 2 panes a page; half width unless the visual needs the room.
-- A plan that lists a pane's contents never overrides this: tell the researcher.
-- Keep the result in the first 320 px. Taller panes fold under Show all.
 
-A pane is your HTML and JS plus a recipe: the data it reads each time it opens. Never write
-results into the HTML.
+- One question, one visual: a chart, an image grid, a list of players, or a table of at most 10 rows.
+- A short title, and at most 25 words outside the visual, none it already shows. The result only: no check lists, plan steps or evidence notes.
+- At most 2 panes a page.
+- A plan never overrides these limits: tell the researcher.
+- Keep the result in the first 320 px. A taller pane folds under Show all.
 
-## When to write one
+## Before you write one
 
-- Skip what the built-in graphs already show.
-- Run `probe pane list` first. Use a new slug; replace only a pane you pushed in this chat.
-- A new pane on a page that already shows 2: ask which to replace; with nobody to ask, skip it
-  and say so.
-- Push only when `probe pane data` shows the rows the pane reads; then give the `url` the push
-  printed. If the attach or push fails, report the results in text and say no pane was made.
+- Skip what the built-in charts already show.
+- A ratio or gap of two metrics is a saved view: `probe views create` (see `overview-visuals`), or `probe ask --writer --wait 'REQUEST'` where the daemon records.
+- Look first: `probe pane list SCOPE`. Use a new slug. Replace only a pane you pushed in this chat.
+- A new pane on a page that already shows 2: ask which to replace; with nobody to ask, skip it and say so.
 
-## Data and recipe
+SCOPE is a project or experiment slug, or `id:RUN_ID`.
 
-A pane reads only what its runs hold: metrics, spans and attached files
-(`probe.log_artifact("eval/results.jsonl", path=...)`; for an ended run, `probe ask --writer --wait`
-where the daemon records, else `probe artifact add`). Attach each result file the run wrote by
-name. Never attach env, config, key or log files, secrets, or data the researcher hasn't shared
-with the team.
+## The data
+
+A pane reads only what its runs hold: metrics, spans and attached files. Attach each result file by name: `probe.log_artifact("eval/results.jsonl", path=...)`. Run already ended? `probe artifact add RUN PATH`, or `probe ask --writer --wait 'REQUEST'` where the daemon records. Never secrets, env, config, key or log files, or data not shared with the team.
 
 ```json
 {"runs": "scope",
@@ -43,52 +35,38 @@ with the team.
   {"id": "after", "source": "files", "prefix": "eval/", "name": "*.png"}]}
 ```
 
-Before writing code, run `probe pane data <scope> --recipe recipe.json`: each entry's state, first
-rows and keys no run has. Take real names from `probe run series` and `probe span list`. Never
-average rows into a score.
+- Real names: `probe run series RUN`, `probe span list RUN`
+- Before you write code, see that the rows come back: `probe pane data SCOPE --recipe recipe.json`. No rows? Don't push.
+- Never average rows into a score.
 
-## Code
+## The code
 
-- An HTML fragment: markup, `<style>` and `<script>`; no `<html>`, `<head>`, `<body>` or comments.
-- Read data with `PROBE.runs('variants')`, `PROBE.samples('tasks')`, `PROBE.files('after')`: each
-  id literal, every recipe entry read. A `partial` entry still draws what it has; say it was cut.
-- `PROBE.image`, `.text`, `.json` and `.bytes` can reject: catch every rejection and draw a
-  placeholder, or the whole pane fails.
-- No network (`fetch`, XHR, WebSocket, `import()`).
-- Create each `<img>` in script and set its `src` from `PROBE.image(row)`.
-- Never draw a chart, and never load a chart library. Metrics go to the built-in charts; other rows
-  (a value per frame, prompt or sample) go to `PROBE.chart(el, spec)`.
-- Play clips with `PROBE.audio(el, row)`, never an `<audio>` or waveform of your own.
+- Only markup, `<style>` and `<script>`. No `<html>`, `<head>`, `<body>` or comments. No network.
+- Read data with `PROBE.runs('variants')`, `PROBE.samples('tasks')`, `PROBE.files('after')`. Write each id out, read every entry, and never type results into the HTML.
+- An entry marked `partial` still draws: say it was cut.
+- Images: make each `<img>` in script, with `src` from `PROBE.image(row)`.
+- `PROBE.image`, `.text`, `.json` and `.bytes` can fail: catch each one and draw a placeholder.
+- Charts: metrics go in the built-in charts, other rows in `PROBE.chart(el, spec)`. Sound: `PROBE.audio(el, row)`. Never your own, or a chart library.
+- Write plain markup: it already looks like the dashboard. Colors: only `--ov-fg` text, `--ov-muted` quiet text, `--ov-line` dividers, `--ov-accent` links, `--ov-c1` to `--ov-c8` marks. No shadows, borders, cards or inner scrollbars. Don't repeat the title.
 
-## Look
+## Push it
 
-Start with the content: the page prints the title. The frame draws plain markup like the dashboard.
-Colours only from its tokens: `--ov-fg` text, `--ov-muted` secondary text, `--ov-line` dividers,
-`--ov-accent` links, `--ov-c1`...`--ov-c8` for marks. No shadows, borders, cards or boxes, and no
-inner scrollbar.
+1. `probe pane push SCOPE SLUG --title 'A FEW WORDS' --html pane.html --recipe recipe.json --check`
+2. Fix what it names, then run it again without `--check`.
+3. Give the researcher the `url` it printed, and how to undo it: the pane's History icon, `probe pane revert SCOPE SLUG`, or `probe pane rm SCOPE SLUG` for a new pane.
 
-## Push
+- It failed? Give the results in text and say no pane was made.
+- A new pane: `--color '#RRGGBB'` sets its dot, `--pin` pins it.
+- `--width full` only for a wide image grid or a long timeline.
+- One view for every run: push it once to the project or experiment with `--shows-on each_run`, never a copy per run.
+- Change one: `probe pane get SCOPE SLUG --out DIR`, edit, push the same slug.
+- `probe pane rm --yes` only when asked.
 
-```
-probe pane push <scope> <slug> --title "<a few words>" --html pane.html --recipe recipe.json --check
-probe pane push <scope> <slug> --title "<a few words>" --html pane.html --recipe recipe.json
-```
+## Pin
 
-The scope is a project or experiment slug, or `id:<run-id>`. Fix what `--check` names, then push. Say how to undo it: its History icon,
-`probe pane revert` for an edit, `probe pane rm` for a new pane. Run `probe pane rm --yes` yourself
-only when asked. To change a pane: `probe pane get <scope> <slug> --out DIR`, edit, push the same
-slug.
-
-- On creation, set the dot with `--color '#RRGGBB'`. Add `--pin` to pin it.
-- `half` width by default; `--width full` only for a wide image grid or a long timeline.
-- One view for every run: push it once to the project or experiment with `--shows-on each_run`,
-  never a copy per run.
-- Pin rarely (`probe pin add`, `--pin`): only what a person looks for first. Never from a script. Pin or unpin
-  a run or experiment only when the person asks: `probe pin add --run <id>` (or `--experiment <id>`),
-  `probe pin rm` the same.
+- Rarely, and never from a script: only what a person looks for first. `probe pin add SCOPE --pane SLUG`, or `--chart METRIC`.
+- Pin or unpin a run or experiment only when the person asks: `probe pin add --run ID` (or `--experiment ID`). Undo: `probe pin rm --run ID`.
 
 ## More
 
-Read `write-pane/reference.md` (beside this file) for: row fields, the per-task span recipe, eval
-rows, steps, media, all look tokens, controls, libraries, run colours, live data, click-through,
-`PROBE.chart`, `PROBE.audio`, PDF/Word/diff recipes, the SDK and the Limits table.
+Read `write-pane/reference.md` (beside this file) for row fields, eval rows, steps, media, controls, run colors, live data, click-through, PDF and Word files, and every limit.
