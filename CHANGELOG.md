@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1003.0
+
+- **Ctrl-C ends a training script as an interrupt again.** A script stopped with Ctrl-C while Probe recorded it exited
+  with code 1, as if it had failed, so a shell loop or a scheduler carried on or reported an error. It now ends the way
+  Python ends any interrupted script (130 in a shell). The run was always recorded as canceled.
+- **Probe reports a coding agent whose hooks it refuses.** When Probe refuses at least 10 of an agent's hook calls
+  in an hour, and at least 1 in 10 of them, it sends one health report naming the agent and how many. Before, only
+  `probe doctor` on that machine showed it, so an agent Probe did not recognise could go unrecorded for days.
+- **The programs behind a refused hook stay on your computer.** Health reports and debug logs carried recent lines of
+  the Probe service's log, and the line about a refused hook named the programs that sent it. Those names are now
+  taken out first.
+- **An automatic health report leaves out a chat with reports turned off that opened while it was being made.** Its
+  id could be in the report's list of open chats.
+
+### Fixed
+
+- **A second sign-in no longer stops your running jobs.** `probe login --context <name>` for the same person and team
+  replaced this computer's key, and jobs started from your other contexts stopped sending. Those contexts now get
+  the new key at once, and what was waiting is sent.
+- **Signing out of one context leaves the others signed in.** The key is revoked when the last context using it
+  signs out.
+- **`probe status` says when your sign-in no longer works**, instead of "signed in".
+- **`probe client check` leaves nothing in your own queue**, so a later `probe uninstall` is not held up by it.
+- `probe token create --no-browser` and `probe team-key create --no-browser` no longer say they open a browser.
+- `probe capture off --help` says that this computer's key stays.
+
 ## 0.1002.0
 
 - **`probe ask` waits for its answer when no person is at the chat.** In `claude -p` (and, on Linux, the same mode of
