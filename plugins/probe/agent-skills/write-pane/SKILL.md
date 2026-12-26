@@ -4,7 +4,7 @@ description: Create a live pane to clarify an experiment, project, or run. Pin a
 ---
 # Write a pane
 
-A pane is your HTML and JS, plus a recipe: the data it reads each time it opens. Make one only when it helps the researcher understand the experiment, project or run.
+A pane is HTML and JS plus a recipe: the data it reads on each open. Make one only to help the researcher.
 
 ## Keep it small
 
@@ -12,7 +12,7 @@ A pane is your HTML and JS, plus a recipe: the data it reads each time it opens.
 - A short title, and at most 25 words outside the visual, none it already shows. The result only: no check lists, plan steps or evidence notes.
 - At most 2 panes a page.
 - A plan never overrides these limits: tell the researcher.
-- Keep the result in the first 320 px. A taller pane folds under Show all.
+- Keep the result in the first 320 px: the rest folds under Show all.
 
 ## Before you write one
 
@@ -52,7 +52,7 @@ A pane reads only what its runs hold: metrics, spans and attached files. Attach 
 ## Push it
 
 1. `probe pane push SCOPE SLUG --title 'A FEW WORDS' --html pane.html --recipe recipe.json --check`
-2. Fix what it names, then run it again without `--check`.
+2. Fix what it names, then run again without `--check`.
 3. Give the researcher the `url` it printed, and how to undo it: the pane's History icon, `probe pane revert SCOPE SLUG`, or `probe pane delete SCOPE SLUG` for a new pane.
 
 - It failed? Give the results in text and say no pane was made.
@@ -64,7 +64,7 @@ A pane reads only what its runs hold: metrics, spans and attached files. Attach 
 
 ## Pin
 
-- Rarely, and never from a script: only what a person looks for first. `probe pin add SCOPE --pane SLUG`, or `--chart METRIC`.
+- Rarely, and never from a script: only what a person looks for first. `probe pin add SCOPE --pane SLUG`, or `--chart METRIC`. Undo: `probe pin remove SCOPE PIN_ID` (ids: `probe pin list SCOPE`).
 - Pin or unpin a run or experiment only when the person asks: `probe pin add --run ID` (or `--experiment ID`). Undo: `probe pin remove`, same option.
 
 ## More
