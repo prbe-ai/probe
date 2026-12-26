@@ -1576,7 +1576,7 @@ NO_VALUE_OPTIONS = frozenset({
     "--no-capture-outputs", "--no-color", "--no-env", "--no-expand", "--no-files", "--no-gpu",
     "--no-include-unresolved", "--no-plugin", "--no-preview", "--no-tracking", "--no-transcripts",
     "--no-upload", "--no-verify", "--no-visuals", "--no-wait", "--not-produced", "--offline", "--offer-queue",
-    "--once", "--open", "--overlay", "--parallel", "--peek", "--pending", "--pending-only", "--pin",
+    "--once", "--overlay", "--parallel", "--peek", "--pending", "--pending-only", "--pin",
     "--plugin", "--preview", "--print", "--probe-remote", "--produced", "--project-from-env", "--publish",
     "--pull-only", "--push-only", "--quiet", "--raw", "--readme-embed", "--recommended",
     "--recursive", "--reference", "--refresh", "--reinstall", "--replace", "--retry-dead",
@@ -1789,6 +1789,11 @@ _OLD_BARE_IDS = {
     "version list": [],
 }
 _REMOVED_NAMES = {
+    "access-group add": "`probe access-group add` was removed: a team owner or admin does this in the dashboard, under Settings > Team > Groups (Edit)",
+    "access-group create": "`probe access-group create` was removed: a team owner or admin does this in the dashboard, under Settings > Team > Groups (New group)",
+    "access-group delete": "`probe access-group delete` was removed: a team owner or admin does this in the dashboard, under Settings > Team > Groups (Remove)",
+    "access-group remove": "`probe access-group remove` was removed: a team owner or admin does this in the dashboard, under Settings > Team > Groups (Edit)",
+    "access-group rename": "`probe access-group rename` was removed: a team owner or admin does this in the dashboard, under Settings > Team > Groups (Edit)",
     "artifact set": "`probe artifact set` was removed: notes on files were removed; say what a file is in its run's notes (`probe notes append --run RUN --text ...`)",
     "companion feedback": "`probe companion feedback` was removed. Tell the daemon what to fix, from the chat it records: `probe ask --writer 'WHAT TO FIX'`.",
     "companion report": "`probe companion report` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
@@ -1807,6 +1812,7 @@ _REMOVED_NAMES = {
     "views rename": "`probe views rename` was removed: use `probe metrics view update ID --name NAME`",
     "wandb import-hosted": "`probe wandb import-hosted` was removed: W&B runs come in through the import. Run `probe import review --wandb-project ENTITY/PROJECT`, then `probe import start <id>` with the id it answers.",
     "wandb import-local": "`probe wandb import-local` was removed: W&B runs come in through the import. Run `probe import review --wandb-folder FOLDER`, then `probe import start <id>` with the id it answers.",
+    "workspace writers set": "`probe workspace writers set` was removed: a team owner or admin does this in the dashboard, under Settings > Workspaces (the workspace's settings icon, then Permissions)",
 }
 # END OLD_NAMES
 
@@ -2156,9 +2162,8 @@ def daemon_allows_agent(matched: str) -> bool:
 DAEMON_PROFILE_ALLOWED = _COMMAND_SETS["agent_allowed"]
 
 #: Workspace changes the main agent runs in the daemon profile only with `--directed` (the
-#: person asked): `delete` (an empty workspace) and `writers set` (who may write). Still
-#: plumbing, so `off` and `read` keep running them.
-DAEMON_PROFILE_DIRECTED = frozenset({"workspace delete", "workspace writers set"})
+#: person asked): `delete` (an empty workspace). Still plumbing, so `off` and `read` keep running them.
+DAEMON_PROFILE_DIRECTED = frozenset({"workspace delete"})
 #: ...and admitted ones these flags make such a change: `use --clear` leaves creates with no
 #: workspace (`workspace_required` on a team with several, the daemon's filing too), and `limit`
 #: with `--team`, `--team-items` or a workspace sets or clears what Probe reads on this computer.
@@ -2690,7 +2695,7 @@ UPKEEP_FLAG_RULES = {
     "import cancel": ("<job_id> --json", ""),
     "example status": ("--json", ""),
     "example keep": ("--json", ""),
-    "example delete": ("--json", ""),
+    "example delete": ("--yes -y --json", ""),
     "wandb login": ("--json", ""),
     "wandb discover": ("<root> --json", ""),
     "wandb find": ("--folder --json", ""),
@@ -2729,7 +2734,7 @@ PROBE_UPKEEP = {
     "capture off": {"--agent": 1, "--json": 0, "--yes": 0, "-y": 0},
     "capture on": {"--agent": 1, "--json": 0, "--no-browser": 0, "--yes": 0, "-y": 0},
     "doctor": {"--bundle": 0, "--fix": 0, "--force": 0, "--json": 0, "--out": 1, "--send": 0},
-    "example delete": {"--json": 0},
+    "example delete": {"--json": 0, "--yes": 0, "-y": 0},
     "example keep": {"--json": 0},
     "example status": {"--json": 0},
     "import cancel": {"--json": 0, "<arguments>": 1},
@@ -4048,12 +4053,7 @@ _CLOSEST_IN_DAEMON_CHAT = {
     'search': 'ask',
 }
 _COMMAND_WORDS = {
-    'access-group add': (2, 2),
-    'access-group create': (1, 1),
-    'access-group delete': (1, 1),
     'access-group list': (0, 0),
-    'access-group remove': (2, 2),
-    'access-group rename': (),
     'agent-rules refresh': None,
     'approvals': (0, 1),
     'artifact add': (0, 2),
@@ -4406,7 +4406,6 @@ _COMMAND_WORDS = {
     'workspace rename': (),
     'workspace set': (),
     'workspace use': (0, 1),
-    'workspace writers set': (1, 1),
     'workspace writers show': (1, 1),
 }
 # END HOOK_TABLES
