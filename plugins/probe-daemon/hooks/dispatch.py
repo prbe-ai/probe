@@ -315,10 +315,18 @@ def matches(matcher, tool: str) -> bool:
 def payload_session(payload: bytes) -> str:
     """The event's own session id: the one `session_id` value in its raw JSON (every lane's
     payload carries it in Claude Code's shape; Kimi's and Cursor's are put in it before they get
-    here), read without parsing. "" when there is none or more than one (a tool's output may
-    hold a `session_id` of its own): never a guess."""
+    here), read without parsing unless there is more than one (a tool's output may hold a
+    `session_id` of its own): then the event's own is parsed out, never guessed. "" when it has none."""
     values = string_values(payload, _SESSION_KEY) if payload else set()
-    return _safe_id(next(iter(values))) if len(values) == 1 else ""
+    if len(values) < 2:
+        return _safe_id(next(iter(values), ""))
+    import json
+
+    try:
+        own = json.loads(payload).get("session_id")
+    except (ValueError, AttributeError):
+        return ""
+    return _safe_id(own) if isinstance(own, str) else ""
 
 
 def reads_waiting(payload: bytes = b"", env=None) -> bool:
