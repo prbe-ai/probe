@@ -27,7 +27,7 @@ import { join } from "node:path";
 
 import { getTokenFingerprint, loadMachineKey } from "./machineKey.js";
 import { readActiveProbeContext } from "./mcpAuth.js";
-import { HOSTED_API_URLS } from "./mcpServer.js";
+import { isSameServer } from "./mcpServer.js";
 import { pluginDir, SOURCE_ID, tokenFile, TOKEN_ENV, type PathEnv } from "./paths.js";
 import { SIGN_IN_HINT } from "./signInHint.js";
 
@@ -70,29 +70,6 @@ function readJsonObject(path: string): Record<string, unknown> {
   } catch {
     return {};
   }
-}
-
-/** `tap/config.py` `normalize_server`: no trailing slash, scheme and host lower case, https's `:443` dropped. */
-export function normalizeServer(url: string | null | undefined): string {
-  const text = (url ?? "").trim().replace(/\/+$/, "");
-  const parts = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(text);
-  if (!parts || !parts[2]) return text;
-  const scheme = parts[1].toLowerCase();
-  const at = parts[2].lastIndexOf("@");
-  const userinfo = at >= 0 ? parts[2].slice(0, at + 1) : "";
-  let hostport = parts[2].slice(at + 1).toLowerCase();
-  if (scheme === "https" && hostport.endsWith(":443")) hostport = hostport.slice(0, -":443".length);
-  const query = parts[4] ? `?${parts[4]}` : "";
-  const fragment = parts[5] ? `#${parts[5]}` : "";
-  return `${scheme}://${userinfo}${hostport}${parts[3].replace(/\/+$/, "")}${query}${fragment}`;
-}
-
-/** `tap/config.py` `is_same_server`: equal as normalized, or both the hosted API under any of its names. */
-export function isSameServer(first: string | null | undefined, second: string | null | undefined): boolean {
-  const a = normalizeServer(first);
-  const b = normalizeServer(second);
-  const hosted = HOSTED_API_URLS as readonly string[];
-  return a === b || (hosted.includes(a) && hosted.includes(b));
 }
 
 /** `tap/config.py` `api_base_url`: env > the pair-time host (beside the plugin's own `.token` only) > CLI config. */

@@ -9,7 +9,8 @@
 # Resolution matches sdk/settings/machine_key.get_mcp_key: PROBE_MCP_TOKEN first, then
 # the machine key (`token`, only when the context marks it: `token_kind` "machine" and
 # `token_sha256` its fingerprint; on a shared home, this computer's key slot, F1 D22), then
-# the legacy `mcp_token`. Every answer with a key carries this computer's `X-Probe-Device`. Every answer carries
+# the legacy `mcp_token`, unless it was saved for another server than the context names now
+# (`machine_slot.drop_moved_mcp_token`). Every answer with a key carries this computer's `X-Probe-Device`. Every answer carries
 # `X-Probe-Key-Limit: read`, so the machine key reads only (the hosted MCP forwards the
 # limit to the API) and is never sent bare. A plain `token` (no mark) is never read: it
 # can write. Claude Code strips credential-named
@@ -242,12 +243,22 @@ if "machines" in data or "token_device" in data:
         data = slots.pick_machine_credentials(data, device or None)
     except Exception:
         data = {k: v for k, v in data.items() if k not in ("token", "machines")}
+# Never a read-only token a person saved for another server than this context names now.
+moved = False
+if "mcp_token_person" in data:
+    held = data.get("mcp_token")
+    try:
+        data = load("_machine_slot").drop_moved_mcp_token(data)
+    except Exception:
+        data = {k: v for k, v in data.items() if k != "mcp_token"}
+    moved = bool(held) and not data.get("mcp_token")
 # The machine key (marked, fingerprint matching) first, else the legacy mcp_token.
 token = data.get("token") if isinstance(data.get("token"), str) else ""
 token = token.strip()
 is_machine = bool(token) and data.get("token_kind") == "machine" and data.get("token_sha256") == (
     hashlib.sha256(token.encode("utf-8")).hexdigest()[:16])
-print(token if is_machine else (data.get("mcp_token") or ""))
+key = token if is_machine else (data.get("mcp_token") or "")
+print(key)
 # Line two: the workspace limit, "<id> <team_items>", or nothing (whole team).
 anchor = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
 if anchor.get("limit") is True:
@@ -257,9 +268,10 @@ if anchor.get("limit") is True:
 else:
     print("")
 # Line three: this computer'"'"'s machine id, or nothing. Line four: "elsewhere" when the
-# context holds only another computer'"'"'s key (this one is not signed in, D24).
+# context holds only another computer'"'"'s key (this one is not signed in, D24), "moved" when
+# its only key was saved for another server.
 print(device)
-print("elsewhere" if elsewhere else "")
+print("elsewhere" if elsewhere else "moved" if moved and not key else "")
 ' "$CONFIG" "$HOOKS_DIR" 2>/dev/null) || out=""
     # Split with the shell alone: this path must need nothing but an interpreter.
     stored_limit=""
@@ -314,6 +326,11 @@ fi
 # the sign-in hint, so Claude Code shows "Failed to connect", never an OAuth page.
 if [ "$SIGN_IN_HERE" = "elsewhere" ]; then
   echo 'Probe: sign in on this computer (the saved key belongs to another computer): run `npx -y probe-research@latest sign-in --json`' >&2
+  emit "probe-no-token"
+fi
+# The same for a token saved for another server: an older CLI would answer with it.
+if [ "$SIGN_IN_HERE" = "moved" ]; then
+  echo 'Probe: the saved read-only token is for another server than this account: run `npx -y probe-research@latest sign-in --json`' >&2
   emit "probe-no-token"
 fi
 

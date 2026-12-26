@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { checkPairing, isSameServer, OWNER_FILENAME, PairingSource } from "../src/core/pairing.js";
+import { isSameServer } from "../src/core/mcpServer.js";
+import { checkPairing, OWNER_FILENAME, PairingSource } from "../src/core/pairing.js";
 
 /** A context's machine-key mark for `token`, as a sign-in writes it (`machine_key.make_machine_key_marker`). */
 function fingerprint(token: string): string {

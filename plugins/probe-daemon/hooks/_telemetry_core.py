@@ -186,17 +186,20 @@ DEVICE_HEADER = "X-Probe-Device"
 
 def pick_this_computer(context: dict) -> dict:
     """The context as this computer reads it (F1 D22, `foundation/machine_slot`): its own key slot, never another
-    computer's key on a shared home. A context with no slots and no known key owner is read as it is. Where the
-    rule cannot be read, no key at all (never another computer's)."""
-    if "machines" not in context and "token_device" not in context:
+    computer's key on a shared home, and no read-only token saved for another server than the context's. A context
+    with no slots, no known key owner and no such token is read as it is. Where the rule cannot be read, no key at
+    all (never another computer's)."""
+    if not any(key in context for key in ("machines", "token_device", "mcp_token_person")):
         return context
     try:
         slots = _load_hooks_sibling("_machine_slot")
         if slots is None:
             from probe.foundation.machine_slot import machine_slot as slots
-        return slots.pick_machine_credentials(context, read_device_id())
+        if "machines" in context or "token_device" in context:
+            context = slots.pick_machine_credentials(context, read_device_id())
+        return slots.drop_moved_mcp_token(context)
     except Exception:  # noqa: BLE001 - fail closed: the shared rest, no key
-        return {key: value for key, value in context.items() if key not in ("token", "machines")}
+        return {key: value for key, value in context.items() if key not in ("token", "machines", "mcp_token")}
 
 
 def read_device_id() -> str | None:

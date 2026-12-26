@@ -16,7 +16,8 @@
  *   2. This machine's key (the config's `token`, only when the context marks
  *      it: `token_kind` "machine" and `token_sha256` its fingerprint,
  *      `machineKey.ts`).
- *   3. The legacy `mcp_token` key in the probe CLI's config.json.
+ *   3. The legacy `mcp_token` key in the probe CLI's config.json, unless a person saved it for another server than
+ *      the context names now (`dropMovedMcpToken`).
  * Both config reads take BOTH shapes: v2 (`contexts.<current_context>`,
  * current_context defaulting to "default" exactly like `probe-mcp-headers`'
  * python snippet), and v1 (flat top level).
@@ -44,8 +45,9 @@
 import { readFileSync } from "node:fs";
 
 import { getDeviceHeaders, loadDeviceInstanceId } from "./deviceIdentity.js";
-import { KEY_LIMIT_HEADER, loadMachineKey, READ_KEY_LIMIT } from "./machineKey.js";
+import { getTokenFingerprint, KEY_LIMIT_HEADER, loadMachineKey, READ_KEY_LIMIT } from "./machineKey.js";
 import { hasMachineSlots, pickMachineCredentials } from "./machineSlot.js";
+import { HOSTED_API_URLS, isSameServer } from "./mcpServer.js";
 import { probeConfigPath, MCP_TOKEN_ENV, type PathEnv } from "./paths.js";
 
 export type McpTokenSource = "env" | "probe-cli";
@@ -97,7 +99,22 @@ export function readActiveProbeContext(env: PathEnv): Record<string, unknown> {
     flat = typeof active === "object" && active !== null && !Array.isArray(active) ? (active as Record<string, unknown>) : {};
   }
   // No slots and no known key owner: read as it is (the machine id is not even read).
-  return hasMachineSlots(flat) ? pickMachineCredentials(flat, loadDeviceInstanceId(env)) : flat;
+  return dropMovedMcpToken(hasMachineSlots(flat) ? pickMachineCredentials(flat, loadDeviceInstanceId(env)) : flat);
+}
+
+/**
+ * The context without an `mcp_token` a person saved (`probe mcp token set`) for another server than the one the
+ * context names now: every reader sends the token to the context's server. A port of
+ * `foundation/machine_slot/machine_slot.py` `drop_moved_mcp_token`, held to it by `test_machine_slot_parity.py`.
+ */
+function dropMovedMcpToken(context: Record<string, unknown>): Record<string, unknown> {
+  const { mcp_token: token, mcp_token_person: mark, base_url: home } = context;
+  if (typeof token !== "string" || !token.trim() || typeof mark !== "object" || mark === null) return context;
+  const { fingerprint, base_url: server } = mark as Record<string, unknown>;
+  if (fingerprint !== getTokenFingerprint(token.trim()) || typeof server !== "string" || !server.trim()) return context;
+  if (isSameServer(server, typeof home === "string" && home ? home : HOSTED_API_URLS[0])) return context;
+  const { mcp_token: _moved, ...rest } = context;
+  return rest;
 }
 
 /**

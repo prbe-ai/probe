@@ -1,4 +1,4 @@
-"""Which key in a shared Probe config is this computer's (F1 D22, D30): the reader rule and the shared-home test.
+"""Which keys in a Probe config this computer may read (F1 D22, D30): the reader rules and the shared-home test.
 
 STDLIB ONLY and no `probe` imports: the tap, the hooks, pi and the launcher copy this file (PR4, parity tests).
 Rules and the honest limit: DESIGN.md in this folder.
@@ -20,6 +20,13 @@ MACHINES_KEY = "machines"
 #: Context key: the computer the top-level `token` belongs to (absent: not yet known, D23).
 TOKEN_DEVICE_KEY = "token_device"
 TOKEN_KEY = "token"
+BASE_URL_KEY = "base_url"
+MCP_TOKEN_KEY = "mcp_token"
+#: `{"fingerprint", "base_url"}` of an `mcp_token` a person saved (`probe mcp token set`): which one, and its server.
+PERSON_MCP_TOKEN_KEY = "mcp_token_person"
+#: Probe's own server under every name (`settings.hosted.HOSTED_API_URLS`, restated: no `probe` imports here). The
+#: first is a context's server when it names none.
+HOSTED_SERVERS = ("https://api.prbe.ai", "https://api.research.prbe.ai", "https://api.platform.prbe.ai")
 #: What a slot holds: the key and the records tied to that one key. Everything else in a context is shared.
 SLOT_FIELDS = (
     TOKEN_KEY,
@@ -53,8 +60,7 @@ def is_machine_marked(context: Mapping) -> bool:
     token = context.get(TOKEN_KEY)
     if not isinstance(token, str) or not token.strip():
         return False
-    digest = hashlib.sha256(token.strip().encode("utf-8")).hexdigest()[:_FINGERPRINT_HEX_LEN]
-    return context.get("token_kind") == MACHINE_TOKEN_KIND and context.get("token_sha256") == digest
+    return context.get("token_kind") == MACHINE_TOKEN_KIND and context.get("token_sha256") == _get_fingerprint(token)
 
 
 def get_slot(context: Mapping, device_id: str | None) -> dict | None:
@@ -92,6 +98,52 @@ def pick_machine_credentials(context: Mapping, device_id: str | None) -> dict:
     return shared
 
 
+def get_person_token_server(context: Mapping) -> str | None:
+    """The server a person saved the context's `mcp_token` for; None for a token a sign-in saved, or from before the
+    mark, which has no server but the context's."""
+    token, mark = context.get(MCP_TOKEN_KEY), context.get(PERSON_MCP_TOKEN_KEY)
+    if not isinstance(token, str) or not token.strip() or not isinstance(mark, Mapping):
+        return None
+    server = mark.get("base_url")
+    is_saved = mark.get("fingerprint") == _get_fingerprint(token) and isinstance(server, str) and server.strip()
+    return server if is_saved else None
+
+
+def drop_moved_mcp_token(context: Mapping) -> dict:
+    """The context without an `mcp_token` saved for another server than the one the context names now (its server
+    changed with no sign-in): every reader sends the token to the context's server. The file keeps it."""
+    server, home = get_person_token_server(context), context.get(BASE_URL_KEY)
+    if server is None or is_same_server(server, home if isinstance(home, str) and home else HOSTED_SERVERS[0]):
+        return dict(context)
+    return {key: value for key, value in context.items() if key != MCP_TOKEN_KEY}
+
+
+def normalize_server(url: str | None) -> str:
+    """A server URL as two compare (`settings.normalize_endpoint`, restated): no trailing slash, scheme and host lower
+    case, https's `:443` dropped."""
+    from urllib.parse import urlsplit, urlunsplit
+
+    text = (url or "").strip().rstrip("/")
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return text
+    if not parts.scheme or not parts.netloc:
+        return text
+    userinfo, at, hostport = parts.netloc.rpartition("@")
+    hostport = hostport.lower()
+    if parts.scheme.lower() == "https" and hostport.endswith(":443"):
+        hostport = hostport[: -len(":443")]
+    return urlunsplit((parts.scheme.lower(), userinfo + at + hostport, parts.path.rstrip("/"), parts.query,
+                       parts.fragment))
+
+
+def is_same_server(first: str | None, second: str | None) -> bool:
+    """Do two server URLs name one service (`settings.hosted.is_same_service`, restated)?"""
+    first, second = normalize_server(first), normalize_server(second)
+    return first == second or (first in HOSTED_SERVERS and second in HOSTED_SERVERS)
+
+
 def has_other_machine_key(context: Mapping, device_id: str | None) -> bool:
     """Does the context hold a key this computer does not read (another computer's slot or top-level key)?"""
     machines = context.get(MACHINES_KEY)
@@ -119,6 +171,10 @@ def is_shared_home(device_file: Path, device_id: str | None) -> bool:
         elif record.get("home") != ours.get("home"):
             return True
     return False
+
+
+def _get_fingerprint(token: str) -> str:
+    return hashlib.sha256(token.strip().encode("utf-8")).hexdigest()[:_FINGERPRINT_HEX_LEN]
 
 
 def _has_token(context: Mapping) -> bool:
