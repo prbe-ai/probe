@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1018.0
+
+- **Hiding passwords in a long chat takes less than half the time.** The scrub looks for the few places where a key,
+  an address or a name can start instead of trying every character. What it hides is the same, byte for byte.
+
 ## 0.1017.0
 
 - **The agent that creates a project picks its group.** `probe project create` takes `--group "<topic>"`: a group the
