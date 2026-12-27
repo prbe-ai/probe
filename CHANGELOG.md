@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1013.0
+
+- **The daemon's cost estimate knows Claude Sonnet 5.6's price.**
+
 ## 0.1012.0
 
 - **A queued write keeps where it was typed.** A write that waited while Probe could not be reached went out marked as
