@@ -46,6 +46,8 @@ _LINE_IN_STRING = re.compile(
     r"\"(?=[ \t]*(?:-[ \t]?name[ \t]*:|ENV[ \t]|password[ \t]+[\"']|_auth[ \t]*=|//\S{1,253}:_auth))"
 )
 
+#: Where it starts and ends, and whether each end cuts a word.
+Stretch = tuple[int, int, bool, bool]
 #: What one level holds, at its places in `Level.text`.
 ReadLevel = Callable[["Level"], "Iterable[Finding]"]
 
@@ -53,15 +55,13 @@ ReadLevel = Callable[["Level"], "Iterable[Finding]"]
 class Level:
     """Stretches of a text with one level of escapes undone, a line each, and where every character of them was."""
 
-    def __init__(self, source: str, stretches: list[tuple[int, int]], outer: Level | None = None) -> None:
+    def __init__(self, source: str, stretches: list[Stretch], outer: Level | None = None) -> None:
         self._source, self._outer = source, outer
         self._starts: list[int] = []
         self._stretches: list[tuple[int, bool, bool, Callable[[int], tuple[int, int]]]] = []
         views: list[str] = []
         length = 0
-        for lo, hi in stretches:
-            lo, hi, is_lo_cut, is_hi_cut = _snap(source, lo, hi)
-            lo -= _count_backslashes(source, lo) % 2 ** _MAX_LEVELS  # half a run reads as another level
+        for lo, hi, is_lo_cut, is_hi_cut in stretches:
             escapes = list(_JSON_ESCAPE.finditer(source, lo, hi))
             view, original = _decoded_view(source, escapes, lo, hi, _decode_json_escape)
             self._starts.append(length)
@@ -120,11 +120,13 @@ def _get_rule_words() -> dict[str, tuple[int, bool]]:
 
 def find_escaped(
     text: str, read_level: ReadLevel, index: _KeywordIndex | _EscapePlaces | None = None, more_words: dict[str, int] | None = None,
-    *, levels: int = _MAX_LEVELS, outer: Level | None = None,
+    *, levels: int = _MAX_LEVELS, outer: Level | None = None, is_hidden: Callable[[str], bool] | None = None,
+    reader: str = "",
 ) -> Iterator[Finding]:
     """What ``read_level`` finds in the strings inside ``text``, at its places in ``text``. ``index``: that of ``text``,
     when the caller has one. ``more_words``: what ``read_level`` looks for besides the rules' keywords, and how far past
-    each."""
+    each. ``is_hidden``: whether a find is no secret but what hid one. ``reader``: a name for these three, under which
+    `remember_windows` keeps the stretches they find nothing in."""
     if not levels or "\\" not in text or _JSON_ESCAPE.search(text) is None:
         return
     index = index or _find_escape_places(text) or _KeywordIndex(text)
@@ -142,13 +144,25 @@ def find_escaped(
                     near[-1] = (near[-1][0], hi)  # one word's places are in order: merged as they come
                 else:
                     near.append((lo, hi))
-    for stretches in _split_levels(_merge(near)):
+    clean_windows = _get_open_windows() if reader else None
+    for batch in _split_levels(_merge(near)):
+        stretches = [_fit_stretch(text, lo, hi) for lo, hi in batch]
+        digest = clean_windows and _make_digest(text, stretches, reader)
+        if clean_windows is not None and clean_windows.is_known(digest):
+            continue
+        is_clean = True
         level = Level(text, stretches, outer)
         inner = find_escaped(level.text, read_level, level.index, more_words, levels=levels - 1, outer=level)
         for finding in itertools.chain(read_level(level), inner):
             place = level.locate(finding.start, finding.end)
-            if place is not None:
-                yield Finding(finding.rule, place[0], _find_string_end(text, *place))
+            if place is None:
+                continue
+            start, end = place[0], _find_string_end(text, *place)
+            if is_hidden is None or not is_hidden(text[start:end]):
+                is_clean = False
+                yield Finding(finding.rule, start, end)
+        if clean_windows is not None and is_clean:
+            clean_windows.add(digest)
 
 
 def _find_string_end(text: str, start: int, end: int) -> int:
@@ -233,6 +247,20 @@ def _split_levels(stretches: list[tuple[int, int]]) -> Iterator[list[tuple[int, 
         yield batch
 
 
+def _fit_stretch(text: str, lo: int, hi: int) -> Stretch:
+    lo, hi, is_lo_cut, is_hi_cut = _snap(text, lo, hi)
+    lo -= _count_backslashes(text, lo) % 2 ** _MAX_LEVELS  # half a run reads as another level
+    return lo, hi, is_lo_cut, is_hi_cut
+
+
+def _make_digest(text: str, stretches: list[Stretch], reader: str) -> bytes:
+    """All that a `Level` of these stretches, the levels in it and what ``reader`` finds there depend on. Past a stretch
+    that is what `_find_string_end` reads: whether a string could have ended at it."""
+    shape = ",".join(f"{hi - lo}:{is_lo_cut:d}{is_hi_cut:d}{_AFTER_STRING.match(text, hi) is not None:d}"
+                     for lo, hi, is_lo_cut, is_hi_cut in stretches)
+    return CleanWindows.make_digest("".join(text[lo:hi] for lo, hi, *_ in stretches), f"{reader} {shape}")
+
+
 def _has_escape_near(text: str, at: int) -> bool:
     """Whether an escape is in or next to the pair of the word at ``at``."""
     after = text.find("\\", at, at + _ESCAPE_AFTER)
@@ -283,3 +311,4 @@ def _count_backslashes(text: str, end: int) -> int:
 from .credential_scan import Finding  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .decoding import _decoded_view, _snap  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .quick import _is_run_gated, _KeywordIndex, _merge, _quick_reach  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .windows import CleanWindows, _get_open_windows  # noqa: E402 -- pieces need each other; the front door loads this one first
