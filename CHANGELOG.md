@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1017.0
+
+- **The agent that creates a project picks its group.** `probe project create` takes `--group "<topic>"`: a group the
+  team has, or a new one. An agent that leaves it out is told so and nothing is sent. Probe picks a new group's color.
+- `probe project set P --group "<topic>"` moves a project, and `project list` and `project suggest` show each
+  project's group.
+- **Agents look through the whole team before they create a project.** The Probe daemon and the skills read
+  `probe project suggest` (every project you can see, this git repo's first), not one workspace's newest 50.
+- **Projects made by a script or an import get a group too.** `probe.init(project="new")` and an import print
+  `probe: this project has no group. Set it: probe project set P --group "<topic>"`. While the Probe daemon records the
+  chat it fills the group itself, once, and never changes one that is there. A folder import's plan names each new
+  project's group.
+- **Hiding secrets in a long text takes about a quarter less time.** The check asked about every word of the text, repeats
+  included; each word is now read once per text. What is hidden is the same. A caller that keeps a long, growing text can
+  also skip the parts already found clean (`remember_windows`), which the knowledge engine uses for long chats.
+- **A long list of links inside a JSON string no longer stops the check for secrets.** From about 500 links the check
+  failed with a `RecursionError`; now such a list is read and kept. Very long strings of names with no space between them
+  (`password=\x...`) no longer take minutes.
+
 ## 0.1016.0
 
 - No user-facing changes.
