@@ -154,6 +154,8 @@ from .windows import (
     _WINDOW_OVERLAP as _WINDOW_OVERLAP,
     _matches as _matches,
     _scan_windowed as _scan_windowed,
+    CleanWindows as CleanWindows,
+    remember_windows as remember_windows,
     _dedupe as _dedupe,
 )
 from .credential_scan import (

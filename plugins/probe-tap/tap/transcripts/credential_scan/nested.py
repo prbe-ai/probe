@@ -32,6 +32,8 @@ class ScrubLoop:
         self.is_cut = False
         #: Values already read and left unchanged: a text repeats them, and its other views hold most of them again.
         self.unchanged: set[str] = set() if unchanged is None else unchanged
+        #: What became of each address (`scrub_embedded_url`).
+        self.addresses: dict[tuple[bool, str], str] = {}
         self._stack: list[ScrubSteps] = []
 
     def run(self, steps: ScrubSteps) -> str:

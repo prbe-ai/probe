@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 import bisect
+import contextlib
+import hashlib
+import os
 import re
+import sys
+import threading
 from operator import itemgetter
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 
 #: Overlap between consecutive scan windows. Must exceed the longest span any
 #: rule can match (the private-key block, at ~33K) plus the pair window, so a
@@ -119,22 +124,76 @@ class _StartSearch:
         return None
 
 
+class CleanWindows:
+    """A window's scan depends on its characters, `mode` and Python's character tables alone: one known here has no
+    finding, whatever is around it.
+
+    Digests, never text, and never of a window with a finding. The caller keeps them with ONE text's owner, not for the
+    process (a hit would tell one tenant what another sent), and drops them when the scanner's source changes.
+    """
+
+    def __init__(self, known: Iterable[bytes] = ()) -> None:
+        self._known = frozenset(known)
+        self.used: set[bytes] = set()  # what this scrub read or skipped: the next one needs no other
+        self.skipped = 0
+
+    @staticmethod
+    def make_digest(window: str, mode: str) -> bytes:
+        return hashlib.sha256(f"{sys.version}\n{mode}\n{window}".encode("utf-8", "surrogatepass")).digest()
+
+    def is_known(self, digest: bytes) -> bool:
+        if digest not in self._known and digest not in self.used:  # one scrub reads several views of its text
+            return False
+        self.used.add(digest)
+        self.skipped += 1
+        return True
+
+    def add(self, digest: bytes) -> None:
+        self.used.add(digest)
+
+
+#: The block open in this thread. Not a ContextVar: a task or thread started inside would take that along, past its end.
+_open_block = threading.local()
+
+
+@contextlib.contextmanager
+def remember_windows(windows: CleanWindows) -> Iterator[CleanWindows]:
+    """Every scrub and scan this thread runs inside the block skips the windows known to `windows` and adds the clean
+    ones it reads. No `await` inside: another task's scan would do the same."""
+    outer = getattr(_open_block, "owner", None)
+    _open_block.owner = (os.getpid(), windows)
+    try:
+        yield windows
+    finally:
+        _open_block.owner = outer
+
+
+def _get_open_windows() -> CleanWindows | None:
+    process, windows = getattr(_open_block, "owner", None) or (None, None)
+    return windows if process == os.getpid() else None  # a child forked inside the block is not in it
+
+
 def _scan_windowed(text: str, *, _decode: bool = True, should_read_markdown: bool = True) -> list[Finding]:
     """`scan` over overlapping windows, with spans mapped back to absolute
     offsets. Linear in input length; one 64K window costs a few milliseconds.
 
     `_decode` and `should_read_markdown` pass through: a decoded view longer than one window used to be
     decoded AGAIN here, so a doubly-escaped credential was found or missed
-    depending on whether its decoded neighbourhood crossed 64K characters."""
+    depending on whether its decoded neighbourhood crossed 64K characters.
+
+    Inside `remember_windows` a window known to be clean is not scanned again."""
     findings: list[Finding] = []
     step = MAX_SCAN_CHARS - _WINDOW_OVERLAP
+    clean_windows = _get_open_windows()
     for base in range(0, len(text), step):
         window = text[base:base + MAX_SCAN_CHARS]
-        findings.extend(
-            Finding(f.rule, f.start + base, f.end + base)
-            for f in scan(  # `scan` read what is escaped in the whole text
+        digest = clean_windows and clean_windows.make_digest(window, f"{_decode:d}{should_read_markdown:d}")
+        if clean_windows is None or not clean_windows.is_known(digest):
+            found = scan(  # `scan` read what is escaped in the whole text
                 window, _decode=_decode, should_read_markdown=should_read_markdown, should_read_escaped=False)
-        )
+            findings.extend(Finding(f.rule, f.start + base, f.end + base) for f in found)
+            if clean_windows is not None and not found:
+                clean_windows.add(digest)
         if base + MAX_SCAN_CHARS >= len(text):
             break
     return _dedupe(findings)

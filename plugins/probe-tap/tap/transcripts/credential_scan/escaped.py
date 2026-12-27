@@ -53,7 +53,8 @@ ReadLevel = Callable[["Level"], "Iterable[Finding]"]
 class Level:
     """Stretches of a text with one level of escapes undone, a line each, and where every character of them was."""
 
-    def __init__(self, source: str, stretches: list[tuple[int, int]]) -> None:
+    def __init__(self, source: str, stretches: list[tuple[int, int]], outer: Level | None = None) -> None:
+        self._source, self._outer = source, outer
         self._starts: list[int] = []
         self._stretches: list[tuple[int, bool, bool, Callable[[int], tuple[int, int]]]] = []
         views: list[str] = []
@@ -82,6 +83,12 @@ class Level:
         if end > last or (is_lo_cut and start == first) or (is_hi_cut and end == last):
             return None
         return original(start - first)[0], original(end - 1 - first)[1]
+
+    def is_plain(self, at: int) -> bool:
+        """Whether `text[at]` was written as itself in the outermost text, with no escape of any level."""
+        place = self.locate(at, at + 1)
+        return place is not None and self._source[place[0]] != "\\" and (
+            self._outer is None or self._outer.is_plain(place[0]))
 
     def has_escape(self, start: int, end: int) -> bool:
         """Whether an escape was in `text[start:end]` or right beside it."""
@@ -113,7 +120,7 @@ def _get_rule_words() -> dict[str, tuple[int, bool]]:
 
 def find_escaped(
     text: str, read_level: ReadLevel, index: _KeywordIndex | _EscapePlaces | None = None, more_words: dict[str, int] | None = None,
-    *, levels: int = _MAX_LEVELS,
+    *, levels: int = _MAX_LEVELS, outer: Level | None = None,
 ) -> Iterator[Finding]:
     """What ``read_level`` finds in the strings inside ``text``, at its places in ``text``. ``index``: that of ``text``,
     when the caller has one. ``more_words``: what ``read_level`` looks for besides the rules' keywords, and how far past
@@ -136,8 +143,8 @@ def find_escaped(
                 else:
                     near.append((lo, hi))
     for stretches in _split_levels(_merge(near)):
-        level = Level(text, stretches)
-        inner = find_escaped(level.text, read_level, level.index, more_words, levels=levels - 1)
+        level = Level(text, stretches, outer)
+        inner = find_escaped(level.text, read_level, level.index, more_words, levels=levels - 1, outer=level)
         for finding in itertools.chain(read_level(level), inner):
             place = level.locate(finding.start, finding.end)
             if place is not None:
