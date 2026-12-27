@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1015.0
+
+- **In auto mode, an agent that needs a Probe command for other work now takes Probe `inline` itself, then gives it back.**
+  The refusals in an `off` or `read` chat, the auto guide, `probe session state --help` and the track-work skill said or
+  implied that only the researcher could. Chats where you typed `/probe` are unchanged.
+
+### Fixed
+- A switch that could not be saved in an auto chat said the researcher had set Probe; it now says the write failed.
+- With `--json`, an auto chat's refusal said `"retry": "none"` while its text said to retry; it now says `after_fix`.
+
 ## 0.1014.0
 
 - **The status line says what the Probe service is really doing.** It read `Probe service down` whenever the service gave
