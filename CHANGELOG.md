@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1016.0
+
+- No user-facing changes.
+
 ## 0.1015.0
 
 - **In auto mode, an agent that needs a Probe command for other work now takes Probe `inline` itself, then gives it back.**
