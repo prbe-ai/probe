@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1019.0
+
+- Hiding credentials in a long chat is faster again (a real 8-million-character one: 11 s to 9 s). It goes to the lines
+  it changed instead of reading every line a second time, and judges each key name once. What it hides is the same.
+
 ## 0.1018.0
 
 - **Hiding passwords in a long chat takes less than half the time.** The scrub looks for the few places where a key,
