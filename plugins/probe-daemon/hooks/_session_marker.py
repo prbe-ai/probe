@@ -1713,7 +1713,7 @@ _COMMAND_SETS = {
         "notes list", "notes show", "notes versions",
         "paper show",
         "plan list", "plan show",
-        "project contributors", "project get", "project list",
+        "project contributors", "project get", "project list", "project suggest",
         "run count", "run group get", "run group list", "run list",
         "source list", "source show",
         "thread get", "thread list",
@@ -3395,7 +3395,7 @@ DENY_REASON_DAEMON = (
     "The Probe daemon is recording this conversation (the `daemon` state), so `{matched}` was "
     "refused before it ran: that write is the daemon's (it files runs in an experiment and "
     "group, and renames or moves projects and runs). Yours are starting runs in a project "
-    "(`probe project create <slug> --kind <kind> --name \"...\"` if none fits), the run's own data, the panes you write and "
+    "(`probe project create <slug> --kind <kind> --group <topic> --name \"...\"` if none fits), the run's own data, the panes you write and "
     "`probe run end`; `probe session status` lists them.\n\n" + DIRECTED_RETRY
 )
 
@@ -3411,7 +3411,7 @@ DAEMON_CONTEXT = (
     "The Probe daemon is recording this session: you launch and instrument runs, and the daemon "
     "records. Yours: start runs (a run on this machine naming no project goes to this session's "
     "project, which the daemon sets: `probe session project show` prints it; pass `project=` or "
-    "`--project` for another, and before it is set pass one, or `probe project create <slug> --kind <kind> --name \"...\"` if "
+    "`--project` for another, and before it is set pass one, or `probe project create <slug> --kind <kind> --group <topic> --name \"...\"` if "
     "none fits), "
     "the run's own data (metrics, spans, trials, files the run "
     "itself attaches), the panes you write (`write-pane`), the views you pin or unpin (`probe pin`), "
@@ -4778,7 +4778,7 @@ PROBE_ON_TAIL = ", then type `/probe on`"
 DAEMON_DOWN_AGENT_AUTO = (
     "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Switch this chat to inline now "
     "(`probe session state inline`) and file them yourself: set its project with `probe session project set "
-    "<project>` (the researcher's project, or one that fits from `probe project list`; create one only when none "
+    "<project>` (the researcher's project, or one that fits from `probe project suggest`; create one only when none "
     "fits). Then end your reply to the researcher with this line, as written: \"{footer}\""
 )
 #: `DAEMON_DOWN_AGENT_AUTO` while no run waits yet (the refusal of a Probe write): nothing is filed yet, so the line
@@ -4786,7 +4786,7 @@ DAEMON_DOWN_AGENT_AUTO = (
 DAEMON_DOWN_AGENT_AUTO_NONE_WAITING = (
     "The Probe daemon is {reason}, so it can't record or file this chat ({waiting}). Switch this chat to inline now "
     "(`probe session state inline`) and record it yourself; before a run starts, set its project with `probe "
-    "session project set <project>` (the researcher's project, or one that fits from `probe project list`; create one "
+    "session project set <project>` (the researcher's project, or one that fits from `probe project suggest`; create one "
     "only when none fits). Then end your reply to the researcher with this line, as written: \"{footer}\""
 )
 DAEMON_DOWN_AGENT_MANUAL = (
