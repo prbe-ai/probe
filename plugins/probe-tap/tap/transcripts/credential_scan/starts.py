@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import functools
 import re
+import string
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 try:  # Python 3.11+ names
@@ -141,6 +143,120 @@ def _get_chars(op: object, av: object) -> list[str] | None:
     return chars if 0 < len(chars) <= _MAX_CLASS_CHARS else None
 
 
+# The key-name passes read every word of a text for the few that count: a name needs a separator after it, an address a
+# `://`, a secret's name one of a few words. These find that mark first and try the pattern once, from the only place a
+# match with it can start. The same matches, at a tenth of the time, and never a list of a whole text's places.
+
+#: Characters of a name (`redaction._KEY`) and of an address's scheme: no match of theirs starts after one.
+_NAME_CHARS = string.ascii_letters + string.digits + "_.-"
+_SCHEME_CHARS = string.ascii_letters + string.digits + "+.-"
+#: The first of a run is the only one with a name before it.
+_SEPARATORS = re.compile(r"[:=]+")
+#: Characters of a key that may hold Markdown escapes, with its quotes (`redaction._ESCAPED_KEY`): it crosses no other.
+_KEY_RUN = re.compile(r"[A-Za-z0-9_.\\'\"-]*")
+_KEY_RUN_CHARS = _NAME_CHARS + "\\'\""
+#: As much of a text as is lowered at once: a copy of one with an emoji takes 4 bytes a character, and lowering it 12.
+_BLOCK_CHARS = 1_048_576
+#: Below this length the regex engine is as quick.
+_SHORT_CHARS = 2_048
+
+
+def _find_run_start(text: str, end: int, chars: str, floor: int = 0) -> int:
+    """Where the run of ``chars`` that ends at ``end`` starts, ``floor`` at the earliest."""
+    reach = 64
+    while True:
+        lo = max(floor, end - reach)
+        start = lo + len(text[lo:end].rstrip(chars))
+        if start > lo or lo == floor:
+            return start
+        reach *= 8
+
+
+def search_name(pattern: re.Pattern[str], text: str, pos: int) -> re.Match[str] | None:
+    """`pattern.search(text, pos)` for a name and its separator (`redaction._KEYED_NAME`)."""
+    while (separators := _SEPARATORS.search(text, pos)) is not None:
+        end = at = separators.start()
+        while end > pos and text[end - 1].isspace():
+            end -= 1
+        is_quoted = end > pos and text[end - 1] in "\"'"
+        start = _find_run_start(text, end - is_quoted, _NAME_CHARS, pos) - is_quoted
+        if pos <= start < at and (name := pattern.match(text, start)) is not None:
+            return name
+        pos = separators.end()
+    return None
+
+
+def find_addresses(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
+    """`pattern.finditer(text)` for an address with a scheme (`redaction._EMBEDDED_URL`)."""
+    read_to = 0
+    at = text.find("://")
+    while at >= 0:
+        match = pattern.match(text, _find_run_start(text, at, _SCHEME_CHARS, read_to))
+        if match is not None:
+            yield match
+            read_to = match.end()
+        at = text.find("://", max(at + 1, read_to))
+
+
+def find_words(text: str, words: Iterable[str], *, is_caseless: bool = True) -> Iterator[int]:
+    """Every place of one of ``words`` (lower case if caseless) in ``text``, in order."""
+    words = tuple(words)
+    overlap = max(map(len, words)) - 1
+    for base in range(0, len(text), _BLOCK_CHARS):
+        block = text[base:base + _BLOCK_CHARS + overlap]
+        block = get_lowered(block) if is_caseless else block
+        places: list[int] = []
+        for word in words:
+            at = block.find(word)
+            while 0 <= at < _BLOCK_CHARS:
+                places.append(base + at)
+                at = block.find(word, at + 1)
+        yield from sorted(places)
+
+
+def find_names_with(words: Iterable[str], pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
+    """`pattern.finditer(text)` for keys (`redaction._ESCAPED_KEY`), without those in a run of key characters that holds
+    none of ``words``."""
+    read_to = 0
+    for at in find_words(text, words):
+        if at >= read_to:
+            start = _find_run_start(text, at, _KEY_RUN_CHARS, read_to)
+            read_to = _KEY_RUN.match(text, at).end()  # type: ignore[union-attr]  # it matches empty too
+            yield from pattern.finditer(text, start, read_to)
+
+
+def find_led(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
+    """`pattern.finditer(text)`, tried only where one of its leads is."""
+    leads = get_leads(pattern) if len(text) >= _SHORT_CHARS else None
+    if leads is None or any(lead.farthest for lead in leads):
+        yield from pattern.finditer(text)
+        return
+    is_caseless = any(lead.is_caseless for lead in leads)
+    if is_caseless and any(char in text for char in FOLDS_TO_ASCII):
+        yield from pattern.finditer(text)  # these match an ASCII letter and do not lower to it
+        return
+    spellings = {spelling.lower() if is_caseless else spelling for lead in leads for spelling in lead.spellings}
+    read_to = 0
+    for at in find_words(text, spellings, is_caseless=is_caseless):
+        if at >= read_to and (match := pattern.match(text, at)) is not None:
+            yield match
+            read_to = match.end()
+
+
+def replace_matches(text: str, matches: Iterable[re.Match[str]], show: Callable[[re.Match[str]], str]) -> str:
+    """``text`` with each of ``matches`` (in order, apart) as ``show`` has it: `pattern.sub(show, text)` for all of a
+    pattern's."""
+    out: list[str] = []
+    cursor = 0
+    for match in matches:
+        out += text[cursor:match.start()], show(match)
+        cursor = match.end()
+    if not out:
+        return text
+    out.append(text[cursor:])
+    return "".join(out)
+
+
 #: `_BASE64`'s run characters: its lookbehind's class. Every match starts a maximal run of these
 #: that is at least `BASE64_MIN_RUN` long (the lookbehind rules out every other position).
 _BASE64_RUN_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=_-"
@@ -209,3 +325,6 @@ def _is_run_chars_only(items: list) -> bool:
         else:
             return False
     return True
+
+
+from .quick import get_lowered  # noqa: E402 -- pieces need each other; the front door loads this one first

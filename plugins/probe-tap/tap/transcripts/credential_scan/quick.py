@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import os
 import re
+from collections.abc import Callable
 
 
 # ---------------------------------------------------------------------------
@@ -174,6 +175,15 @@ class _KeywordIndex:
         return bool(hits) if hits is not None else keyword in self.lowered
 
     def starts(self, pattern: re.Pattern[str]) -> list[int] | None:
+        """`find_starts` for the patterns it is worth it for in this index, else None."""
+        return self.find_starts(pattern) if pattern is _BASE64 or pattern in _LED_PATTERNS else None
+
+    def make_search(self, pattern: re.Pattern[str]) -> Callable[[str, int, int], re.Match[str] | None]:
+        """`pattern.search` for this index's text, tried only at `find_starts`."""
+        starts = self.find_starts(pattern)
+        return pattern.search if starts is None else _StartSearch(pattern, starts).search
+
+    def find_starts(self, pattern: re.Pattern[str]) -> list[int] | None:
         """Every offset where ``pattern`` can match, sorted (a superset), or None when unknown."""
         if pattern not in self._starts:
             self._starts[pattern] = self._find_starts(pattern)
@@ -182,7 +192,7 @@ class _KeywordIndex:
     def _find_starts(self, pattern: re.Pattern[str]) -> list[int] | None:
         if pattern is _BASE64:
             return [start for start, end in self._get_runs() if end - start >= BASE64_MIN_RUN]
-        leads = get_leads(pattern) if pattern in _LED_PATTERNS else None
+        leads = get_leads(pattern)
         if leads is None:
             return None
         if any(lead.is_caseless for lead in leads) and any(char in self.text for char in FOLDS_TO_ASCII):
@@ -207,6 +217,38 @@ class _KeywordIndex:
                 for at in hits:
                     candidates.extend(range(max(0, at - lead.farthest), at - lead.nearest + 1))
         return sorted(set(candidates))
+
+
+class WholeTextIndex(_KeywordIndex):
+    """The index of a text that is read whole, for the full scan: it names no stretch (a value can be any distance from
+    its keyword), only where a pattern can start and which keywords are there. The same matches as with no index."""
+
+    def __call__(self, pattern: re.Pattern[str]) -> list[tuple[int, int]] | None:
+        return None
+
+    starts = _KeywordIndex.find_starts
+
+
+#: Below this length the index of a text costs more than it saves.
+INDEX_MIN_CHARS = 2_048
+
+
+@functools.lru_cache(maxsize=1)
+def _get_rule_words() -> tuple[str, ...]:
+    """Every keyword `scan` asks for before it runs a pattern, without those that hold a shorter one."""
+    words = {word for words, _ in _quick_reach().values() for word in words} | {"default", "wandb"}
+    return tuple(sorted(word for word in words if not any(other != word and other in word for other in words)))
+
+
+def find_rule_words(lowered: str) -> list[str]:
+    """The words of `_get_rule_words` in a text in lower case: with none, no rule finds anything in it."""
+    return [word for word in _get_rule_words() if word in lowered]
+
+
+@functools.cache
+def get_words_inside(keywords: tuple[str, ...]) -> frozenset[str]:
+    """The words of `_get_rule_words` in ``keywords``: a text with none of these holds none of those."""
+    return frozenset(word for word in _get_rule_words() if any(word in keyword for keyword in keywords))
 
 
 @functools.cache
@@ -324,6 +366,7 @@ from .shapes import (  # noqa: E402 -- pieces need each other; the front door lo
 from .counts import _COUNT_ASSIGNMENT  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .values import _LONG_ANCHOR_KEYWORDS  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .decoding import _BASE64  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .windows import _StartSearch  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .starts import BASE64_MIN_RUN, FOLDS_TO_ASCII, Lead, find_base64_runs, get_leads, is_run_only  # noqa: E402 -- pieces need each other; the front door loads this one first
 
 #: The patterns whose matches are tried only at their leads' offsets: each starts with no literal

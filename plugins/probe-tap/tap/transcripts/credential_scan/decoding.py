@@ -17,7 +17,8 @@ from collections.abc import Callable, Iterable, Iterator
 _ENCODED_CHAR = re.compile(r"%[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}|\x1b\[[0-?]*[ -/]*[@-~]|\u200b|\u200c|\u200d|\ufeff")
 #: What the notes editor writes for a typed character: `\_` for `_` (two backslashes inside JSON), `&amp;` for `&`. Only
 #: characters a key or its name holds or sits beside. At most 4, so a run of backslashes is not read again from each one.
-_MARKDOWN_ESCAPE = re.compile(r"\\{1,4}[`*_~\[\]\-.+=/]|&(?:amp|lt|gt|quot);")
+#: `\\\\{0,3}`, not `\\{1,4}`: as with `_ENCODED_CHAR`, each alternative opens on a literal.
+_MARKDOWN_ESCAPE = re.compile(r"\\\\{0,3}[`*_~\[\]\-.+=/]|&(?:amp|lt|gt|quot);")
 _ENTITIES = {"&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"'}
 _ANY_ESCAPE = re.compile(f"{_ENCODED_CHAR.pattern}|{_MARKDOWN_ESCAPE.pattern}")
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{24,16384}={0,2}(?![A-Za-z0-9+/=_-])")
@@ -288,8 +289,14 @@ def decode_percent(value: str) -> str:
     out = io.StringIO()
     decoder = None
     cursor = 0
-    for match in _PERCENT_RUN.finditer(value):
+    at = value.find("%")
+    while at >= 0:  # `finditer` tries every character: 5 times as long
+        match = _PERCENT_RUN.match(value, at)
+        if match is None:
+            at = value.find("%", at + 1)
+            continue
         start, end = match.span()
+        at = value.find("%", end)
         if start != cursor:
             if decoder is not None:
                 out.write(decoder.decode(b"", final=True))

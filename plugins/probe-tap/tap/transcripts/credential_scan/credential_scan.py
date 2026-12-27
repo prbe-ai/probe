@@ -150,7 +150,28 @@ def scan(
     if windows is None and len(text) > MAX_SCAN_CHARS:
         return _scan_windowed(text, _decode=_decode, should_read_markdown=should_read_markdown)
 
+    findings = _find_by_words(text, windows)
+    if _decode or should_read_markdown:
+        findings.extend(_encoded_findings(
+            text, windows, _accel, should_read_encoded=_decode, should_read_markdown=should_read_markdown))
+    # `password: &lt;...`: as written the value is `&lt`, no secret, and hiding it cuts the entity in two.
+    findings = [found for found in findings if text[found.start:found.end] + ";" not in _ENTITIES]
+    if "\\" in text:
+        fitted = ((found.rule, fit_to_escapes(text, found.start, found.end)) for found in findings)
+        findings = [Finding(rule, *span) for rule, span in fitted if span is not None]
+    return _dedupe(findings)
+
+
+def _find_by_words(text: str, windows: Windows | None) -> list[Finding]:
+    """What the rules find in `text` as written. Each needs one of its words there, so a text with no word of any rule
+    holds nothing; in a longer one each is tried only where its words are (`WholeTextIndex`)."""
     lowered = ""
+    rule_words: list[str] = []
+    if windows is None:
+        if len(text) >= INDEX_MIN_CHARS:
+            windows = WholeTextIndex(text)
+        elif not (rule_words := find_rule_words(lowered := get_lowered(text))):
+            return []
     findings: list[Finding] = []
     pair_anchors: list[tuple[int, int]] = []
     # The keyword index (`_KeywordIndex`) has lowered the text and found most keywords already.
@@ -167,6 +188,8 @@ def scan(
             return any(has_keyword(k) for k in keywords)
         if not lowered:
             lowered = get_lowered(text)  # its offsets are used as `text` offsets below
+        if rule_words and get_words_inside(keywords).isdisjoint(rule_words):
+            return False
         return any(k in lowered for k in keywords)
 
     # [1] + [2] keyword prefilter, then the structured rules that survive it.
@@ -374,16 +397,7 @@ def scan(
             if _character_classes(value) < _PAIR_MIN_CLASSES:
                 continue
             findings.append(Finding("paired-secret", match.start(), match.end()))
-
-    if _decode or should_read_markdown:
-        findings.extend(_encoded_findings(
-            text, windows, _accel, should_read_encoded=_decode, should_read_markdown=should_read_markdown))
-    # `password: &lt;...`: as written the value is `&lt`, no secret, and hiding it cuts the entity in two.
-    findings = [found for found in findings if text[found.start:found.end] + ";" not in _ENTITIES]
-    if "\\" in text:
-        fitted = ((found.rule, fit_to_escapes(text, found.start, found.end)) for found in findings)
-        findings = [Finding(rule, *span) for rule, span in fitted if span is not None]
-    return _dedupe(findings)
+    return findings
 
 
 def make_level_reader(*, should_read_markdown: bool) -> ReadLevel:
@@ -441,7 +455,15 @@ from .counts import _COUNT_ASSIGNMENT, _find_counts, _is_env_count  # noqa: E402
 from .decoding import _ENTITIES, _encoded_findings  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .escaped import Level, ReadLevel, find_escaped, fit_to_escapes  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .events import _replaced  # noqa: E402 -- pieces need each other; the front door loads this one first
-from .quick import _keyword_windows, _KeywordIndex, get_lowered  # noqa: E402 -- pieces need each other; the front door loads this one first
+from .quick import (  # noqa: E402 -- pieces need each other; the front door loads this one first
+    INDEX_MIN_CHARS,
+    WholeTextIndex,
+    _keyword_windows,
+    _KeywordIndex,
+    find_rule_words,
+    get_lowered,
+    get_words_inside,
+)
 from .rules import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     _ENTROPY_MIN,
     _PAIR_ENTROPY_MIN,
