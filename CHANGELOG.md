@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1014.0
+
+- **The status line says what the Probe service is really doing.** It read `Probe service down` whenever the service gave
+  no answer. It now says `Probe service updating`, `Probe service starting` or `Probe service busy` with a yellow dot
+  (these end by themselves), `Probe service not responding` for one silent for a minute, and `down` only when none runs.
+  `probe service status` (its `--json` gains `state`, and `running` is null while it can't be told), `probe status`,
+  `probe doctor`, `probe statusline show` and the install check use the same words.
+
 ## 0.1013.0
 
 - **The daemon's cost estimate knows Claude Sonnet 5.6's price.**
