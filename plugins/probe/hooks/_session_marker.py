@@ -3296,11 +3296,13 @@ DENY_REASON_OFF = (
 #: The two above in an auto chat (`is_auto_chat`), where the agent sets the state itself (probe auto mode).
 DENY_REASON_AUTO_OFF = (
     "Probe is off for this chat (auto mode), so `{matched}` was refused before it ran. If this is ML work, "
-    "run `probe session state on` (or `read` for lookups) in its own call, then retry; otherwise leave Probe alone."
+    "run `probe session state on` (or `read` for lookups) in its own call, then retry. If other work needs this "
+    "write, or a script needs this read, do the same with `inline`, then set `off` again. Otherwise leave Probe alone."
 )
 DENY_REASON_AUTO_READ = (
     "Probe is read-only for this chat (auto mode), so `{matched}` was refused before it ran. If this work "
-    "should be recorded, run `probe session state on` and retry."
+    "should be recorded, run `probe session state on` and retry. If other work needs this command, do the same with "
+    "`inline`, then set `read` again."
 )
 
 
@@ -5828,8 +5830,8 @@ def agent_writes_freely(session_id: str, state: "str | None" = None, profile: "s
     `full` the agent records (`is_agent_recording`), and in a chat outside the daemon profile a `daemon`
     whose lease is not live (degraded). Not `read-only`, not `off`, not `daemon` with a live lease, nor
     a daemon-profile `daemon` at all, nor a daemon-profile `full` with no open inline stretch: its
-    profile keeps the team's records the daemon's (both gates' `daemon_profile_allows`) until the
-    researcher's `/probe inline`; `--directed` and a run launch still run. `profile`: the chat's plugin profile
+    profile keeps the team's records the daemon's (both gates' `daemon_profile_allows`) until inline opens (the
+    researcher's `/probe inline`, or the agent's own in auto mode); `--directed` and a run launch still run. `profile`: the chat's plugin profile
     when the caller knows it (the lean hook), else its `.profile` mark.
     """
     if state is None:
@@ -5845,8 +5847,8 @@ def agent_writes_freely(session_id: str, state: "str | None" = None, profile: "s
 def is_agent_recording(session_id: str, state: "str | None" = None, profile: "str | None" = None) -> bool:
     """Does the agent record this chat itself, so no daemon profile reserves anything? An open inline
     stretch (`is_inline`, a read-only one too), or a `full` outside the daemon profile. A daemon-profile
-    `full` with no open stretch is closed (anthrogen T15 D7b): only the researcher opens inline (#2323), or
-    the chat's start when no person attends it (`seed_started`, Q3 audit 12-13)."""
+    `full` with no open stretch is closed (anthrogen T15 D7b): inline is opened by the researcher (#2323), by
+    the agent in an auto chat, or by the chat's start when no person attends it (`seed_started`, Q3 audit 12-13)."""
     if state is None:
         state = session_state(session_id)
     return is_inline(session_id, state) or (
@@ -7298,9 +7300,9 @@ def reset_given_rules(session_id: str) -> bool:
 # the daemon off and lets the agent read and write Probe itself, recording by
 # track-work as written. Reachable from any state; any other switch move ends
 # it. The researcher moves it: a typed prompt, pi's `/probe` command or
-# `probe session state inline` from a terminal -- never a tool call the agent
-# can make (the guard ignores `inline` in a Skill call and refuses every switch
-# command the agent types). The one automatic exception is a trusted daemon
+# `probe session state inline` from a terminal. The agent moves it with that same
+# command, in an auto chat or with `--directed`; the guard refuses it otherwise and
+# ignores `inline` in a Skill call. The one automatic exception is a trusted daemon
 # model response with HTTP 429/code budget_exhausted (`inline_on_budget`): full
 # daemon becomes full inline, while read-only daemon stays read-only inline.
 # Replaces the agent-initiated takeover of 10-05.

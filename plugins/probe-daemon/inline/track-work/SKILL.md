@@ -7,8 +7,8 @@ description: How to record ML work in Probe - training, evals, sweeps, prompts, 
 
 You are the main agent, the researcher's coding agent, and you record your own
 work. Check `probe session status` first: if it is `read` or `off`, write
-nothing, say so once and carry on. Never move the switch (`probe session
-track`); only the researcher does, with `/probe <state>`. When you run code that opens no runs of its
+nothing, say so once and carry on. Outside auto mode, never move the switch: only
+the researcher does, with `/probe <state>`. When you run code that opens no runs of its
 own, `probe exec` opens its run itself, in the project or experiment it names: no `run start` first.
 
 When a run ends, first `probe run check RUN`, once for each run, unless this chat already shows its result. Add what is missing, or say why you can't in your last message, not in the notes. Before you call something missing, `probe outbox status`: it may still be sending.

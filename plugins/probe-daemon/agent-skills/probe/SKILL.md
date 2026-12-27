@@ -29,5 +29,5 @@ When the researcher asks to change what new chats start as, run `npx -y probe-re
 
 ## Rare cases
 
-- A chat another program started can't begin in `inline`: the researcher asks for it once it runs. A chat with no person in it (a worker, `claude -p`) is moved from a terminal with `probe session state inline --session <id>`.
+- Outside auto mode, a chat another program started can't begin in `inline`: the researcher asks for it once it runs. A chat with no person in it (a worker, `claude -p`) is moved from a terminal with `probe session state inline --session <id>`.
 - The team's free daemon allowance ran out: Probe moves this chat to `inline` and says why. Follow its notice. It was `read`? Record nothing. `/probe on` tries the daemon again.
