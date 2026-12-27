@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import functools
+import itertools
+import os
 import re
 import string
 from collections.abc import Callable, Iterable, Iterator
@@ -225,19 +227,29 @@ def find_names_with(words: Iterable[str], pattern: re.Pattern[str], text: str) -
             yield from pattern.finditer(text, start, read_to)
 
 
-def find_led(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
-    """`pattern.finditer(text)`, tried only where one of its leads is."""
-    leads = get_leads(pattern) if len(text) >= _SHORT_CHARS else None
+@functools.cache
+def _get_openings(pattern: re.Pattern[str]) -> tuple[tuple[str, ...], bool] | None:
+    """What every match of ``pattern`` opens on and whether its case is ignored, or None. `ghp_`, `gho_`, ... are one
+    `gh`: each opening is a search of the whole text."""
+    leads = get_leads(pattern)
     if leads is None or any(lead.farthest for lead in leads):
+        return None
+    is_caseless = any(lead.is_caseless for lead in leads)
+    spellings = sorted({spelling.lower() if is_caseless else spelling for lead in leads for spelling in lead.spellings})
+    groups = itertools.groupby(spellings, key=lambda spelling: spelling[:2])
+    return tuple(os.path.commonprefix(list(group)) for _, group in groups), is_caseless
+
+
+def find_led(pattern: re.Pattern[str], text: str) -> Iterator[re.Match[str]]:
+    """`pattern.finditer(text)`, tried only where one of its openings is."""
+    openings = _get_openings(pattern) if len(text) >= _SHORT_CHARS else None
+    # Letters of `FOLDS_TO_ASCII` match an ASCII letter and do not lower to it.
+    if openings is None or (openings[1] and any(char in text for char in FOLDS_TO_ASCII)):
         yield from pattern.finditer(text)
         return
-    is_caseless = any(lead.is_caseless for lead in leads)
-    if is_caseless and any(char in text for char in FOLDS_TO_ASCII):
-        yield from pattern.finditer(text)  # these match an ASCII letter and do not lower to it
-        return
-    spellings = {spelling.lower() if is_caseless else spelling for lead in leads for spelling in lead.spellings}
+    words, is_caseless = openings
     read_to = 0
-    for at in find_words(text, spellings, is_caseless=is_caseless):
+    for at in find_words(text, words, is_caseless=is_caseless):
         if at >= read_to and (match := pattern.match(text, at)) is not None:
             yield match
             read_to = match.end()

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 
 #: One text's scrub as a generator: it yields the scrub of a nested value and is sent the result.
 ScrubSteps = Generator["ScrubSteps", str, str]
@@ -21,7 +21,7 @@ class ScrubLoop:
 
     def __init__(
         self, *, free_levels: int = 500, limit: int = 24_000_000, unchanged: set[str] | None = None,
-        can_skip: bool = False,
+        is_sensitive: Callable[[str], bool] | None = None, can_skip: bool = False,
     ) -> None:
         self.free_levels = free_levels  # more than ever fitted as calls, so no text that did is cut
         self.limit = limit
@@ -32,6 +32,8 @@ class ScrubLoop:
         self.is_cut = False
         #: Values already read and left unchanged: a text repeats them, and its other views hold most of them again.
         self.unchanged: set[str] = set() if unchanged is None else unchanged
+        #: `redaction.is_sensitive_key`, remembered: a chat repeats a few thousand names.
+        self.is_sensitive = is_sensitive
         #: What became of each address (`scrub_embedded_url`).
         self.addresses: dict[tuple[bool, str], str] = {}
         self._stack: list[ScrubSteps] = []
