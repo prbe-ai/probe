@@ -111,7 +111,8 @@ plugin is added to the central prbe-ai marketplace, the install becomes `probe-r
   | off | `● off` alone (red dot) |
   | Probe not set up | nothing |
   | a problem | `… \| BIRD SFT Fine Tuning \| session transcript not recorded` (the note in yellow) |
-  | Probe itself broken | `● Probe service down`, `● Probe status unavailable` or `● signed out of Probe` (red dot) |
+  | Probe's service can't draw it yet | `● Probe service updating`, `● Probe service starting` or `● Probe service busy` (yellow dot) |
+  | Probe itself broken | `● Probe service not responding`, `● Probe service down`, `● Probe status unavailable` or `● signed out of Probe` (red dot) |
 
   In auto mode the words are as above. A chat you set yourself (manual mode, or `/probe` in an auto chat) says so
   in parentheses: `● on (manual)`, `● on (inline, manual)`, `● off (manual)`.
@@ -125,7 +126,9 @@ plugin is added to the central prbe-ai marketplace, the install becomes `probe-r
   | `daemon not recording` | `probe doctor`; a missing daemon key: allow the daemon in `probe wizard` |
   | `runs only`, `new chats off`, … | the agent turned this down; change it back in the wizard or `/probe` |
   | `transcripts off` | chosen; `probe capture on` turns them back on |
-  | `service down`, `status unavailable` | `probe doctor`; `probe statusline show` says what the line saw |
+  | `service updating`, `starting`, `busy` | nothing: it ends by itself |
+  | `service not responding`, `service down`, `status unavailable` | `probe doctor`; `probe statusline show` says what the line saw |
+  | `signed out of Probe` | `probe login` |
 
   `probe statusline show [--session <id>] [--agent kimi_code|cursor_agent|antigravity] [--json]` prints the line the service
   draws for a session, why a hidden line is hidden, and every note with its reason and fix.

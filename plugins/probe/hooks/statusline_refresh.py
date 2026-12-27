@@ -86,7 +86,7 @@ def _load(name: str):
 #: Files the status-line install copies out of this directory, and that this
 #: hook keeps current. See `probe.cli.statusline.RENDERER_FILES` -- the installer
 #: side owns the list; this is its runtime twin.
-RENDERER_FILES = ("statusline.py", "_service_paths.py")
+RENDERER_FILES = ("statusline.py", "_service_paths.py", "_service_state.py")
 
 
 def install_dir() -> str:
