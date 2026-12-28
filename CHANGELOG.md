@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1024.0
+
+- **Probe keeps recording an Antigravity chat after Antigravity updates itself.** `agy` replaces its own program while a
+  chat is open, and Probe then refused that chat's hooks until `agy` was restarted. The Linux app since 2.42.0 and the
+  Windows app working in WSL are recognized too, and a background Claude Code chat on a Mac stays recognized after its old
+  version is removed. When Probe does refuse an agent's hooks, its report now says why.
+- **Your agent registers your GPU machines with Probe by itself.** It used to stop and wait for your yes, so machines it set up often never showed on the Compute page. Now it registers a machine before the first job there, tells you, and says how to remove it. This reverses one part of "An agent always asks you before it changes your machines": `probe compute connect --target NAME --yes` no longer needs `--directed` from an agent. A job queue, `compute disconnect`, enrollment tokens and `compute disable|enable --yes` still wait for your yes. Probe's rules in your agent's instruction file now say it too, for every GPU machine and cluster your team uses, shared ones included. When connect can't find a machine, or Probe can't run on it, the error now says what to do next. And `probe compute nodes` lists a machine by its hostname, not by a cloud's number or a random id.
+
 ## 0.1023.0
 
 - **`probe run get` tells you when a run is on a GPU machine Probe doesn't have.** One line on stderr names the machine and the skill that registers it: "This run is on stt-main, a GPU machine Probe doesn't have. Register it: `compute-setup` skill." The JSON has it as `unregistered_gpu_machine`.
