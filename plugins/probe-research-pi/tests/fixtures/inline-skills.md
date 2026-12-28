@@ -14,10 +14,15 @@ Fill in the CAPITALS. See one thing: `probe run get RUN`, `probe experiment get 
 
 ## What to record
 
-- Yes: training, evals, sweeps, prompt changes you test, datasets, papers, method design, reading results, fixing bugs in these, anything the researcher asks for.
+- Yes: training, evals, sweeps, prompts you test, datasets, papers, methods, results, related fixes and requests.
 - No: product code that only calls a model, its CI and deploys, work on Probe itself. More: `reference.md` 11.
 - Setup: no project, run or file. Only what went wrong, one line in notes.
-- A chat with both: only the ML part.
+- Mixed chat: only the ML part.
+
+## Kanban
+
+Read `threads.md`. On project start, switch or resume: `probe thread list --project P`.
+Without being asked, file open problems, questions and ideas. Move threads as work starts, pauses or finds an answer. Record failed tries too.
 
 ## Every write
 
@@ -74,12 +79,6 @@ A decision is a choice, by the researcher or you, that changes the ML work. Reco
 - Only one experiment? `--experiment E`, not `--project P`.
 - To reverse one, add a new one. Never edit one.
 - Decisions are off? Don't try again: put the choice in notes.
-
-## Open questions
-
-A question, problem or idea to come back to is a thread. Read `threads.md` before opening, using or closing one.
-- Find one: `probe thread list --project P`
-- Record every try on it, failed ones too.
 
 ## Files and numbers
 
