@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1028.0
+
+- No user-facing changes.
+
 ## 0.1027.0
 
 - `probe compute connect` says, before you say yes, that probe-node runs outside the container's AppArmor and SELinux limits. That lets Probe tie GPU jobs started outside Kubernetes (plain Docker, or on the machine itself) to their runs; setting `securityContext.appArmorProfile` and `securityContext.seLinuxOptions` to null in your `--values` file keeps the limits, on a connected cluster too.
