@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1022.0
+
+- **An agent always asks you before it changes your machines.** In an `inline` chat it could run `probe compute disconnect` without your yes, and since agents can switch to `inline` by themselves in auto mode, nobody had to agree. Now `probe compute connect --target`, `disconnect`, `enroll-token create|revoke`, and `disable|enable --yes` need `--directed` (you said yes) in every chat. Commands you type in your own terminal are unchanged.
+
 ## 0.1021.0
 
 - **The daemon's cost estimate for Claude Sonnet 5.5 is right.** It counted cached reads at twice their real price.
