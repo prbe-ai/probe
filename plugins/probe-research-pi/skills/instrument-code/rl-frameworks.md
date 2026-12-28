@@ -33,13 +33,13 @@ Each adapter records the trainer's metrics and every attempt (rollout, trajector
   minted from yours (or `probe exec`'s run token). A project-bound token cannot mint one: set `PROBE_MILES_WORKER_TOKEN`,
   `PROBE_SKYRL_WORKER_TOKEN` or `PROBE_VERL_WORKER_TOKEN` to the credential workers should use, knowing the
   dashboard shows it. With none, workers warn, record nothing and train on.
+- **Write `task_id` and `dataset_name` on every row**, both where the table puts `task_id`. `task_id` is the dataset's
+  own ID column, never a row number. `dataset_name` is the dataset or eval set the row came from. Miles: put both in
+  the prompt file's metadata, not in your agent function (Probe's Harbor agent,
+  `probe.connectors.miles.harbor_agent.run`, names `local:<instance_id>` itself).
 - **Task and scenario.** The scenario is the outside values a task is posed under (`{"set": "P2", "as_of":
-  "2024-06-30"}`). It is part of the task's identity: the same prompt under two scenarios is two tasks, and
-  every samples read can filter on it. With no `task_id`, the task key is a hash of the
-  prompt. Miles: put `task_id` in the prompt file's metadata. A sample is running before your agent function
-  returns, so a `task_id` that only the agent function sets leaves its running row on that hash (Probe's Harbor
-  agent, `probe.connectors.miles.harbor_agent.run`, or your function that calls it, is handled: it names
-  `local:<instance_id>`).
+  "2024-06-30"}`). The same prompt under two scenarios is two tasks, and every samples
+  read can filter on it. With no `task_id`, the task key is a hash of the prompt.
 
   | framework | task key | task name and description | scenario |
   |---|---|---|---|
@@ -50,18 +50,19 @@ Each adapter records the trainer's metrics and every attempt (rollout, trajector
   | TRL | dataset column `task_id` | dataset columns `task_name`, `task_description` | a `scenario` column, or columns named by `track(trainer, scenario=["set", "as_of"])`; `label` / `answer` / `solution` / `ground_truth` is the label |
   | Harbor | Harbor's task id (`local:` / `git:` / `package:`) | Harbor's task name (the task folder or package): name folders in plain words | dataset, its version and hash, the task digest: all automatic |
 
-- **Name every task when you set its `task_id`**, as part of setup: the RL page leads each task row with `task_name`
-  and its Summary shows `task_description` (markdown, what the task tests). A name is 3-8 plain words on the question
+- **Name every task when you set its `task_id`**, with `task_name` and
+  `task_description` (markdown, what the task tests). A name is 3-8 plain words on the question
   the task asks, never only its dataset, never the key's numbers; siblings never share one. In a dataset grouped by
   template, name the template plus the instance number, and describe the template once:
 
   ```python
-  row["task_id"] = f"p1:{template}:{instance}"                          # p1:58:92
+  row["task_id"] = row["id"]                                            # the dataset's own ID column
+  row["dataset_name"] = "GSM8K templates"
   row["task_name"] = f"{TEMPLATE_NAMES[template]} #{instance}"          # Gnomes mining ore with two pickaxes #92
   row["task_description"] = TEMPLATE_DESCRIPTIONS[template]             # Multiplies rates over a shift, then subtracts breaks.
   ```
 
-  A name over 256 characters is cut and newlines become spaces; a description is cut at 4,000.
+  A name is cut at 256 characters, a description at 4,000.
 
 - **Resume.** A relaunch from a checkpoint saved at step k reopens the SAME run with `Rewind(step=k+1)`:
   metric points from k+1 on are deleted and written again, and the earlier attempt's samples past k leave
@@ -285,10 +286,11 @@ Harbor writes each trial to a folder (`result.json`, `agent/trajectory.json`, th
 No adapter: write the samples with `run.samples`; the run is then marked `rl` by itself. Each part is checked against the sample contract before it queues: a
 part sending a field its role does not own (a generator part with `consumed_step`) is dropped with a warning. A
 generator part's `prompt`, `label`, `name`, `description` and optional `family` (its group of tasks) become its
-task's, sent once per task: set `name` and `description` where you set `task_key`, as a dataset sets `task_name`. When
+task's, sent once per task: set `name` and `description` where you set `task_key`. When
 the grader can say why an attempt failed, add `"failure_reason"`: one short category, not the message. Add
-`"sampling": {"temperature": ..., "top_p": ..., "max_new_tokens": ...}` (the engine's own names) to compare settings
-across rollouts. Add `"data_epoch"`: the 0-based pass over the data its task was drawn in (eval: the pass that trained
+`"sampling": {"temperature": ..., "top_p": ..., "max_new_tokens": ..., "max_model_len": ...}` (the
+engine's own names). Tasks from a verifiers environment: `env = register_environment(env_id, run=run)`
+(`probe.connectors.verifiers`), then log `{**part, **env.sample_labels(part)}`. Add `"data_epoch"`: the 0-based pass over the data its task was drawn in (eval: the pass that trained
 the weights it evaluates); leave it out when unknown, never guess. Add `"timestamp"` (timezone-aware,
 `datetime.now(timezone.utc)`; a naive time is dropped) only to plot by your own clock (e.g. the GPU host's). One clock
 per project: then on every rollout of every run, else on none.
@@ -298,8 +300,8 @@ run = probe.init(config=cfg)
 run.samples.plan(expected_steps=steps)
 for step in range(steps):
     rollouts = generate(policy, step)                           # made by the weights of version `step`
-    run.samples.log([{"key": f"train:{step}:{i}", "task_key": r.task_id, "scenario": r.scenario,
-                      "prompt": r.prompt, "label": r.answer, "name": r.name, "description": r.description,
+    run.samples.log([{"key": f"train:{step}:{i}", "task_key": r.task_id, "dataset_name": r.dataset,
+                      "scenario": r.scenario, "prompt": r.prompt, "label": r.answer, "name": r.name, "description": r.description,
                       "group_key": f"train:{step}:{r.group}", "split": "train", "scheduled_step": step,
                       "generated_by": [{"model": {"kind": "policy", "version": step}}],
                       "response": r.text, "reward": r.reward, "passed": r.solved} for i, r in enumerate(rollouts)])
