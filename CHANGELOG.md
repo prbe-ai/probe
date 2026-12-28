@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1030.0
+
+- **Dataset names and context limits are not sent yet.** `run.samples.log` accepts `dataset_name` and
+  `sampling={"max_context_tokens": ...}` and records the sample without them. The next release sends both.
+- **Training runs whose tasks have no ID now get one warning.** Such a task is named by its prompt, so editing the prompt starts a new task. Set `task_id` from your dataset's own ID column.
+- **The RL setup guide has agents write `task_id` on every dataset row**, from the dataset's own ID column, and
+  `dataset_name` beside it, so a task keeps its history when its prompt changes.
+- **Agents keep Kanban current as you work.** With recording on, Probe looks for earlier investigations, files unanswered questions, problems and ideas, and updates threads as work starts, pauses or reaches an answer. A finished run alone leaves the question open.
+
 ## 0.1029.0
 
 - No user-facing changes.
