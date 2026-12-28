@@ -138,9 +138,9 @@ def _read_bsdinfo(pid: int):
     return int(info.ppid), int(info.pgid), render_lstart(int(info.start_tvsec)), info.status == _ZOMBIE, comm
 
 
-def read_args(pid: int) -> list[str] | None:
-    """`pid`'s arguments, exact, from `sysctl KERN_PROCARGS2` on macOS (what `ps` reads); None
-    elsewhere or unreadable (another user's process)."""
+def _read_procargs(pid: int) -> bytes | None:
+    """`sysctl KERN_PROCARGS2`'s bytes for `pid` on macOS (what `ps` reads); None elsewhere or unreadable
+    (another user's process)."""
     lib = _load_libproc()
     if lib is None:
         return None
@@ -156,7 +156,27 @@ def read_args(pid: int) -> list[str] | None:
             return None
     except (OSError, AttributeError, ValueError):
         return None
-    return parse_procargs(ctypes.string_at(buffer, size.value))
+    return ctypes.string_at(buffer, size.value)
+
+
+def read_args(pid: int) -> list[str] | None:
+    """`pid`'s arguments, exact, on macOS; None elsewhere or unreadable."""
+    raw = _read_procargs(pid)
+    return None if raw is None else parse_procargs(raw)
+
+
+def get_launch_path(pid: int) -> str | None:
+    """The path `pid`'s file was started from, which macOS keeps when that file is gone and `get_executable_path`
+    has nothing to say; None elsewhere or unreadable. The kernel wrote it at the exec: `argv[0]` is not read."""
+    raw = _read_procargs(pid)
+    return None if raw is None else parse_launch_path(raw)
+
+
+def parse_launch_path(raw: bytes) -> str | None:
+    """`KERN_PROCARGS2`'s exec path, the text between argc and its first NUL; None when it is not a full path
+    (a program started as `./agy` names no file by it)."""
+    path, end, _ = raw[4:].partition(b"\0")
+    return path.decode("utf-8", "replace") if end and path.startswith(b"/") else None
 
 
 def parse_procargs(raw: bytes) -> list[str] | None:
