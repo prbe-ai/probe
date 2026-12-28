@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1025.0
+
+- **Decisions and research threads work the same for every team.** The CLI, the MCP tools and the daemon no longer
+  check whether your team has them. A decision or thread that an older version put aside because your team had them
+  off is sent by itself after you update, however old it is. A decision keeps the day it was made.
+- **Connecting a new cloud machine works when its IP address belonged to a deleted one.** If your ssh config still
+  names the deleted machine, `probe compute connect` now uses the name that answers, not the first one listed. And
+  `probe compute disconnect` never uninstalls Probe from another machine that had or has the same address: two VMs that
+  swapped addresses, or two behind different jump hosts, each keep their own disconnect.
+
 ## 0.1024.0
 
 - **Probe keeps recording an Antigravity chat after Antigravity updates itself.** `agy` replaces its own program while a
