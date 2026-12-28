@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1021.0
+
+- **The daemon's cost estimate for Claude Sonnet 5.5 is right.** It counted cached reads at twice their real price.
+
 ## 0.1020.0
 
 - Hiding credentials in a long chat is faster again on a coding agent's transcript, which is mostly commands in
