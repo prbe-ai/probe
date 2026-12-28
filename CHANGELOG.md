@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1027.0
+
+- `probe compute connect` says, before you say yes, that probe-node runs outside the container's AppArmor and SELinux limits. That lets Probe tie GPU jobs started outside Kubernetes (plain Docker, or on the machine itself) to their runs; setting `securityContext.appArmorProfile` and `securityContext.seLinuxOptions` to null in your `--values` file keeps the limits, on a connected cluster too.
+- `probe compute connect` names each thing Probe's daemon may read about its own Kubernetes machine (how GPU containers ended, free disk space, the node's conditions) before you say yes, and `jobEnds`, `diskSpace` or `nodeConditions: false` in your `--values` file turns one off, on a connected cluster too.
+
 ## 0.1026.0
 
 - **`probe compute nodes` says which machine has room**: free GPUs, free GPU memory (in all, and the most on one GPU) and free RAM, a line each. `probe compute node <name>` adds the jobs on it now, how the last ones ended, what happened to the machine and its health. The MCP `compute` tool gives agents the same numbers, fits 50 machines in one answer, and takes a machine's name. A number a machine does not send reads "no reading". `nodes` no longer prints the provider and capacity: `probe compute node` and `--json` do.
