@@ -68,8 +68,7 @@ Read `launch.md` first. Four rules:
 
 ## 5. Rent GPUs last
 
-You pay every minute, busy or idle.
-
+- Register the GPU machine before its first job: `compute-setup`. Don't ask.
 - Rent only when the job can start at once. Set up and test on the cheapest machine that works, and keep what it makes where the GPUs can use it.
 - Download in parallel. Start each job as soon as its own files are ready.
 - Check that auto-stop works and is on before the job starts.
@@ -77,8 +76,6 @@ You pay every minute, busy or idle.
 - An order that fills later: never place it before the researcher has given you the most it may cost and when to cancel. Check within 10 minutes that it filled. Still waiting when you finish? That is a problem, not progress: say so.
 
 ## 6. Check it recorded
-
-A job can finish and record nothing.
 
 - `probe run check RUN` says what is missing.
 - Fix whatever a `probe:` warning names. It never stops the job. A run kept on this machine goes out with `probe sync`, once you are signed in.

@@ -2464,10 +2464,10 @@ def daemon_profile_allows(args: "list[str]", session_id: "str | None" = None) ->
         return (needs_directed(args) is None, "probe " + upkeep)
     if head in DAEMON_PROFILE_PLAIN_FLAGS:
         return (_runs_plainly(args, head), "probe " + head)
-    compute, changes = compute_command(args)
+    compute, needs_yes = compute_command(args)
     if compute is not None:
-        # Registering GPUs (compute-any-chat-state): reads and the dry run run; a change with `--directed`.
-        return (not changes or carries_directed(args), "probe " + compute)
+        # Registering GPUs (compute-any-chat-state): it runs, unless it needs the person's yes (`--directed`).
+        return (not needs_yes or carries_directed(args), "probe " + compute)
     directed = _directed_workspace_change(args)
     if directed is not None:
         return (carries_directed(args), "probe " + directed)
@@ -2608,9 +2608,9 @@ def daemon_profile_deny(args: "list[str]", matched: str, session_id: "str | None
     unknown = get_unknown_command_text(args, session_id)
     if unknown is not None:
         return unknown  # no such command in any mode, so never one to switch to
-    compute, _changes = compute_command(args)
+    compute, _needs_yes = compute_command(args)
     if compute is not None:
-        return COMPUTE_DIRECTED_DENY.format(matched="probe " + compute)  # never `/probe inline`
+        return get_compute_deny(args, compute)  # never `/probe inline`
     key, offender = _check_upkeep(args)
     if key is not None and offender is None and needs_directed(args):
         return needs_directed(args)
@@ -2972,11 +2972,11 @@ def grants_auto(args: "list[str]") -> "str | None":
 
 
 #: REGISTERING GPUs (compute-any-chat-state): the main agent runs `probe compute` setup in every chat
-#: state and profile, so registering GPUs never waits on `/probe inline`. Reads, and the connect dry
-#: run, run with no flag; what changes the team's machines or their enrollment credentials runs with
-#: `--directed` (the person said yes to it), in an inline chat too: in auto mode the agent takes inline by
-#: itself, so inline is no yes. The daemon's own process never runs any of it: those commands are SETUP in
-#: its command rules (`command_rules.OWNERS`).
+#: state and profile, so registering GPUs never waits on `/probe inline`. Reads and a plain connect run with no
+#: flag: having Probe is the yes to registering (register-created-machines T2, D3). A job queue, taking Probe off
+#: and enrollment credentials run with `--directed` (the person said yes to it), in an inline chat too: in auto mode
+#: the agent takes inline by itself, so inline is no yes. The daemon's own process never runs any of it: those
+#: commands are SETUP in its command rules (`command_rules.OWNERS`).
 COMPUTE_READS = frozenset({"compute nodes", "compute node", "compute clusters", "compute queue", "compute idle",
                            "compute usage", "compute history", "compute run", "compute enroll-token list"})
 #: ...and what changes only this computer (its tunnel to the team's queue and sky's config there), never the team's
@@ -2984,8 +2984,12 @@ COMPUTE_READS = frozenset({"compute nodes", "compute node", "compute clusters", 
 COMPUTE_LOCAL = frozenset({"compute queue login", "compute queue logout"})
 COMPUTE_CHANGES = frozenset(
     {"compute connect", "compute disconnect", "compute enroll-token create", "compute enroll-token revoke"})
-#: ...and the change whose `--dry-run`, or no `--target`, only detects targets and prints each plan.
-COMPUTE_DRY_RUNS = frozenset({"compute connect"})
+#: ...and the one that needs the person's yes only for a job queue (`_connect_needs_yes`).
+COMPUTE_CONNECT = "compute connect"
+#: What makes a connect set up or change a job queue: these flags, or a target that names one, by its name, its key
+#: or its identity (`build_server_offer`).
+COMPUTE_QUEUE_FLAGS = frozenset({"--offer-queue", "--queue-host", "--queue-host-gpus"})
+COMPUTE_QUEUE_TARGETS = ("skypilot@", "skypilot:", "server/")
 #: Keeping queue jobs off a machine and letting them back (compute-release-gpus T5): the person's call, so with
 #: `--directed`; without `--yes` each only shows its change. RESEARCHER in the command rules, never the daemon's.
 COMPUTE_HOLDS = frozenset({"compute disable", "compute enable"})
@@ -2996,30 +3000,54 @@ COMPUTE_TARGET_FLAG = "--target"
 COMPUTE_CONNECT_BARE_FLAGS = frozenset({"--activity", "--json", "--kuberay-queue", "--no-activity", "--queue-host-gpus",
                                         "--sources"})
 
-#: A `COMPUTE_CHANGES` or `COMPUTE_HOLDS` change without `--directed` (reason `directed_required`).
+#: What needs the person's yes (`compute_command`), run without `--directed` (reason `directed_required`).
 COMPUTE_DIRECTED_DENY = (
     "`{matched}` changes the team's machines or their enrollment credentials, so it was refused before it ran: "
     "from an agent it runs only with `--directed`. Ask the person first, saying exactly what it changes; if they "
     "say yes, run it again with `--directed`, never on your own."
 )
+#: A connect with a word the shell still expands: registering needs no yes, so it never says to ask for one.
+COMPUTE_SHELL_WORD_DENY = (
+    "`{matched}` was refused before it ran: the shell still fills in part of it, so Probe can't see which machine it "
+    "names. Write the target's name out (and any other `$NAME` or `*`), then run it again."
+)
 
 
 def compute_command(args: "list[str]") -> "tuple[str | None, bool]":
-    """`(key, changes)` for `probe compute` setup these args (after `probe`) run: the `COMPUTE_READS`,
-    `COMPUTE_LOCAL`, `COMPUTE_CHANGES` or `COMPUTE_HOLDS` key, and whether it changes anything (a connect with a
-    plain `--dry-run`, or naming no `--target`, does not; a hold without `--yes` does not).
-    `(None, False)` for anything else. A `--dry-run` counts only as a flag click reads as one: before any
-    `--`, not the value of the option before it, and with no word the shell still expands before it."""
+    """`(key, needs_yes)` for `probe compute` setup these args (after `probe`) run: the `COMPUTE_READS`,
+    `COMPUTE_LOCAL`, `COMPUTE_CHANGES` or `COMPUTE_HOLDS` key, and whether it needs the person's yes (a connect only
+    as `_connect_needs_yes` says; a hold without `--yes` does not). `(None, False)` for anything else."""
     own = [arg for arg in args if arg != DIRECTED_FLAG]
     words = command_words(own)
     for key in (" ".join(words[:3]), " ".join(words[:2])):
         if key in COMPUTE_READS or key in COMPUTE_LOCAL:
             return (key, False)
         if key in COMPUTE_CHANGES:
-            return (key, not (key in COMPUTE_DRY_RUNS and (_plain_dry_run(own) or _names_no_target(own))))
+            return (key, key != COMPUTE_CONNECT or _connect_needs_yes(own))
         if key in COMPUTE_HOLDS:
             return (key, _carries_yes(own))
     return (None, False)
+
+
+def _connect_needs_yes(args: "list[str]") -> bool:
+    """Does this `compute connect` need the person's yes: does it set up a job queue, or carry a word the shell still
+    expands, which might? A preview never does (a plain `--dry-run`, or no `--target`)."""
+    if _plain_dry_run(args) or _names_no_target(args):
+        return False
+    return (any(map(_has_shell_text, args)) or any(arg.split("=", 1)[0] in COMPUTE_QUEUE_FLAGS for arg in args)
+            or any(target.startswith(COMPUTE_QUEUE_TARGETS) for target in _flag_values(args, COMPUTE_TARGET_FLAG)))
+
+
+def _has_shell_text(arg: str) -> bool:
+    """Does the shell still fill in part of this word (`$X`, a `{a,b}`, a `*`)?"""
+    return not _SHELL_EXPANSION_CHARS.isdisjoint(arg) or not _GLOB_CHARS.isdisjoint(arg)
+
+
+def get_compute_deny(args: "list[str]", key: str) -> str:
+    """What a `compute_command` that needs the person's yes is refused with: to ask first, or, for a connect the guard
+    can't read (`$X`), to write the name out."""
+    is_unread = key == COMPUTE_CONNECT and any(map(_has_shell_text, args))
+    return (COMPUTE_SHELL_WORD_DENY if is_unread else COMPUTE_DIRECTED_DENY).format(matched="probe " + key)
 
 
 def _carries_yes(args: "list[str]") -> bool:
@@ -3027,7 +3055,7 @@ def _carries_yes(args: "list[str]") -> bool:
     for arg in args:
         if arg == "--":
             return False
-        if not _SHELL_EXPANSION_CHARS.isdisjoint(arg) or not _GLOB_CHARS.isdisjoint(arg):
+        if _has_shell_text(arg):
             return True
         if arg in YES_FLAGS or (arg.startswith("-") and not arg.startswith("--") and "y" in arg):
             return True
@@ -3038,7 +3066,7 @@ def _names_no_target(args: "list[str]") -> bool:
     """Does this `compute connect` name no target? Then it only detects targets and prints each plan, as
     `compute clusters` tells the person to run it. Not where a word the shell still expands might be one."""
     for arg in args:
-        if not _SHELL_EXPANSION_CHARS.isdisjoint(arg) or not _GLOB_CHARS.isdisjoint(arg):
+        if _has_shell_text(arg):
             return False
         if arg.split("=", 1)[0] == COMPUTE_TARGET_FLAG:
             return False
@@ -3046,11 +3074,12 @@ def _names_no_target(args: "list[str]") -> bool:
 
 
 def _plain_dry_run(args: "list[str]") -> bool:
-    """Do these args carry `--dry-run` as the flag itself (`compute_command`)?"""
+    """Do these args carry `--dry-run` as a flag click reads as one: before any `--`, not the value of the option before
+    it, and with no word the shell still expands before it?"""
     for at, arg in enumerate(args):
         if arg == "--":
             return False
-        if not _SHELL_EXPANSION_CHARS.isdisjoint(arg) or not _GLOB_CHARS.isdisjoint(arg):
+        if _has_shell_text(arg):
             return False
         if arg == DRY_RUN_FLAG:
             before = args[at - 1] if at else ""
@@ -3060,15 +3089,15 @@ def _plain_dry_run(args: "list[str]") -> bool:
 
 
 def compute_refusal(args: "list[str]", session_id: "str | None" = None) -> "str | None":
-    """`COMPUTE_DIRECTED_DENY` for a `COMPUTE_CHANGES` or `COMPUTE_HOLDS` change run without `--directed`, in
-    every chat state, else None: reads and the dry run never, and a chat with no stored state is not gated (as
-    the CLI's gate leaves it; the daemon profile's guard still asks `--directed` there, `daemon_profile_allows`)."""
-    key, changes = compute_command(args)
-    if key is None or not changes or carries_directed(args) or not session_id:
+    """The refusal (`get_compute_deny`) for a `compute_command` that needs the person's yes run without `--directed`,
+    in every chat state, else None. A chat with no stored state is not gated (as the CLI's gate leaves it; the daemon
+    profile's guard still asks `--directed` there, `daemon_profile_allows`)."""
+    key, needs_yes = compute_command(args)
+    if key is None or not needs_yes or carries_directed(args) or not session_id:
         return None
     if session_state(session_id) is None:
         return None
-    return COMPUTE_DIRECTED_DENY.format(matched="probe " + key)
+    return get_compute_deny(args, key)
 
 
 def needs_directed(args: "list[str]") -> "str | None":

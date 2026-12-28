@@ -6,7 +6,7 @@ description: Registers a team's GPUs with Probe and reads them - clusters, machi
 
 ## Register GPUs or set up a job queue
 
-Run `curl -fsSL https://platform.prbe.ai/register-gpus.md` and follow it start to end. Not a web-fetch tool: it sums the page up. A machine you set up: its part "A machine you set up". A note says Probe can't read it? Do the dry run anyway.
+Run `curl -fsSL https://platform.prbe.ai/register-gpus.md` and follow it start to end. Not a web-fetch tool: it sums the page up. Nobody asked? Follow only its part "Before the first job". A note says Probe can't read it? Do the dry run anyway.
 
 ## A GPU order that fills later
 
