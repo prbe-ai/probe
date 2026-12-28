@@ -1292,7 +1292,6 @@ def _final(obj: dict) -> NoReturn:
         _emit(obj)
     said = [c for c in (_start_context(), _manual_reminder(), *notices.agent_lines, *lowered_agent, _directive_line())
             if c]
-    # A file keeps the Full profile's rules; the hook owes only the previews line (F7, `take_owed_rules`).
     for ctx in (*said, _owed_rules(said)):
         if not ctx:
             continue
