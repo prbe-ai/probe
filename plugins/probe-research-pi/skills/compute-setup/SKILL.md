@@ -14,10 +14,10 @@ First ask the researcher for the most it may cost and when to cancel. Check with
 
 ## Look at the GPUs
 
-- All reads: `probe compute --help` (no shell: the `compute` tool). They work whatever the Probe state is, and so does the dry run.
-- A machine's jobs: `probe compute node HOSTNAME`. A run's GPUs: `probe compute run RUN`.
-- `released`: the machine left on purpose, never call it lost. `silent`: it stopped reporting and gave no reason.
-- Idle emails, renaming a machine, stopping its reports, removing Probe: an owner or admin does it in the dashboard (Settings → Compute).
+- All reads: `probe compute --help` (no shell: the `compute` tool). They, and the dry run, work in any Probe state.
+- Which machine has room: `probe compute nodes`. Its jobs and health: `probe compute node HOSTNAME`. A run's GPUs: `probe compute run RUN`. "no reading" is never 0.
+- `released`: left on purpose, not lost. `silent`: it stopped reporting, reason unknown.
+- Idle emails, renaming a machine, stopping its reports, removing Probe: owners and admins, in Settings → Compute.
 
 ## The queue
 
