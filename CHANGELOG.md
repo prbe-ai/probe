@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1026.0
+
+- **`probe compute nodes` says which machine has room**: free GPUs, free GPU memory (in all, and the most on one GPU) and free RAM, a line each. `probe compute node <name>` adds the jobs on it now, how the last ones ended, what happened to the machine and its health. The MCP `compute` tool gives agents the same numbers, fits 50 machines in one answer, and takes a machine's name. A number a machine does not send reads "no reading". `nodes` no longer prints the provider and capacity: `probe compute node` and `--json` do.
+- **`probe compute clusters`, `nodes` and `node` say when a machine's Probe daemon is out of date**, with the exact command that updates it: one per plain server, one for a whole Kubernetes cluster. The MCP `compute` tool gives agents the same list (`daemon_updates`).
+- **What the machine saw.** `probe run get` on a failed run lists what its machine reported around its end (a memory kill, a restart, a lost GPU), and says when the machine is the one that knows why it died.
+- **`probe compute run` and the `compute` tool's `run` view now show how a run used its GPUs, even when it sent no GPU
+  metrics.** They give the lowest, average and highest GPU use, GPU memory, power, temperature and RAM its machines
+  measured while it held them, each saying what else is counted in it.
+- **Saving a checkpoint also records how much space is left on the disk it went to.** Probe uses it to warn on the run
+  when the next checkpoint may not fit. It never slows a save, and checkpoints in an object store record nothing.
+
 ## 0.1025.0
 
 - **Decisions and research threads work the same for every team.** The CLI, the MCP tools and the daemon no longer
