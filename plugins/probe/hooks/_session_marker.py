@@ -2974,8 +2974,9 @@ def grants_auto(args: "list[str]") -> "str | None":
 #: REGISTERING GPUs (compute-any-chat-state): the main agent runs `probe compute` setup in every chat
 #: state and profile, so registering GPUs never waits on `/probe inline`. Reads, and the connect dry
 #: run, run with no flag; what changes the team's machines or their enrollment credentials runs with
-#: `--directed` (the person said yes to it), outside an inline chat. The daemon's own process never
-#: runs any of it: those commands are SETUP in its command rules (`command_rules.OWNERS`).
+#: `--directed` (the person said yes to it), in an inline chat too: in auto mode the agent takes inline by
+#: itself, so inline is no yes. The daemon's own process never runs any of it: those commands are SETUP in
+#: its command rules (`command_rules.OWNERS`).
 COMPUTE_READS = frozenset({"compute nodes", "compute node", "compute clusters", "compute queue", "compute idle",
                            "compute usage", "compute history", "compute run", "compute enroll-token list"})
 #: ...and what changes only this computer (its tunnel to the team's queue and sky's config there), never the team's
@@ -2992,9 +2993,10 @@ YES_FLAGS = frozenset({"--yes", "-y"})
 DRY_RUN_FLAG = "--dry-run"
 COMPUTE_TARGET_FLAG = "--target"
 #: `compute connect`'s own flags that take no value but are not `NO_VALUE_OPTIONS` (one takes a value elsewhere).
-COMPUTE_CONNECT_BARE_FLAGS = frozenset({"--json"})
+COMPUTE_CONNECT_BARE_FLAGS = frozenset({"--activity", "--json", "--kuberay-queue", "--no-activity", "--queue-host-gpus",
+                                        "--sources"})
 
-#: A `COMPUTE_CHANGES` command without `--directed`, outside an inline chat (reason `directed_required`).
+#: A `COMPUTE_CHANGES` or `COMPUTE_HOLDS` change without `--directed` (reason `directed_required`).
 COMPUTE_DIRECTED_DENY = (
     "`{matched}` changes the team's machines or their enrollment credentials, so it was refused before it ran: "
     "from an agent it runs only with `--directed`. Ask the person first, saying exactly what it changes; if they "
@@ -3057,17 +3059,14 @@ def _plain_dry_run(args: "list[str]") -> bool:
     return False
 
 
-def compute_refusal(args: "list[str]", session_id: "str | None" = None,
-                    state: "str | None" = None) -> "str | None":
-    """`COMPUTE_DIRECTED_DENY` for a `COMPUTE_CHANGES` command run without `--directed` outside an inline
-    chat, else None: reads and the dry run never, an inline chat keeps running changes with no flag, and a
-    chat with no stored state is not gated (as the CLI's gate leaves it; the daemon profile's guard still
-    asks `--directed` there, `daemon_profile_allows`)."""
+def compute_refusal(args: "list[str]", session_id: "str | None" = None) -> "str | None":
+    """`COMPUTE_DIRECTED_DENY` for a `COMPUTE_CHANGES` or `COMPUTE_HOLDS` change run without `--directed`, in
+    every chat state, else None: reads and the dry run never, and a chat with no stored state is not gated (as
+    the CLI's gate leaves it; the daemon profile's guard still asks `--directed` there, `daemon_profile_allows`)."""
     key, changes = compute_command(args)
     if key is None or not changes or carries_directed(args) or not session_id:
         return None
-    state = state if state is not None else session_state(session_id)
-    if state is None or (state == STATE_FULL and get_agent_access(session_id, state).is_recording):
+    if session_state(session_id) is None:
         return None
     return COMPUTE_DIRECTED_DENY.format(matched="probe " + key)
 
@@ -3261,9 +3260,8 @@ def agent_refusal(args: "list[str]", deny: str = INLINE_SWITCH_DENY,
                   session_id: "str | None" = None) -> "str | None":
     """What every chat state refuses an agent before anything else (T2, T3): its
     move of this chat's switch (`switch_refusal`; `session_id` for auto), a change to the team's machines
-    outside an inline chat (`compute_refusal`), and what records less without `--directed`
-    (`DIRECTED_REQUIRED_DENY`), each without `--directed`; and a removed command, which says what to use instead
-    (`resolve_old_name`). None when none applies."""
+    (`compute_refusal`), and what records less (`DIRECTED_REQUIRED_DENY`), each without `--directed`; and a
+    removed command, which says what to use instead (`resolve_old_name`). None when none applies."""
     removed = resolve_old_name(args).removed
     if removed is not None:
         return removed
