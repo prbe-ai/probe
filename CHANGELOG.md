@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1023.0
+
+- **`probe run get` tells you when a run is on a GPU machine Probe doesn't have.** One line on stderr names the machine and the skill that registers it: "This run is on stt-main, a GPU machine Probe doesn't have. Register it: `compute-setup` skill." The JSON has it as `unregistered_gpu_machine`.
+
 ## 0.1022.0
 
 - **An agent always asks you before it changes your machines.** In an `inline` chat it could run `probe compute disconnect` without your yes, and since agents can switch to `inline` by themselves in auto mode, nobody had to agree. Now `probe compute connect --target`, `disconnect`, `enroll-token create|revoke`, and `disable|enable --yes` need `--directed` (you said yes) in every chat. Commands you type in your own terminal are unchanged.
