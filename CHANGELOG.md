@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1031.0
+
+- **`probe compute node` lists jobs with a run first, and says when a network card's traffic isn't read per card.** An
+  Ethernet card said "No reading" under a line that gave the machine's traffic.
+- **Machine reads say how a job ended in shorter words.** "Killed: out of RAM at its 96 GiB limit", "Evicted by
+  Kubernetes", "Cut off when the machine restarted". A card named as InfiniBand says so, and the network line adds its
+  traffic.
+- **Samples now say which dataset they came from, and how much context the model had.** The name is the row's own
+  `dataset_name` column (ART: in the trajectory's metadata), else what the trainer calls the set: Miles' eval set name, verl's and
+  SkyRL's `data_source`, TRL's eval set key, Harbor's trial source. In a verifiers script, `env.sample_labels(part)` adds the
+  environment's id. With none of these, no name is sent. The context limit is the setting that would have stopped the sample
+  (SkyRL and ART `max_model_len`, TRL `vllm_max_model_length`); when the job sets none, none is sent. `run.samples.log` takes both
+  too, as `dataset_name` and `sampling={"max_context_tokens": ...}`. A Probe server that does not store them yet still gets every
+  sample, without the two.
+- **`probe samples dataset-scores RUN` shows which datasets improved.** Each dataset's pass rate at the first and last validation,
+  and whether the change is more than luck. `probe samples tasks RUN --part train` takes `--dataset`, `--broke timeout`,
+  `--outcome never_passed` and `--sort newly_passing`, finds a task by its stable ID with `--search`, and shows what broke and what
+  improved. Agents read the same through the MCP `samples` tool: `dataset_scores`, and `task_list` with `dataset`.
+
 ## 0.1030.0
 
 - **Dataset names and context limits are not sent yet.** `run.samples.log` accepts `dataset_name` and
