@@ -1,6 +1,6 @@
 ---
 name: track-work
-description: Use it unprompted during any ML work and ALL related work while tracking is on (`/probe`), before answering. Include ideas mentioned in passing. Check Kanban first. File and move threads unprompted. Never write in read or off mode.
+description: Use it unprompted during any ML work and ALL related work (`/probe` on), including ideas mentioned in passing. Check Kanban. No writes in read/off.
 ---
 
 # Track work
@@ -18,15 +18,15 @@ For code that opens no run of its own, `probe exec` opens one. Skip `run start`.
 
 ## Kanban
 
-Act unprompted unless declined. `threads.md`.
+Act unprompted unless declined. Check at project start, switch or resume. One thread per question (`threads.md`).
 
-- Check at project start, switch or resume. One thread per question.
-- File even in passing: `problem` for reproducible weaknesses regardless of cause, `idea` for concrete proposed changes, `question` for other unexplained results. Unassigned unless asked.
-- Skip routine steps and reruns, setup trouble, decisions, speculation and questions answered on the spot. Give the next step in `--description`. No invented follow-ups.
-- Open for later. Investigation starts or resumes? Immediately move even new threads: `probe thread set THREAD --status in_progress --version N`.
-- Link supporting runs. Use `probe thread attempt` even for failures. Deferring a follow-up never pauses active work. Stay active while people, agents or jobs continue. Explicit pause only: `probe thread comment` the next step, then return to Open.
+- File even in passing: `problem` for reproducible weaknesses regardless of cause, `idea` for concrete proposed changes, `question` for other unexplained results. Unassigned unless asked. Link affected runs: `--link run:RUN`.
+- Skip routine steps and reruns, setup trouble, decisions, speculation and questions answered on the spot. `--description`: next step. No invented steps.
+- Open for later. Investigation starts or resumes? Move now: `probe thread set THREAD --status in_progress --version N`.
+- Log each try, even failures without runs: `probe thread attempt THREAD --text 'ACTION AND RESULT'`. Discuss in comments.
+- Stay active while anyone or any job continues. Deferral isn't a pause. Explicit pause only: `probe thread comment` the next step, then return to Open.
 - Resolve only with an answer. Null results count. Job completion and disputed results don't. Reopen overturned answers, explain why.
-- Recheck at handoff or wrap-up. Skip repeats.
+- Recheck at handoff/wrap-up. Skip repeats.
 
 ## Every write
 
@@ -39,11 +39,11 @@ Act unprompted unless declined. `threads.md`.
 
 ## Projects and experiments
 
-- Use the named project. None named? Look first: `probe project suggest`. Reuse by goal across data, models and demos. If none fits:
+- Use the named project. None named? Look first: `probe project suggest`. Same goal, same project. If none fits:
   `probe project create SLUG --kind training --group 'TOPIC' --name 'TITLE' --description 'ONE LINE'`
   `training` changes models, `evaluation` tests them, otherwise `general`. Reuse groups or name the field (1-3 words).
 - Give every project a one-line description and a group. Fill gaps only: `probe project set P --description 'ONE LINE'`, `probe project set P --group 'TOPIC'`
-- A sweep is an experiment, not a project. Several runs, one question: `probe experiment create SLUG --project P --name 'TITLE' --question 'QUESTION'`
+- A sweep is an experiment, not a project. Experiment requested or one question across runs? Reuse a match or create it now. Don't wait for another agent: `probe experiment create SLUG --project P --name 'TITLE' --question 'QUESTION'`
 - Extending: `probe experiment fork OLD SLUG --name 'TITLE' --question 'QUESTION'`
 - No main number yet? Set it once you know it: `probe project set P --metric KEY --goal max` (`min` if lower is better). Tell the researcher.
 

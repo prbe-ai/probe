@@ -19,8 +19,8 @@
 
 ## Follow the work
 
-- Log a try: `probe thread attempt THREAD --text 'WHAT HAPPENED' --link run:RUN`. Link a sweep once by experiment.
-- To explain: `probe thread comment THREAD --text 'TEXT'`. To reopen or pause: `probe thread set THREAD --status open --version N`.
+- Attempts: append `--link run:RUN` when known. Link sweeps once by experiment.
+- Discussion: `probe thread comment THREAD --text 'TEXT'`. To reopen or pause: `probe thread set THREAD --status open --version N`.
 - Resolve: `probe thread resolve THREAD --result 'THE ANSWER' --version N`.
 - Read the latest version N with `probe thread get THREAD`. On conflict reread and reconsider. Preserve others' work, words, assignments and order.
 - Queued: don't repeat. No thread support: use project or experiment notes. Never claim an unsaved change.
