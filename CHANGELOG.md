@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1035.0
+
+- **An agent takes over recording in one line when the Probe daemon is down.** `probe session state inline && probe session project set <project>` now runs as typed. Any other command chained to the switch is still refused, and the refusal says to run the switch on its own first.
+- **Agents report Probe as broken only when it is.** Their rules name a break and a Probe daemon that stays down, and leave out a wrong option and a restart Probe recovers from. While a run is still recorded, the restart line of `probe exec` ends "nothing to do".
+- **"Code not tracked" asks for a commit only of an agent that may make one.** An agent that may not is told to tell the researcher, wherever it reads the fix. A file held as a possible key is still settled first.
+- **Say which file a model read and which it made.** A saved eval row with a file and a text answer now warns once when it does not say which one the model made, with the exact `content` field to add. The `instrument-code` skill shows a speech-to-text example.
+- **Correct rows you already saved.** `run.samples.log([...], role="reread")` may now carry `content`, for rows saved without it.
+
 ## 0.1034.0
 
 - No user-facing changes.
