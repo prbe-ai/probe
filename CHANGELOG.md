@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1038.0
+
+- **The first runs after an upgrade upload their big output files too.** Before, files over 64 MB stayed listed by path and size only for as long as the old version's sender still had work.
+
 ## 0.1037.0
 
 - **Research tracking.** Both recording modes link affected runs when filing a thread and record failed attempts even when there is no run to link. When you request an experiment, they reuse a match or create its record right away.
