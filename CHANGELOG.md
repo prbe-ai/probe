@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1045.0
+
+- **`probe trial drain` finishes a killed Harbor job whose run reached Probe later.** A job that started before its run was in Probe
+  (its chat had no project yet, or Probe was down) kept the run's temporary `local:` id, so the drain failed with `run not found` and
+  the killed trial read running for good. It now writes to the run that id became, and says what it waits for when there is none yet.
+
 ## 0.1044.0
 
 - No user-facing changes.
