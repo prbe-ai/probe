@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1033.0
+
+- **`finish()` no longer waits for big output files Probe saves by itself.** Files of 64 MiB to 5 GiB that a run wrote are uploaded in the background after the run closes, for every team. In a container or a cluster job they are still only listed, unless the run's folder and Probe's queue are on the same network disk. Until then the run shows each file's path and size, and it keeps them if the machine goes away first. Files you log yourself are still stored before `finish()` returns. `probe outbox status` lists the files still to send in `uploading`, counts them in `waiting`, and exits 2 until they are stored.
+- **`probe compute idle` and the `compute` tool now say what you hear about idle machines, not what your team does.** For example: `Probe emails you once a machine sits idle for 2 h.` The link opens your own email settings.
+- An import that stops no longer sends an email. `probe import` shows that it stopped, why, and how far it got.
+- **A job whose home folder it cannot read records its run.** Probe took the unreadable folder for an uninstall or a sandbox, so the job waited 90 seconds and recorded nothing. It now works from the temp folder, in a pod that forbids new privileges too.
+- **`probe exec` says when a job still writes to the run you named.** Before the launcher starts, it prints how to replace that job and how to open a linked run instead.
+- **`probe exec` says at once when a launcher failed.** It prints the command that launches again into the same run and the one that closes it. The exit code stays the launcher's.
+- **A job started with `probe exec` takes back its run when that ended before any job joined it**, as `probe.init()` does.
+- **The outbox line names the run its refused writes belong to.** It says "2 writes refused for run R" (up to three
+  runs, then "+2 more"), and "not this command's run" when the command names a run and certainly none of them.
+- **An old `probe` from a pip install that comes first on your PATH is now pointed out.** When it is too old to hand its
+  work to the Probe service, a new chat and `probe doctor` name its path and say to use `~/.local/bin/probe`.
+- **`probe doctor --send` from a chat now carries what that chat's daemon worker was doing.** It sends where the worker
+  was stuck, when it last renewed its stamp and when it last looked, also after a hand-over, and the ends of that chat's
+  own logs: its worker's log and output, and its transcript recorder's log. Never another chat's. A report sent from one
+  chat no longer holds back another chat's for 30 minutes.
+  A daemon worker asked to stop because its stamp lapsed writes down where it was stuck first.
+
+The daemon and inline agent now follow the same rules for filing research, updating Kanban, checking runs and editing notes. Both skip checks on healthy runs and read only the relevant paragraphs for a small note edit.
+
 ## 0.1032.0
 
 - **A line of Python is no longer held as a possible key for its variable's name.** `mask[token] = token==gap_id` was held,
