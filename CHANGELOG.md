@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1041.0
+
+- **A job that comes back by `PROBE_RUN_ID` keeps the points its killed attempt left on disk.** They are sent and stored before the run is taken over; the server used to refuse them.
+- **A job started again after a Python error joins its run.** In the same container, by the same Kubernetes Job or by a Slurm requeue, `PROBE_RUN_ID` continues the `failed` run as a new attempt. Any other job with that id is refused, as before.
+- **`probe run check` says what became of refused data.** It prints a line for each refusal, and the run is incomplete (exit 2) only when some of that data is lost.
+
 ## 0.1040.0
 
 - No user-facing changes.
