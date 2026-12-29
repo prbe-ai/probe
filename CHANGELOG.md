@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1037.0
+
+- **Research tracking.** Both recording modes link affected runs when filing a thread and record failed attempts even when there is no run to link. When you request an experiment, they reuse a match or create its record right away.
+
 ## 0.1036.0
 
 - No user-facing changes.
