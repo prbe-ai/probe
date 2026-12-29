@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1044.0
+
+- No user-facing changes.
+
 ## 0.1043.0
 
 - **A Harbor task can name its own dataset.** Write `dataset_name = "Medical costs"` under `[metadata]` in the task's
