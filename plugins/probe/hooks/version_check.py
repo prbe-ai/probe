@@ -105,6 +105,9 @@ import server_notices
 # about its GPU jobs (research-os compute_messages.py, round 2). Sibling import, as above.
 import compute_directive
 
+# An old pip-installed `probe` ahead of the current one on PATH. Sibling import, as above.
+import _old_probe
+
 TTL = version_policy.TTL
 BACKOFF = version_policy.BACKOFF
 TIMEOUT = version_policy.TIMEOUT
@@ -1256,6 +1259,14 @@ def _directive_line() -> "str | None":
     return compute_directive.standing_line()
 
 
+def _old_probe_line() -> "str | None":
+    """The agent's shell would run an old pip-installed `probe`: which one to use instead (`_old_probe`). None with
+    Probe `off` here, and on PreCompact."""
+    if os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT or _probe_state() == _session_marker.STATE_OFF:
+        return None
+    return _old_probe.get_old_probe_line(os.environ.get("PATH"))
+
+
 def _final(obj: dict) -> NoReturn:
     """Merge the post-compaction nudge into whatever main() was going to say.
 
@@ -1283,15 +1294,15 @@ def _final(obj: dict) -> NoReturn:
             prior = obj.get("systemMessage")
             obj["systemMessage"] = f"{prior}\n{notice}" if prior else notice
         context = [c for c in (_inline_reminder(), _manual_reminder(), *notices.agent_lines, *lowered_agent,
-                               _directive_line()) if c]
+                               _old_probe_line(), _directive_line()) if c]
         rules = _owed_rules(context)
         if rules:
             context.append(rules)
         if context:
             obj["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": "\n\n".join(context)}
         _emit(obj)
-    said = [c for c in (_start_context(), _manual_reminder(), *notices.agent_lines, *lowered_agent, _directive_line())
-            if c]
+    said = [c for c in (_start_context(), _manual_reminder(), *notices.agent_lines, *lowered_agent, _old_probe_line(),
+                        _directive_line()) if c]
     for ctx in (*said, _owed_rules(said)):
         if not ctx:
             continue
