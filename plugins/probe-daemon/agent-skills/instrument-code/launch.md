@@ -38,7 +38,7 @@ Only ever put a run's own key in a Ray job: Ray's dashboard shows it.
 
 - `probe.init(config=args)` joins the run the launcher opened.
 - Several processes can join the same run.
-- A job that starts again after a crash needs `PROBE_RUN_ID` beside the key. It then says `probe: reopened run ...`.
+- A restarted job rejoins its run by `PROBE_RUN_ID`. After a Python error, only on Kubernetes or Slurm. Elsewhere, add `--external-id`.
 - Another `project` or `experiment` than the run's own is an error (`probe.FROM_ENV` is fine). Another `slug` or `question` is ignored, with a warning.
 - A job that starts late still gets its run, even if the queue already ended that run as `completed`.
 - `name` counts on the first attempt only. A name from `probe exec --name` stays: use that to name an RL trainer's run.
