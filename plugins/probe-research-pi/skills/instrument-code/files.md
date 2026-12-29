@@ -6,13 +6,13 @@ It ends when it finishes, crashes, or is killed.
 
 - **Files it made or changed** in its folder, as `outputs/PATH`. Left out: `.git`, `.venv`, `node_modules`, caches, files named like keys (`.env`, `*.pem`), and in a home folder everything that starts with a dot.
 - **What it printed**, from `import probe` on: the first 2 MB and the last 8 MB. Read it with `probe run logs RUN`, again for more. A notebook's output is not kept. Under `probe exec` with `torchrun`, the processes on that machine share one log; other machines keep their own.
-- **Nothing**, when the whole container or job step dies at once. There, write to a bucket or a mounted disk as you go.
+- **Nothing**, when the whole container or job step dies at once. There, write to a bucket or mounted disk as you go.
 
 ## Big files
 
 - Up to 64 MB goes up when the run ends. Probe spends at most 120 s looking at files (`PROBE_CAPTURE_BUDGET_SEC`).
-- Team has big files on: up to 5 GB, sent after the run ends. Only the first 16 MB is checked for secrets, so keep them out.
-- Over a limit, Probe keeps the path and size, not the file. On a machine that gets deleted, the file is lost: write checkpoints to a bucket or a mounted disk.
+- 64 MB to 5 GB goes up after the run closes and counts as team storage. Before deleting the machine, `probe outbox status` must exit 0 with `waiting` 0. Only the first 16 MB is checked for secrets, so keep them out.
+- In a container or cluster job those files never go up: Probe keeps only the path and size, like anything over a limit. Write checkpoints to a bucket or mounted disk.
 
 ## Add a file yourself
 
@@ -21,13 +21,13 @@ It ends when it finishes, crashes, or is killed.
 | Outside the run's folder, or with a name you choose | `probe.log_artifact("NAME", path="PATH")` |
 | A checkpoint | Also `step_index=STEP`, needed to resume. Only `.ckpt`, `.safetensors`, `.pt`, `.pth` count |
 | Already in a bucket | `probe.log_artifact("NAME", uri="s3://...")` |
-| No file, only facts | `probe.log_artifact("NAME", has_bytes=False, meta={...})`. With the name alone, Probe sends the file of that name, if there is one |
+| No file, only facts | `probe.log_artifact("NAME", has_bytes=False, meta={...})`. With the name alone, Probe sends the file of that name, if any |
 
-Runs that share a folder at the same time: Probe can't tell whose files are whose, so it saves none and warns. Give each its own: `outputs="results/SEED"`, also on `probe exec`.
+Runs sharing a folder at the same time: Probe can't tell whose files are whose, saves none and warns. Give each its own: `outputs="results/SEED"`, also on `probe exec`.
 
 ## Leave files out
 
-- Some paths (data, checkpoints): list them in `.probeignore` at the top of the repository, written like `.gitignore`, or in `PROBE_IGNORE`. It covers code, outputs and files read. `!` puts one back.
+- Some paths (data, checkpoints): list them in `.probeignore` at the repository's top, written like `.gitignore`, or in `PROBE_IGNORE`. It covers code, outputs and files read. `!` puts one back.
 - All outputs: `probe.init(capture_outputs=False)` or `PROBE_CAPTURE_OUTPUTS=0`.
 - The log: `PROBE_CAPTURE_LOG=0`. A run that is killed then saves nothing.
 - Files read: `probe.init(capture_reads=False)` or `PROBE_CAPTURE_READS=0`.
@@ -43,7 +43,7 @@ Runs that share a folder at the same time: Probe can't tell whose files are whos
 Probe hides text that looks like a key, and says once which field and why.
 
 - Not a key? Start the job again with `PROBE_KEEP_SECRETS="WHY"`, or `probe.init(keep_secrets="WHY")`. On a `probe` command: `--keep-secrets "WHY"`.
-- That run's text is then stored as it is, for the whole team to read, with your reason. Never put the hidden text in the reason.
+- That run's text is then stored as is, for the whole team to read, with your reason. Never put the hidden text there.
 - Always hidden: a Harbor task's `env`, Miles' environment variables and ART's API key.
 
 ## A file was held back
@@ -67,7 +67,7 @@ Probe records each file the run opens and links it to the run that made it.
 
 ## A config file names the data or the model
 
-Name those lines once, each with its role, and pass the file. Probe then links them on every run.
+Name those lines once, each with its role, and pass the file. Probe links them on every run.
 
 ```python
 probe.init(
@@ -78,9 +78,9 @@ probe.init(
 
 - `*` is any key at that level.
 - Roles: `train`, `validation`, `test`, `eval`, `init`, `tokenizer`, `other`.
-- Put it in the team's job tool when there is one: `probe exec` takes both (`probe exec --help`). Or set `PROBE_CONFIG_FILE` and `PROBE_CONFIG_INPUTS` (JSON) and pass them to the job as you pass `PROBE_RUN_ID`.
+- Put it in the team's job tool, if any: `probe exec` takes both (`probe exec --help`). Or set `PROBE_CONFIG_FILE` and `PROBE_CONFIG_INPUTS` (JSON) and pass them to the job as you pass `PROBE_RUN_ID`.
 - Never name an output: a result, a summary, an archive path.
-- After the first run, `probe run config RUN` lists what was linked. `unresolved_inputs` says what wasn't, and why.
+- After the first run, `probe run config RUN` lists what was linked, and `unresolved_inputs` what wasn't and why.
 
 ## Hide or show a run later
 
