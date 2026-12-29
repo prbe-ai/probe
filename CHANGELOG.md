@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1034.0
+
+- No user-facing changes.
+
 ## 0.1033.0
 
 - **`finish()` no longer waits for big output files Probe saves by itself.** Files of 64 MiB to 5 GiB that a run wrote are uploaded in the background after the run closes, for every team. In a container or a cluster job they are still only listed, unless the run's folder and Probe's queue are on the same network disk. Until then the run shows each file's path and size, and it keeps them if the machine goes away first. Files you log yourself are still stored before `finish()` returns. `probe outbox status` lists the files still to send in `uploading`, counts them in `waiting`, and exits 2 until they are stored.
