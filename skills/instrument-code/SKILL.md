@@ -52,9 +52,9 @@ probe.finish()
 
 If `probe session status` says `on (inline)`, follow `track-work` first: `probe session project set PROJECT`. The script still names no project, and you set no `PROBE_PROJECT`.
 
-## 3. Commit and push first
+## 3. Commit and push first, if you may
 
-Probe saves your last pushed commit and what changed since. No git means no code is saved. If the job runs from a copy without git:
+Probe saves your last pushed commit and what changed since. No git: no code is saved. A job from a copy without git:
 `probe exec --name 'TITLE' --repo URL --commit SHA -- CMD`
 
 ## 4. Running on another machine

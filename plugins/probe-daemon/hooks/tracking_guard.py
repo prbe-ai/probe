@@ -2681,7 +2681,19 @@ def _refuse_command(deny: str, matched: str, command: str, session_id: str) -> N
             if text is not None and text.startswith("There is no " + matched):
                 _refuse(text)
                 return
-    _refuse(deny.format(matched=matched))
+    _refuse_line(deny.format(matched=matched), command)
+
+
+def _refuse_line(said: str, command: str) -> None:
+    """Refuse a command of `command`'s line with `said`; where the line also switches to inline, say to run that on its
+    own first. A warm host may hold an older `_session_marker` without that text."""
+    get_switch_text = getattr(_session_marker, "get_switch_alone_text", None)
+    for args in _probe_invocations(command) if get_switch_text is not None else ():
+        text = None if _asks_help_plainly(args) else get_switch_text(args)
+        if text is not None:
+            said += "\n\n" + text
+            break
+    _refuse(said)
 
 
 #: Set by the lean `probe-research-daemon` plugin's routes.json: this machine's
@@ -2760,13 +2772,17 @@ def _deny_daemon_profile(payload: dict, session_id: str) -> None:
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if not isinstance(command, str):
         return
+    # A warm hook host may hold an older `_session_marker` without it.
+    is_recovery = getattr(_session_marker, "is_inline_recovery", None)
+    if is_recovery is not None and is_recovery(command, session_id):
+        return
     for args in _probe_invocations(command):
         if _asks_help_plainly(args):
             continue
         allowed, matched = _session_marker.daemon_profile_allows(args, session_id)
         if not allowed:
             _save_refusal(payload, args, "daemon_chat")
-            _refuse(_session_marker.daemon_profile_deny(args, matched, session_id))
+            _refuse_line(_session_marker.daemon_profile_deny(args, matched, session_id), command)
             return
     if state == _session_marker.STATE_READ_ONLY:
         # `read only (daemon)`: the runs' own data is a write like any other.
@@ -2804,7 +2820,7 @@ def _refuse_off_profile(payload: dict, session_id: str) -> bool:
         text = get_off_profile_refusal(fill(args) if trusted else args, session_id)
         if text is not None:
             _save_refusal(payload, args, "chat_not_on")
-            _refuse(text)
+            _refuse_line(text, command)
             return True
     return False
 

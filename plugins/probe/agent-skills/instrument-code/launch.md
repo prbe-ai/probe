@@ -71,15 +71,15 @@ In a Ray driver, call `ray.init()` before `probe.init()`. The launchers in `rl-f
 
 ## The team's own job tool
 
-When jobs start through a team tool (a submit command, a queue, a shared start script or image), put Probe in that tool and commit it. Then every job records, whoever starts it.
+When jobs start through a team tool (a submit command, a queue, a shared start script or image), put Probe in that tool and, if you may, commit it. Then every job records, whoever starts it.
 
 - Around each submit: `probe exec --name 'TITLE' --project SLUG --detached-launcher -- SUBMIT`. Always give both: a new run needs a name, and a teammate's shell has no project.
 - Put that submit's `PROBE_TOKEN`, `PROBE_RUN_ID` and `PROBE_RUN_EPOCH` in that one job's settings. Never in a shared secret, a file or a profile: the next job would write into the old run.
 - Runs that share a question: add `--experiment SLUG`, taken from that submit, never fixed in the tool. It must exist already. Naming it only in the script does nothing.
 - One run per job. Processes of one job share it. An array, or several seeds, need one run each.
 - First run `probe whoami`. If it fails, submit the plain way with `PROBE_MODE=disabled` and say so in one line.
-- If `probe exec` fails, show the error. Never submit again: the job may be in the queue already.
-- A config file names the job's data or model? Record them here too: `files.md`.
+- If `probe exec` fails, show the error. Never submit again: the job may already be queued.
+- A config file names the job's data or model? Record them too: `files.md`.
 - Test it with one short CPU job before any GPU job. Its run must show up.
 
 ## Keys

@@ -50,7 +50,7 @@ Probe hides text that looks like a key, and says once which field and why.
 
 A code or output file is held back when its contents, name or path look like a key. The rest goes up. The run's warning and `probe run check RUN` name the file and its lines, never the key.
 
-- **Not a key:** `probe run allow-file RUN PATH --why "WHY"` sends it. For a committed code file it can add a line to `.probeallow`, and says so: commit that, and later runs send the file too, until its contents change. Every held file of a run: `PROBE_KEEP_SECRETS="WHY"` on the job. Code in a key folder (`secrets/`, `.ssh/`) only goes with `allow-file`. Tell the researcher.
+- **Not a key:** `probe run allow-file RUN PATH --why "WHY"` sends it. Later runs send a code file too, until its contents change. If it says it added a line to `.probeallow`, commit that if you may commit here. Every held file of a run: `PROBE_KEEP_SECRETS="WHY"` on the job. Code in a key folder (`secrets/`, `.ssh/`) only goes with `allow-file`. Tell the researcher.
 - **A real key:** move it to an environment variable or a file git ignores. Tell the researcher to replace the key.
 - **Leave it out for good:** `probe run allow-file RUN PATH --skip`, also when the file is gone.
 - Never rename it, reword it or put it in `.probeignore` to get past the check.

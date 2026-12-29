@@ -152,30 +152,30 @@ small files, never a dataset or a checkpoint. `probe code show` lists them;
 be rebuilt: want "0 unavailable".
 
 - A glob that matches nothing and a path outside the snapshot root are refused.
-- Code is saved as the last pushed commit plus one diff: commit and push before a
-  run, so anyone can rebuild it.
+- Code is saved as the last pushed commit plus one diff: if you may, commit and push
+  before a run, so anyone can rebuild it.
 - Named, not saved: a new or binary file over 1 MB, a text file whose change is
   over 1 MB, one git ignores (`--include` saves it, up to 1 MB), one that looks
   like a key. Data over 1 MB is only named, no warning.
-- No git, or a commit nobody pushed: the run says "code not tracked" until you run
-  the command its message names, during or after the run:
+- No git, or an unpushed commit: the run says "code not tracked" until you run
+  the command it names, during or after the run:
 
 | the code | do this |
 |---|---|
-| is not in git, or has ten or more new code files and more than git has | add it to git, commit and push, then `probe code save RUN` in its folder |
+| is not in git, or has ten or more new code files, more than git has | if you may commit and push here: `git add`, commit, push, then `probe code save RUN` in its folder. If you may not, tell the researcher |
 | is a frozen copy, its repository on this machine | `probe code save RUN --cwd COPY --git REPO` |
 | is a frozen copy, its repository elsewhere | `probe code save RUN --repo URL --commit SHA [--path FOLDER]` |
 
-  Several runs of one folder: `probe code save RUN1 RUN2 ...`.
-  For a frozen copy, Probe compares the run's files with that commit. All the same:
+  Several runs, one folder: `probe code save RUN1 RUN2 ...`.
+  Probe compares a frozen copy's files with that commit. All the same:
   the mark clears. Some differ: they are named and the mark stays, so name the
-  commit that ran, or commit and push the code that ran. A repository this machine
+  commit that ran, or push the code that ran if you may. A repository this machine
   can't read is saved as "set by hand, not checked" and the mark clears: check the
-  address, and never name a commit you are not sure of. Any other "its commit is not
-  checked" keeps the mark: run the command its message gives, where git can read the
-  repository. A run that recorded its own
-  commit keeps it, unless what you name holds the same files. Probe never creates a
-  repository or pushes: you do, asking first where the team would want a say.
+  address, and name only a commit you are sure of. Any other "its commit is not
+  checked" keeps the mark: run the command its message gives, where git can
+  read it. A run that recorded its own
+  commit keeps it, unless what you name holds the same files. Probe never makes a
+  repository or pushes: you do, if you may.
 
 The decision record is an artifact on the run, `inputs-decision.json` of kind
 `inputs_decision`:

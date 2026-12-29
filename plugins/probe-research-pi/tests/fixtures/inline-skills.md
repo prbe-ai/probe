@@ -10,7 +10,7 @@ For code that opens no run of its own, `probe exec` opens one. Skip `run start`.
 
 - Training, evals, sweeps, prompts, datasets, papers, methods, results, related fixes and requests.
 - Skip app code that calls models, CI, deploys and Probe development (`reference.md` 11).
-- Setup failures: one note line only.
+- Setup failures: one note line.
 - ML parts only. No writes in `read` or `off`. Outside auto mode, never move the switch.
 
 ## Kanban
@@ -22,7 +22,7 @@ Act unprompted unless declined. `threads.md`.
 - Skip routine steps and reruns, setup trouble, decisions, speculation and questions answered on the spot. Give the next step in `--description`. No invented follow-ups.
 - Open for later. Investigation starts or resumes? Immediately move even new threads: `probe thread set THREAD --status in_progress --version N`.
 - Link supporting runs. Use `probe thread attempt` even for failures. Deferring a follow-up never pauses active work. Stay active while people, agents or jobs continue. Explicit pause only: `probe thread comment` the next step, then return to Open.
-- Resolve only with an answer. Null results count. Job completion and disputed results don't. Reopen overturned answers and explain why.
+- Resolve only with an answer. Null results count. Job completion and disputed results don't. Reopen overturned answers, explain why.
 - Recheck at handoff or wrap-up. Skip repeats.
 
 ## Every write
@@ -47,9 +47,9 @@ Act unprompted unless declined. `threads.md`.
 ## Runs
 
 - First ML prompt (before runs) and project switches: `probe session project set P`. Check: `probe session project show`. Scripts omit project.
-- `probe run move RUN --to P` for this session's early default runs (`home_source: context`) or runs left behind after switching.
+- `probe run move RUN --to P` for this session's early default runs (`home_source: context`) or left behind after switching.
 - `probe.init()` (`instrument-code`) or `probe exec --name 'TITLE' -- CMD`. Start or move into `--experiment E` only for its question.
-- Commit and push first. Flag training, evaluation or a sweep as unrecorded if it has no run, its run still waits for a running job, or it logs no metrics. Apply `instrument-code` to launchers.
+- If you may, commit and push first. Flag training, evaluation or a sweep as unrecorded if it has no run, its run still waits for a running job, or it logs no metrics. Apply `instrument-code` to launchers.
 - Name and describe runs. Probe writes neither. When it starts: `probe run set RUN --name 'TITLE' --description 'WHAT IT TESTS, ONE SENTENCE'`. If Probe says the name or description is locked, send only the other one.
 - Inputs: `probe dataset use dataset:NAME@3 --run RUN --role train`, `probe checkpoint use checkpoint:RUN@step400 --run RUN --role init`. Others: `reference.md` 3.
 - Scoring and data prep aren't runs: `instrument-code/grades.md`, `probe dataset add PATH --name NAME --from INPUT --step 'WHAT YOU DID'`

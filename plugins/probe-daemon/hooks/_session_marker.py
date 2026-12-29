@@ -5989,6 +5989,33 @@ PROBE_MESSAGES_RULE_FLOWED = "\n\n".join(
     textwrap.fill(paragraph, 77, break_long_words=False, break_on_hyphens=False)
     for paragraph in PROBE_MESSAGES_RULE.rstrip("\n").split("\n\n")
 ) + "\n"
+
+
+#: The one line of two commands a daemon chat's hook lets through (`is_inline_recovery`): the outage text's two steps,
+#: each typed `probe` or as the launcher. Nothing else fits: no option, quote with a value in it, redirection or third command.
+_TYPED_PROBE = "(?:probe|" + re.escape(AGENT_COMMAND) + ")"
+_PROJECT_REF = r"[A-Za-z0-9][A-Za-z0-9._:/-]*"
+_INLINE_RECOVERY = re.compile(
+    _TYPED_PROBE + " +session +state +inline +&& +" + _TYPED_PROBE
+    + " +session +project +set +(?:" + _PROJECT_REF + "|'" + _PROJECT_REF + "'|\"" + _PROJECT_REF + "\")")
+#: Ends the refusal of a command on one line with `session state inline`: the hook judges a whole line by the state
+#: before it ran. `{switch}`: the switch as this chat may run it.
+SWITCH_ALONE_FIRST = "Nothing on this line ran. Run `{switch}` on its own first, then the rest."
+
+
+def is_inline_recovery(command: str, session_id: str) -> bool:
+    """Is `command` exactly `probe session state inline && probe session project set <project>`, in an auto chat whose
+    Probe daemon is down? Its second command is refused by the state before the first, though each may run alone."""
+    return (_INLINE_RECOVERY.fullmatch(command.strip(" ")) is not None and is_auto_chat(session_id)
+            and get_daemon_outage(session_id) is not None)
+
+
+def get_switch_alone_text(args: "list[str]") -> "str | None":
+    """`SWITCH_ALONE_FIRST` when `args` (after `probe`) switch the chat to inline, else None."""
+    if command_words(args)[:3] != [*SWITCH_SET.split(), INLINE_WORD]:
+        return None
+    directed = " --directed" if carries_directed(args) else ""
+    return SWITCH_ALONE_FIRST.format(switch="probe " + SWITCH_SET + " " + INLINE_WORD + directed)
 def session_state(session_id: str) -> "str | None":
     """This conversation's state, or None when nobody has decided yet.
 
@@ -6799,7 +6826,8 @@ FEEDBACK_RULE = (
 )
 FEEDBACK_COMMAND = '`probe feedback send "<text>"` - ' + FEEDBACK_RULE
 DOCTOR_RULE = (
-    "`probe doctor --send` on CLI error or daemon stop, once per problem. Cite id in feedback."
+    "`probe doctor --send` when Probe breaks or its daemon stays down (not a wrong option or a restart it recovers "
+    "from), once per problem. Cite id in feedback."
 )
 _PAPERS_AND_PLAN_RULES = (
     "### PAPERS:\n"
