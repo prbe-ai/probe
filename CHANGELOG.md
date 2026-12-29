@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1042.0
+
+- No user-facing changes.
+
 ## 0.1041.0
 
 - **A job that comes back by `PROBE_RUN_ID` keeps the points its killed attempt left on disk.** They are sent and stored before the run is taken over; the server used to refuse them.
