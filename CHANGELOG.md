@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1043.0
+
+- **A Harbor task can name its own dataset.** Write `dataset_name = "Medical costs"` under `[metadata]` in the task's
+  `task.toml`, and the Episodes tab groups the task there. Without it, a task still goes under the Harbor dataset the
+  job took it from.
+- **A try that was killed stays with its task's dataset.** Harbor, Miles, SkyRL and verl tries now name their dataset
+  when they start, so the Episodes tab no longer lists the task a second time with no dataset when a try dies before it
+  finishes. An eval try whose dataset only Miles names, not its row, still gets the name when the eval ends.
+- **`probe trial add` and `probe trial drain` find git and package tasks.** They look where Harbor downloaded the task
+  (its cache, or the job's `download_dir`), so those tries keep the task's question, files and dataset name. A git task
+  that changed since the job ran is left out rather than shown as the old one.
+- **With a read-only seat, Probe on your computer reads and records nothing.** No daemon starts, chats and runs are not
+  recorded, and nothing piles up waiting to be sent. A write or `probe ask` says so in one line, a script with
+  `probe.init()` runs as usual and says it isn't recorded, and your agent can still look things up. `probe feedback send`
+  still works. A script's `Client()` still reads; its runs and writes do nothing.
+- **When an owner changes your seat, Probe picks it up on its own.** Your next write, run, sign-in or `probe doctor`
+  works at once. An open chat, and a job that was recording when your seat became read-only, record again within about
+  five minutes; what they did before that is not sent.
+- **A slow AI search is run once, and its answer is waited for.** Probe gave up on a search after 30 seconds, as long as
+  the search itself may take, and ran it again, up to four times. It now waits up to a minute, and tries again only when
+  the search never started. Keyword searches are as before.
+
 ## 0.1042.0
 
 - No user-facing changes.
