@@ -10,10 +10,10 @@ Put Probe in the scripts you write. Asked only to run a script with no Probe in 
 
 Use the same Python that runs the script. The `probe` command has its own Python, so having it is not enough. The package is `probe-research`; `probe` and `probe-agent` on PyPI are something else.
 
-- `uv add 'probe-research>=0.886.0'` or `pip install 'probe-research>=0.886.0'`, or add it to the project's requirements file or image.
-- No environment yet: `uv venv` (Python 3.10 or newer), then `uv pip install 'probe-research>=0.886.0'`.
-- Check, from the script's folder: `python -c "from probe import init; import importlib.metadata as m; print(m.version('probe-research'))"` prints 0.886.0 or newer.
-- If the install fails, fix the package it names, or tell the researcher. Never drop `>=0.886.0`.
+- `uv add 'probe-research>=0.990.0'` or `pip install 'probe-research>=0.990.0'`, or add it to the project's requirements file or image.
+- No environment yet: `uv venv` (Python 3.10 or newer), then `uv pip install 'probe-research>=0.990.0'`.
+- Check, from the script's folder: `python -c "from probe import init; import importlib.metadata as m; print(m.version('probe-research'))"` prints 0.990.0 or newer.
+- If the install fails, fix the package it names, or tell the researcher. Never drop `>=0.990.0`.
 
 ## 2. Add it to the script
 
@@ -100,7 +100,7 @@ Files the run made or changed in its folder, what it printed, and which files it
 | Another machine, a container, Ray workers, the team's own job tool, or tmux and nohup here | `launch.md` |
 | Moving from W&B | `from-wandb.md` |
 | Not Python | `other-languages.md` |
-| Grading a run, choosing its charts, or timing its parts | `grades.md` |
+| Saving eval outputs (text, audio, images), grading, charts, timings | `grades.md` |
 | Continuing, restarting or copying a run | `relaunch.md` |
 | A file or text was held back or left out, or you want to hide a run | `files.md` |
 | A config file names the run's data, model or checkpoint | `files.md` |
