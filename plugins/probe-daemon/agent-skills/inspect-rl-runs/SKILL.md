@@ -30,7 +30,7 @@ Say each reason, its count and one task it hits.
 
 1. `stats` by `step`: mean reward, pass rate, count. Say how many errored or were not graded: the means skip them.
 2. The run's own metrics as series: loss, grad norm, KL, entropy, clip fraction, response length.
-3. By task: `task_list`, then `task_history` for one task.
+3. `task_list`, then one task's `task_history`. By dataset: `dataset_scores`.
 
 Say the trend with numbers.
 
