@@ -2,16 +2,11 @@
 name: visualize-progress
 description: Renders progress of the current project/work tracked in Probe - meant to be used to help the user visualize what is going on.
 ---
+
 # Show research progress
 
-Draw where the work stands. Read every fact from Probe now, never from memory.
-
-## Where to read
-
-- The team's work: ask the daemon once, with a long shell timeout, for every fact below, each with its id or number: `probe ask --full 'QUESTION'`. No `'` inside the question. Name the project only if a read gave it to you, else ask about this chat's work.
-- Is Probe on: `probe session status`
-- A fact it doesn't give is `?`. Call nothing done unless the answer shows it or the run is closed (`probe run end`).
-- No facts in the reply (`not asked`, `asked`, `still looking`, `failed`)? Do what it says, or say you could not look and draw nothing.
+Check `probe session status`. In off, say you cannot look.
+Use fresh Probe data. Mark unverified facts `?`. Call nothing done until writes arrive or the run closes.
 
 ## Draw it
 
@@ -37,11 +32,11 @@ RESEARCH ARC  ·  bird-sql-agentic-rl / grpo-kl-sweep                     4 of 8
 
 ## Status lines
 
-At most four, usually two. Only what could change what happens next.
+At most four, usually two. Include only what could change the next step.
 
-- `missing`: what should exist and doesn't, like a question, a summary, or a live run's snapshot.
+- `missing`: what should exist and doesn't, like a question, a summary, a live run's snapshot, or unsent writes.
 - `attention`: the sharpest open warning in the project's notes, one line. None? Leave it out, never make one up.
-- `tracking`: only when Probe is `read only (daemon)` or a run is live. Read only? Say so and draw the rest.
+- `tracking`: only in read-only mode or for a live run.
 - `tracked`: the counts, only the first time you draw a project.
 - `code`: only a suggested repo to confirm, or no code at all. Never guess a repo.
 
@@ -50,8 +45,8 @@ At most four, usually two. Only what could change what happens next.
 - project: it is found
 - question, conclusion: filled in
 - reuse check: the name is found at the shared level
-- snapshot: `env_ref` is set, and the run's code and environment are saved
-- inputs captured: always `?` here
+- snapshot: `env_ref` is set, and `missing` does not name `execution_record`
+- inputs captured: `0 unavailable`
 - run open: status `running`. close: `completed`, `failed`, `crashed` or `canceled`
 - logging: `series` is not empty
 - in-run phase: its `span_types` or `series` prefix has entries
@@ -65,5 +60,9 @@ Draw the stages of the researcher's own plan too, but only the ones above get a 
 
 - `NEXT` is the one step that moves `▶` on. A decision comes next? Say so in one line and stop.
 - Draw again when a stage changes, before a launch and at handoff. Don't retell it in words. A small fix gets no drawing.
-- Show it in the chat only, never save it as a report.
-- Not a write: the daemon records what is missing and what must last. `NEXT` is the daemon's to write? Say so, and don't run it. Yours is your run's own data (`probe exec`, `probe log`, `probe run end`, the SDK).
+- Not a write. Draw in chat only. Never execute `NEXT`.
+
+## Where to read
+- With a daemon, use a long shell timeout. Ask once for all facts with ids or numbers: `probe ask --full 'QUESTION'`. No `'` inside the question. Name the project only if a read gave it to you, else ask about this chat's work.
+- No facts in the reply (`not asked`, `asked`, `still looking`, `failed`)? Follow it or say you could not look and draw nothing.
+- In inline mode, read with the tools in the notice. If `NEXT` needs a write, name who handles it.

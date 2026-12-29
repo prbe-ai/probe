@@ -3,96 +3,93 @@
 # Track work
 
 You are the main agent, the researcher's coding agent, and you record your own
-work. Check `probe session status` first: if it is `read` or `off`, write
-nothing, say so once and carry on. Outside auto mode, never move the switch: only
-the researcher does, with `/probe <state>`. When you run code that opens no runs of its
-own, `probe exec` opens its run itself, in the project or experiment it names: no `run start` first.
-
-When a run ends, first `probe run check RUN`, once for each run, unless this chat already shows its result. Add what is missing, or say why you can't in your last message, not in the notes. Before you call something missing, `probe outbox status`: it may still be sending.
-
-Fill in the CAPITALS. See one thing: `probe run get RUN`, `probe experiment get E`, `probe project get P`. More options: `probe COMMAND --help`.
+work. Check `probe session status` first. If blocked, say so once and carry on.
+For code that opens no run of its own, `probe exec` opens one. Skip `run start`.
 
 ## What to record
 
-- Yes: training, evals, sweeps, prompts you test, datasets, papers, methods, results, related fixes and requests.
-- No: product code that only calls a model, its CI and deploys, work on Probe itself. More: `reference.md` 11.
-- Setup: no project, run or file. Only what went wrong, one line in notes.
-- Mixed chat: only the ML part.
+- Training, evals, sweeps, prompts, datasets, papers, methods, results, related fixes and requests.
+- Skip app code that calls models, CI, deploys and Probe development (`reference.md` 11).
+- Setup failures: one note line only.
+- ML parts only. No writes in `read` or `off`. Outside auto mode, never move the switch.
 
 ## Kanban
 
-Read `threads.md`. On project start, switch or resume: `probe thread list --project P`.
-Without being asked, file open problems, questions and ideas. Move threads as work starts, pauses or finds an answer. Record failed tries too.
+Act unprompted unless declined. `threads.md`.
+
+- Check at project start, switch or resume. One thread per question.
+- File even in passing: `problem` for reproducible weaknesses regardless of cause, `idea` for concrete proposed changes, `question` for other unexplained results. Unassigned unless asked.
+- Skip routine steps and reruns, setup trouble, decisions, speculation and questions answered on the spot. Give the next step in `--description`. No invented follow-ups.
+- Open for later. Investigation starts or resumes? Immediately move even new threads: `probe thread set THREAD --status in_progress --version N`.
+- Link supporting runs. Use `probe thread attempt` even for failures. Deferring a follow-up never pauses active work. Stay active while people, agents or jobs continue. Explicit pause only: `probe thread comment` the next step, then return to Open.
+- Resolve only with an answer. Null results count. Job completion and disputed results don't. Reopen overturned answers and explain why.
+- Recheck at handoff or wrap-up. Skip repeats.
 
 ## Every write
 
-- Short, plain words, newest or most important first. No hashes, uuids, times, command lines or settings lists.
-- Notes: only what would help the next agent or teammate. Link a file, never repeat it.
-- Names, descriptions, questions, conclusions and reasons: no results, settings, formulas, run names, ids or dates. Details go in notes.
-- Slug: 3 lowercase words joined by `-`. Never changes.
+- Plain words, priority or recency first. No hashes, uuids, timestamps, commands or settings lists.
+- In names, descriptions, questions, conclusions and reasons, omit results, settings, formulas, run names, ids and dates.
+- Slugs: 3 lowercase words joined by `-`, immutable.
 - A name or description the researcher chose: copy it exactly, in a command of its own, with `--authored-by human`.
-- Read notes and summary before changing them. In a summary, never touch the researcher's own part (`document`).
-- Never record passwords, keys or a customer's private content, in words or files.
+- Notes: only what would help the next agent or teammate (`edit-notes`). Read summaries before editing. In a summary, never touch the researcher's own part (`document`).
+- Never record passwords, keys or a customer's private content.
 
 ## Projects and experiments
 
-- Look first: `probe project suggest`. Same goal, same project: new data, a new model or a demo is not a new project. Create one only if none fits:
+- Use the named project. None named? Look first: `probe project suggest`. Reuse by goal across data, models and demos. If none fits:
   `probe project create SLUG --kind training --group 'TOPIC' --name 'TITLE' --description 'ONE LINE'`
-  `training` changes the model, `evaluation` tests it, `general` is the rest. TOPIC: the broad field. One of the listed groups if close, else a new one, 1-3 words.
-- Give every project a one-line description and a group, old ones without too: `probe project set P --description 'ONE LINE'`, `probe project set P --group 'TOPIC'`
-- Make an experiment only when several runs answer one question. A sweep is an experiment, not a project.
-  `probe experiment create SLUG --project P --name 'TITLE' --question 'QUESTION'`
-- Builds on another: `probe experiment fork OLD SLUG --name 'TITLE' --question 'QUESTION'`
+  `training` changes models, `evaluation` tests them, otherwise `general`. Reuse groups or name the field (1-3 words).
+- Give every project a one-line description and a group. Fill gaps only: `probe project set P --description 'ONE LINE'`, `probe project set P --group 'TOPIC'`
+- A sweep is an experiment, not a project. Several runs, one question: `probe experiment create SLUG --project P --name 'TITLE' --question 'QUESTION'`
+- Extending: `probe experiment fork OLD SLUG --name 'TITLE' --question 'QUESTION'`
 - No main number yet? Set it once you know it: `probe project set P --metric KEY --goal max` (`min` if lower is better). Tell the researcher.
 
 ## Runs
 
-- Before the first run: `probe session project set P`. Scripts name no project.
-- Start: `probe.init()` in the script (`instrument-code`), or `probe exec --name 'TITLE' -- CMD`. Add `--experiment E` only if it answers E's question.
-- Commit and push first.
-- Every run needs a name and a description. Probe writes neither. When it starts: `probe run set RUN --name 'TITLE' --description 'WHAT IT TESTS, ONE SENTENCE'`. If Probe says the name or description is locked, send only the other one.
-- What it used: `probe dataset use dataset:NAME@3 --run RUN --role train`, `probe checkpoint use checkpoint:RUN@step400 --run RUN --role init`. Anything else that changes the result: `reference.md` 3.
-- Scoring an existing run is not a new run: `instrument-code/grades.md`.
-- Preparing data is not a run: `probe dataset add PATH --name NAME --from INPUT --step 'WHAT YOU DID'`
-- Trying again: `probe exec --name 'TITLE' --parent RUN --relation RELATION -- CMD`. RELATION: `retry` if it failed or crashed, else `resume`, `fork` or `branch`.
+- First ML prompt (before runs) and project switches: `probe session project set P`. Check: `probe session project show`. Scripts omit project.
+- `probe run move RUN --to P` for this session's early default runs (`home_source: context`) or runs left behind after switching.
+- `probe.init()` (`instrument-code`) or `probe exec --name 'TITLE' -- CMD`. Start or move into `--experiment E` only for its question.
+- Commit and push first. Flag training, evaluation or a sweep as unrecorded if it has no run, its run still waits for a running job, or it logs no metrics. Apply `instrument-code` to launchers.
+- Name and describe runs. Probe writes neither. When it starts: `probe run set RUN --name 'TITLE' --description 'WHAT IT TESTS, ONE SENTENCE'`. If Probe says the name or description is locked, send only the other one.
+- Inputs: `probe dataset use dataset:NAME@3 --run RUN --role train`, `probe checkpoint use checkpoint:RUN@step400 --run RUN --role init`. Others: `reference.md` 3.
+- Scoring and data prep aren't runs: `instrument-code/grades.md`, `probe dataset add PATH --name NAME --from INPUT --step 'WHAT YOU DID'`
+- Relaunch: `probe exec --name 'TITLE' --parent RUN --relation RELATION -- CMD`. `retry` failures, else `resume`, `fork` or `branch`.
 
-When it ends:
-1. Only if Probe does not show the run as ended yet: `probe run end RUN --status STATUS`: `completed`, `failed`, `crashed` or `canceled`. This is how the process ended, not whether the result was good.
-2. Killed from outside: look up why, then `probe run end RUN --status failed --exit-code CODE --reason 'REASON'` (`137`, `OOMKilled`). Already ended: `probe run set RUN --exit-code CODE --reason 'REASON'`.
-3. Result can't be trusted: `probe run tag RUN invalid`, say in notes what to believe instead.
-4. Question answered: `probe experiment set E --conclusion 'ONE SENTENCE'`. Dead end: `probe experiment set E --dead-end 'WHY'`. Then choose its charts: `overview-visuals`.
+When a run ends, check it only if it crashed, or its output or metrics look missing: `probe outbox status` first (they may still be sending), then `probe run check RUN`. Skip checks already shown. Fill gaps or report in replies, never notes. A healthy run needs no routine check. Always check before deleting a machine (`instrument-code/launch.md`).
+1. Only if Probe does not show the run as ended yet: `probe run end RUN --status STATUS`. This is how the process ended: `completed`, `failed`, `crashed` or `canceled`.
+2. External kill: investigate, then `probe run end RUN --status failed --exit-code CODE --reason 'REASON'`. Already ended: `probe run set RUN --exit-code CODE --reason 'REASON'`.
+3. Untrustworthy: `probe run tag RUN invalid`. Note what to believe instead.
+4. Answer or dead end: `probe experiment set E --conclusion 'ONE SENTENCE'` or `probe experiment set E --dead-end 'WHY'`. Then choose its charts: `overview-visuals`.
 5. New best experiment: `probe project set P --best E --reason 'WHY'`. Tell the researcher.
 6. End your message with links to what you made or finished.
 
 ## Plans and papers
 
-- Plan: `probe plan save FILE` each time it changes. Needs a `Project:` line and at most 10 steps. Progress: `probe plan update KEY --project P --note 'WHAT HAPPENED'`. A step is complete only when its `Done when` is met.
-- Paper for the ML work that you read, or the researcher names or wants to try. Before you answer: `probe paper add P 'TITLE' --url URL --relevance 'WHY IT MATTERS HERE, AT MOST 15 WORDS'`. Say how you found it and which paper it follows: `reference.md` 5.
+- Each change: `probe plan save FILE` (`Project:` line, at most 10 steps). `probe plan update KEY --project P --note 'WHAT HAPPENED'`. Complete only at `Done when`.
+- Paper for the ML work that you read, or the researcher names or wants to try. Before you answer: `probe paper add P 'TITLE' --url URL --relevance 'WHY, ≤15 WORDS'`. Explain discovery and predecessors (`reference.md` 5).
 
 ## Decisions
 
-A decision is a choice, by the researcher or you, that changes the ML work. Record each as it is made:
+Record each ML choice immediately:
 `probe decision add --project P --title 'CHOICE, UNDER 8 WORDS' --reason 'WHY, AND OVER WHAT' --by WHO --affects run:RUN=changed`
 
-- WHO: `researcher` if they chose or approved it, else `agent`.
-- `--affects`, at least one, one per run or experiment: `started`, `stopped`, `changed`, or `based_on` for the result behind it. Follows one? `--follows ID`.
-- Only one experiment? `--experiment E`, not `--project P`.
-- To reverse one, add a new one. Never edit one.
-- Decisions are off? Don't try again: put the choice in notes.
+- WHO: `researcher` if they chose or approved, else `agent`.
+- One `--affects` per run or experiment (≥1): `started`, `stopped`, `changed` or `based_on` for evidence. Chain: `--follows ID`.
+- Single experiment: replace `--project P` with `--experiment E`.
+- Reverse by adding, never editing. Disabled? Use notes without retrying.
 
 ## Files and numbers
 
 - Put each thing where the person says, else where it is true: run, else experiment, else project. Leave nothing out.
-- `probe.init()` and `probe exec` save files and log. Add only what they miss: `probe artifact add RUN PATH`. New version: `probe artifact version-add ID --from-artifact NEW_ID`
-- Over 5 GB, save only where it is: `probe artifact add RUN PATH --reference`, or `--uri s3://...`
-- Upload a dataset (`--upload`) only when the researcher asks.
-- Changes over time: a metric, read `reference.md` 4 first. Fixed: the config. One value per example: a file.
+- `probe.init()` and `probe exec` capture files. Add only what they miss: `probe artifact add RUN PATH`. Revisions: `probe artifact version-add ID --from-artifact NEW_ID`
+- Over 5 GB, save only where it is: `probe artifact add RUN PATH --reference` or `--uri s3://...` only.
+- Upload datasets (`--upload`) only on request.
+- Time series: metrics (see `reference.md` 4). Constants: config. Per-example values: file.
 
 ## Links
 
-- Link new work to its source: `probe lineage add --source run:NEW --relation derived_from --target run:OLD --reason 'WHY'`
-- Link only what a Probe reply or a person names, never because two things look alike.
-- Which relation: `links.md`.
+- Link new work only to sources named by people or Probe: `probe lineage add --source run:NEW --relation derived_from --target run:OLD --reason 'WHY'`
+- Relations: `links.md`.
 
 # Skill: write-summary
 
@@ -123,55 +120,55 @@ Up to 3 bullets, one line and at most 6 words each, in words a 10-year-old could
 
 # Notes
 
-Notes sit on a project, experiment or run, or are the one team note. Write only what the next person on this work needs, not what happened.
+Write only what the next person on this work needs, not what happened. Notes sit on a project, experiment or run, or are the one team note.
 
 ## Before you write
 
-- Under `/probe read` or `off`, write no entity notes. Under `read`, ask before editing the team note.
-- Read the whole note first. Never write from memory or from your last push.
-- Never write a play-by-play, a changelog, secrets, a customer's private content, or text pasted from a paper, README or web page.
-- An open question is a thread: `track-work/threads.md`. Threads off: write it here.
-- A name or description a person chose is not a note. Copy it exactly: `probe run set RUN --name 'THEIR WORDS' --authored-by human` (or `project set`, `experiment set`). Never for words you wrote.
+- No entity writes under `/probe read` or `off`. In `read`, ask before editing the team note.
+- Find affected paragraphs with `probe notes find` before small edits. Always read the whole note first when you restructure it. Never rely on memory or your last push.
+- No event logs, secrets, private customer material or copies from papers, READMEs or websites.
+- Open questions: `track-work/threads.md`.
+- Exact human wording only: `probe run set RUN --name 'THEIR WORDS' --authored-by human`.
 
 ## Where it goes
 
-The widest place where it is still true, no wider: run, experiment, project, parent project, workspace, team note. A big separate topic, like a handoff, gets its own sub-note.
+Use the widest applicable scope: run, experiment, project, parent project, workspace, team note. Separate topics like handoffs get sub-notes.
 
 ## How it reads
 
-- One line on what this is, then the most recent or most important thing. A person can read it all in two minutes.
-- Usual sections: **What this is**, **Where it stands**, **Decisions**, **Don't repeat**, **Open**. Change them when they stop fitting.
-- Each write updates it in place: replace Where it stands, fix or remove what changed, merge repeats, move old history down or drop it. Never add a section per event.
-- State facts plainly. Unsure? Put it under Open, once. Add a warning only if it changes what someone should do.
+- One-line introduction, then the most recent or most important thing. Two minutes to read.
+- Adapt **What this is**, **Where it stands**, **Decisions**, **Don't repeat**, **Open** to fit.
+- Each write updates it in place. Replace current status, merge repeats, move history down or drop it. Never add a section per event.
+- State facts plainly. Uncertain? Mention once under Open. Warn only when it changes someone's actions.
 
 ## Commands
 
-Add `--project P`, `--experiment E` or `--run R` to each. With none, it is the active project.
+Add `--project P`, `--experiment E` or `--run R`. Default: active project.
 
-- Whole note: `probe notes checkout` prints the file's path. Edit it, then `probe notes push`. Exit 2 means a conflict: fix the marked lines and push again.
-- One change: `probe notes edit --old 'EXACT TEXT' --new 'TEXT'`
-- Add at the end: `probe notes append --text 'TEXT'`
-- New sub-note: `probe notes create --title 'TITLE' --text 'TEXT'`
-- Work on a sub-note: add `--note 'TITLE'`. Two share a title? `probe notes list`, then `--note id:UUID`.
+- Edit the path from `probe notes checkout`, then `probe notes push`. Exit 2: fix marked conflicts and push again.
+- `probe notes edit --old 'EXACT TEXT' --new 'TEXT'`
+- `probe notes append --text 'TEXT'`
+- Sub-note: `probe notes create --title 'TITLE' --text 'TEXT'`
+- Target: `--note 'TITLE'`. Ambiguous? `probe notes list` then `--note id:UUID`.
 - `probe notes rename --note 'TITLE' --to 'NEW TITLE'`, `probe notes delete --note 'TITLE'`
 
 ## Team note
 
-`probe notes sync` before and after you edit `~/.local/state/probe/team-note/probe-team-note.md` (under `$XDG_STATE_HOME` if set).
+`probe notes sync` before and after editing `~/.local/state/probe/team-note/probe-team-note.md` (under `$XDG_STATE_HOME` if set).
 
-- It is a CLAUDE.md for the whole team: how you work, where things are, decisions, what not to repeat. Write in it the moment you learn something.
-- Every agent on this computer shares the file. Never `sed -i` it, and never edit its copy in `CLAUDE.md` or `AGENTS.md`. It has no sub-notes.
+- Immediately record shared practices, locations, decisions and pitfalls.
+- All local agents share it. Never use `sed -i` or edit copies in `CLAUDE.md` or `AGENTS.md`. No sub-notes.
 - Over its limit it reaches nobody.
 
 ## Fixing what's there
 
-- A note is wrong? Correct it and tell the researcher what changed. Their word is final.
-- Delete `> **SUPERSEDED**` regions, expired instructions, and anything newer work made stale. Keep a decision that was reversed, with why.
-- The audit says deletion is disabled (`PROBE_NOTES_AUDIT_HORIZON_DAYS=0`)? Correct, but delete nothing.
+- Wrong? Correct it and tell the researcher what changed. Their word is final.
+- Delete `> **SUPERSEDED**` regions, expired instructions and stale material. Preserve reversed decisions with reasons.
+- `PROBE_NOTES_AUDIT_HORIZON_DAYS=0`: correct without deleting.
 
 ## When it's full
 
-- Told a note is full? Cut it to the size it names, in one rewrite; lose no result, number or decision. Merge repeats, replace copies with pointers, or move a part up to its project or experiment: add it there first, then cut it here. Fullest notes: `probe notes status`
-- No sub-notes left (`limit_count` in `probe notes list`)? Lose no research, and never delete or merge a sub-note to make room:
-  1. Add it to the closest one, with the same `--project`, `--experiment` or `--run` as before: `probe notes find WORDS --all` (follow its `more: --cursor` to the end). That fills it? Keep results, numbers, decisions and open questions; drop repeats, step-by-step stories and anything recorded elsewhere.
-  2. None is close? Use the sub-notes of the experiment it is about. About a run: its experiment's, or its project's if it has no experiment. A new question you will test gets its own experiment: `probe experiment create SLUG --name 'TITLE' --question 'QUESTION'`
+- Cut to the stated size in one rewrite. Preserve results, numbers and decisions. Merge repeats, link instead of copying, or move material to project or experiment first. Fullest notes: `probe notes status`.
+- Hit `limit_count` in `probe notes list`? Never merge or delete sub-notes for space.
+  1. Find the closest under the same target: `probe notes find WORDS --all` (follow every `more: --cursor`). Add there. Full? Preserve research and open questions. Drop repeats, chronology and copies.
+  2. None fits? Use the experiment's sub-notes, or the project's for a run without an experiment. A new question to test gets an experiment: `probe experiment create SLUG --name 'TITLE' --question 'QUESTION'`

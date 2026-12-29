@@ -29,7 +29,7 @@ Only ever put a run's own key in a Ray job: Ray's dashboard shows it.
 - **No project set yet:** the run opens and waits on this machine. Training goes on.
 - **`probe exec` that hands the job to a queue** (`sbatch`, `ray job submit`): it waits up to 90 s for the project, then refuses. Nothing started. Run it again once the project is set.
 - **On another machine:** start the job with `probe exec` here, or set `PROBE_PROJECT` to what `probe session project show` prints.
-- **The chat is `inline`:** the script still names no project, and you set no `PROBE_PROJECT`. Run `probe session project set PROJECT` before the first run: the researcher's project, or one that fits from `probe project suggest`. Create one only when none fits.
+- **The chat is `inline`:** the script still names no project, and you set no `PROBE_PROJECT`. Follow `track-work` to set the project before launch.
 - **The researcher named a project:** `project="SLUG"`. A new slug (lowercase words joined by `-`) creates it.
 - **The researcher named an experiment:** `probe.init(experiment="SLUG", question="WHAT IT TESTS")`.
 - **The job refuses a run with no project** and names `probe.FROM_ENV`: its Probe is old. Upgrade it there.
@@ -153,7 +153,7 @@ A copy without git (an image, an upload, an rsync) doesn't know its commit. Name
 
 ## Check it recorded
 
-`probe run check RUN` first. In Python, before you delete the machine:
+Before deleting the machine, run `probe run check RUN`. Keep it until missing or pending uploads are resolved. Then check in Python:
 
 ```python
 import probe

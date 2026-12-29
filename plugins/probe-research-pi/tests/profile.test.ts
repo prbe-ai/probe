@@ -23,14 +23,19 @@ function skill(name: string, filePath = `/pkg/skills/${name}/SKILL.md`) {
 }
 
 describe("the daemon's own skills", () => {
-  it("ship in the package, and their descriptions are the lean plugin's", () => {
+  it("ship with the same descriptions as the inline skills", () => {
     const daemon = readDaemonSkill(PACKAGE_ROOT, "probe");
     expect(daemon).not.toBeNull();
     expect(daemon!.filePath).toBe(join(daemonSkillDir(PACKAGE_ROOT, "probe"), "SKILL.md"));
     expect(existsSync(daemon!.filePath)).toBe(true);
-    expect(daemon!.description).toContain("the daemon records and reads");
     const all = readDaemonSkills(PACKAGE_ROOT);
     expect([...all.keys()]).toEqual([...DAEMON_OWN_SKILLS]);
+    for (const name of DAEMON_OWN_SKILLS) {
+      const inline = readFileSync(join(PACKAGE_ROOT, "skills", name, "SKILL.md"), "utf8");
+      const description = /^description: (.+)$/m.exec(inline)?.[1];
+      expect(description).toBeTruthy();
+      expect(all.get(name)!.description).toBe(description);
+    }
     expect(all.get("visualize-progress")!.filePath).toBe(join(PACKAGE_ROOT, "daemon-skills", "visualize-progress", "SKILL.md"));
   });
 

@@ -2,15 +2,11 @@
 name: visualize-progress
 description: Renders progress of the current project/work tracked in Probe - meant to be used to help the user visualize what is going on.
 ---
+
 # Show research progress
 
-Draw where the work stands. Read every fact from Probe now, never from memory.
-
-## Where to read
-
-- The team's work: the MCP's `browse`, and `entity(refs=[...], view=...)` for one item. Never guess a name.
-- Is Probe on: `probe session status`
-- Still being sent: `probe outbox status`. Call nothing done until it is empty or the run is closed (`probe run end`).
+Check `probe session status`. In off, say you cannot look.
+Use fresh Probe data. Mark unverified facts `?`. Call nothing done until writes arrive or the run closes.
 
 ## Draw it
 
@@ -27,7 +23,7 @@ RESEARCH ARC  ·  bird-sql-agentic-rl / grpo-kl-sweep                     4 of 8
  12,481 rows  exec-acc 65  kl .02 v .04 verified     step 4,120                no eval/*
 ────────────────────────────────────────────────────────────────────────────────────
  ▶ GRPO · tunneling-sambar-254 · step 4,120 · reward + kl_div · 312 rollout spans
- NEXT  probe artifact add tunneling-sambar-254 ckpt-4000.pt --name ckpt
+ NEXT  probe.log_artifact("ckpt", path="ckpt-4000.pt") in the training loop
 ```
 
 - `✓` done · `▶` now · `○` not started · `?` Probe can't tell · `!` late or at risk: say why in the `▶` line. No snapshot on a run already training is `!`.
@@ -36,27 +32,27 @@ RESEARCH ARC  ·  bird-sql-agentic-rl / grpo-kl-sweep                     4 of 8
 
 ## Status lines
 
-At most four, usually two. Only what could change what happens next.
+At most four, usually two. Include only what could change the next step.
 
 - `missing`: what should exist and doesn't, like a question, a summary, a live run's snapshot, or unsent writes.
 - `attention`: the sharpest open warning in the project's notes, one line. None? Leave it out, never make one up.
-- `tracking`: only when Probe is off or a run is live. Off? Say so and draw the rest.
+- `tracking`: only in read-only mode or for a live run.
 - `tracked`: the counts, only the first time you draw a project.
 - `code`: only a suggested repo to confirm, or no code at all. Never guess a repo.
 
 ## When a stage is done
 
-- project: it is found (`browse`)
-- question, conclusion: filled in (experiment card, or a run's `reproduce`)
-- reuse check: `entity(refs=["artifact:NAME"], view="versions")` finds it at the shared level
-- snapshot: `env_ref` is set, and `missing` does not name `execution_record` (`reproduce`)
-- inputs captured: `0 unavailable` (`probe code restore RUN --verify-only`)
-- run open: status `running`. close: `completed`, `failed`, `crashed` or `canceled` (run card)
-- logging: `series` is not empty (`handoff`, as for the next three)
+- project: it is found
+- question, conclusion: filled in
+- reuse check: the name is found at the shared level
+- snapshot: `env_ref` is set, and `missing` does not name `execution_record`
+- inputs captured: `0 unavailable`
+- run open: status `running`. close: `completed`, `failed`, `crashed` or `canceled`
+- logging: `series` is not empty
 - in-run phase: its `span_types` or `series` prefix has entries
 - outputs: `artifact_total` above 0
 - eval: an `eval/*` series or an eval span
-- publish: the experiment has a version (experiment `versions`)
+- publish: the experiment has a version
 
 Draw the stages of the researcher's own plan too, but only the ones above get a `✓`. One turns out wrong? Say so and draw again.
 
@@ -64,5 +60,9 @@ Draw the stages of the researcher's own plan too, but only the ones above get a 
 
 - `NEXT` is the one step that moves `▶` on. A decision comes next? Say so in one line and stop.
 - Draw again when a stage changes, before a launch and at handoff. Don't retell it in words. A small fix gets no drawing.
-- Show it in the chat only, never save it as a report.
-- Not a write: `track-work` records what is missing. What must last goes in the notes.
+- Not a write. Draw in chat only. Never execute `NEXT`.
+
+## Where to read
+- MCP `browse`, `entity(refs=[...], view=...)`. Read `reproduce` for the snapshot, `handoff` for logging and outputs, `versions` for reuse and publishing.
+- `probe code restore RUN --verify-only` checks inputs. `probe outbox status` checks unsent writes.
+- `track-work` records missing work. Keep lasting facts in notes.

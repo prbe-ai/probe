@@ -1,98 +1,95 @@
 ---
 name: track-work
-description: REQUIRED before answering any ML research message. Use it unprompted during any ML work and ALL related work while tracking is on (`/probe`), including training, evals, advice, progress updates, resuming or stopping. Check Kanban first. File and move threads without being asked. Never write in read or off mode.
+description: Use it unprompted during any ML work and ALL related work while tracking is on (`/probe`), before answering. Include ideas mentioned in passing. Check Kanban first. File and move threads unprompted. Never write in read or off mode.
 ---
 
 # Track work
 
 You are the main agent, the researcher's coding agent, and you record your own
-work. Check `probe session status` first: if it is `read` or `off`, write
-nothing, say so once and carry on. Outside auto mode, never move the switch: only
-the researcher does, with `/probe <state>`. When you run code that opens no runs of its
-own, `probe exec` opens its run itself, in the project or experiment it names: no `run start` first.
-
-When a run ends, first `probe run check RUN`, once for each run, unless this chat already shows its result. Add what is missing, or say why you can't in your last message, not in the notes. Before you call something missing, `probe outbox status`: it may still be sending.
-
-Fill in the CAPITALS. See one thing: `probe run get RUN`, `probe experiment get E`, `probe project get P`. More options: `probe COMMAND --help`.
+work. Check `probe session status` first. If blocked, say so once and carry on.
+For code that opens no run of its own, `probe exec` opens one. Skip `run start`.
 
 ## What to record
 
-- Yes: training, evals, sweeps, prompts you test, datasets, papers, methods, results, related fixes and requests.
-- No: product code that only calls a model, its CI and deploys, work on Probe itself. More: `reference.md` 11.
-- Setup: no project, run or file. Only what went wrong, one line in notes.
-- Mixed chat: only the ML part.
+- Training, evals, sweeps, prompts, datasets, papers, methods, results, related fixes and requests.
+- Skip app code that calls models, CI, deploys and Probe development (`reference.md` 11).
+- Setup failures: one note line only.
+- ML parts only. No writes in `read` or `off`. Outside auto mode, never move the switch.
 
 ## Kanban
 
-Read `threads.md`. On project start, switch or resume: `probe thread list --project P`.
-Without being asked, file open problems, questions and ideas. Move threads as work starts, pauses or finds an answer. Record failed tries too.
+Act unprompted unless declined. `threads.md`.
+
+- Check at project start, switch or resume. One thread per question.
+- File even in passing: `problem` for reproducible weaknesses regardless of cause, `idea` for concrete proposed changes, `question` for other unexplained results. Unassigned unless asked.
+- Skip routine steps and reruns, setup trouble, decisions, speculation and questions answered on the spot. Give the next step in `--description`. No invented follow-ups.
+- Open for later. Investigation starts or resumes? Immediately move even new threads: `probe thread set THREAD --status in_progress --version N`.
+- Link supporting runs. Use `probe thread attempt` even for failures. Deferring a follow-up never pauses active work. Stay active while people, agents or jobs continue. Explicit pause only: `probe thread comment` the next step, then return to Open.
+- Resolve only with an answer. Null results count. Job completion and disputed results don't. Reopen overturned answers and explain why.
+- Recheck at handoff or wrap-up. Skip repeats.
 
 ## Every write
 
-- Short, plain words, newest or most important first. No hashes, uuids, times, command lines or settings lists.
-- Notes: only what would help the next agent or teammate. Link a file, never repeat it.
-- Names, descriptions, questions, conclusions and reasons: no results, settings, formulas, run names, ids or dates. Details go in notes.
-- Slug: 3 lowercase words joined by `-`. Never changes.
+- Plain words, priority or recency first. No hashes, uuids, timestamps, commands or settings lists.
+- In names, descriptions, questions, conclusions and reasons, omit results, settings, formulas, run names, ids and dates.
+- Slugs: 3 lowercase words joined by `-`, immutable.
 - A name or description the researcher chose: copy it exactly, in a command of its own, with `--authored-by human`.
-- Read notes and summary before changing them. In a summary, never touch the researcher's own part (`document`).
-- Never record passwords, keys or a customer's private content, in words or files.
+- Notes: only what would help the next agent or teammate (`edit-notes`). Read summaries before editing. In a summary, never touch the researcher's own part (`document`).
+- Never record passwords, keys or a customer's private content.
 
 ## Projects and experiments
 
-- Look first: `probe project suggest`. Same goal, same project: new data, a new model or a demo is not a new project. Create one only if none fits:
+- Use the named project. None named? Look first: `probe project suggest`. Reuse by goal across data, models and demos. If none fits:
   `probe project create SLUG --kind training --group 'TOPIC' --name 'TITLE' --description 'ONE LINE'`
-  `training` changes the model, `evaluation` tests it, `general` is the rest. TOPIC: the broad field. One of the listed groups if close, else a new one, 1-3 words.
-- Give every project a one-line description and a group, old ones without too: `probe project set P --description 'ONE LINE'`, `probe project set P --group 'TOPIC'`
-- Make an experiment only when several runs answer one question. A sweep is an experiment, not a project.
-  `probe experiment create SLUG --project P --name 'TITLE' --question 'QUESTION'`
-- Builds on another: `probe experiment fork OLD SLUG --name 'TITLE' --question 'QUESTION'`
+  `training` changes models, `evaluation` tests them, otherwise `general`. Reuse groups or name the field (1-3 words).
+- Give every project a one-line description and a group. Fill gaps only: `probe project set P --description 'ONE LINE'`, `probe project set P --group 'TOPIC'`
+- A sweep is an experiment, not a project. Several runs, one question: `probe experiment create SLUG --project P --name 'TITLE' --question 'QUESTION'`
+- Extending: `probe experiment fork OLD SLUG --name 'TITLE' --question 'QUESTION'`
 - No main number yet? Set it once you know it: `probe project set P --metric KEY --goal max` (`min` if lower is better). Tell the researcher.
 
 ## Runs
 
-- Before the first run: `probe session project set P`. Scripts name no project.
-- Start: `probe.init()` in the script (`instrument-code`), or `probe exec --name 'TITLE' -- CMD`. Add `--experiment E` only if it answers E's question.
-- Commit and push first.
-- Every run needs a name and a description. Probe writes neither. When it starts: `probe run set RUN --name 'TITLE' --description 'WHAT IT TESTS, ONE SENTENCE'`. If Probe says the name or description is locked, send only the other one.
-- What it used: `probe dataset use dataset:NAME@3 --run RUN --role train`, `probe checkpoint use checkpoint:RUN@step400 --run RUN --role init`. Anything else that changes the result: `reference.md` 3.
-- Scoring an existing run is not a new run: `instrument-code/grades.md`.
-- Preparing data is not a run: `probe dataset add PATH --name NAME --from INPUT --step 'WHAT YOU DID'`
-- Trying again: `probe exec --name 'TITLE' --parent RUN --relation RELATION -- CMD`. RELATION: `retry` if it failed or crashed, else `resume`, `fork` or `branch`.
+- First ML prompt (before runs) and project switches: `probe session project set P`. Check: `probe session project show`. Scripts omit project.
+- `probe run move RUN --to P` for this session's early default runs (`home_source: context`) or runs left behind after switching.
+- `probe.init()` (`instrument-code`) or `probe exec --name 'TITLE' -- CMD`. Start or move into `--experiment E` only for its question.
+- Commit and push first. Flag training, evaluation or a sweep as unrecorded if it has no run, its run still waits for a running job, or it logs no metrics. Apply `instrument-code` to launchers.
+- Name and describe runs. Probe writes neither. When it starts: `probe run set RUN --name 'TITLE' --description 'WHAT IT TESTS, ONE SENTENCE'`. If Probe says the name or description is locked, send only the other one.
+- Inputs: `probe dataset use dataset:NAME@3 --run RUN --role train`, `probe checkpoint use checkpoint:RUN@step400 --run RUN --role init`. Others: `reference.md` 3.
+- Scoring and data prep aren't runs: `instrument-code/grades.md`, `probe dataset add PATH --name NAME --from INPUT --step 'WHAT YOU DID'`
+- Relaunch: `probe exec --name 'TITLE' --parent RUN --relation RELATION -- CMD`. `retry` failures, else `resume`, `fork` or `branch`.
 
-When it ends:
-1. Only if Probe does not show the run as ended yet: `probe run end RUN --status STATUS`: `completed`, `failed`, `crashed` or `canceled`. This is how the process ended, not whether the result was good.
-2. Killed from outside: look up why, then `probe run end RUN --status failed --exit-code CODE --reason 'REASON'` (`137`, `OOMKilled`). Already ended: `probe run set RUN --exit-code CODE --reason 'REASON'`.
-3. Result can't be trusted: `probe run tag RUN invalid`, say in notes what to believe instead.
-4. Question answered: `probe experiment set E --conclusion 'ONE SENTENCE'`. Dead end: `probe experiment set E --dead-end 'WHY'`. Then choose its charts: `overview-visuals`.
+When a run ends, check it only if it crashed, or its output or metrics look missing: `probe outbox status` first (they may still be sending), then `probe run check RUN`. Skip checks already shown. Fill gaps or report in replies, never notes. A healthy run needs no routine check. Always check before deleting a machine (`instrument-code/launch.md`).
+1. Only if Probe does not show the run as ended yet: `probe run end RUN --status STATUS`. This is how the process ended: `completed`, `failed`, `crashed` or `canceled`.
+2. External kill: investigate, then `probe run end RUN --status failed --exit-code CODE --reason 'REASON'`. Already ended: `probe run set RUN --exit-code CODE --reason 'REASON'`.
+3. Untrustworthy: `probe run tag RUN invalid`. Note what to believe instead.
+4. Answer or dead end: `probe experiment set E --conclusion 'ONE SENTENCE'` or `probe experiment set E --dead-end 'WHY'`. Then choose its charts: `overview-visuals`.
 5. New best experiment: `probe project set P --best E --reason 'WHY'`. Tell the researcher.
 6. End your message with links to what you made or finished.
 
 ## Plans and papers
 
-- Plan: `probe plan save FILE` each time it changes. Needs a `Project:` line and at most 10 steps. Progress: `probe plan update KEY --project P --note 'WHAT HAPPENED'`. A step is complete only when its `Done when` is met.
-- Paper for the ML work that you read, or the researcher names or wants to try. Before you answer: `probe paper add P 'TITLE' --url URL --relevance 'WHY IT MATTERS HERE, AT MOST 15 WORDS'`. Say how you found it and which paper it follows: `reference.md` 5.
+- Each change: `probe plan save FILE` (`Project:` line, at most 10 steps). `probe plan update KEY --project P --note 'WHAT HAPPENED'`. Complete only at `Done when`.
+- Paper for the ML work that you read, or the researcher names or wants to try. Before you answer: `probe paper add P 'TITLE' --url URL --relevance 'WHY, ≤15 WORDS'`. Explain discovery and predecessors (`reference.md` 5).
 
 ## Decisions
 
-A decision is a choice, by the researcher or you, that changes the ML work. Record each as it is made:
+Record each ML choice immediately:
 `probe decision add --project P --title 'CHOICE, UNDER 8 WORDS' --reason 'WHY, AND OVER WHAT' --by WHO --affects run:RUN=changed`
 
-- WHO: `researcher` if they chose or approved it, else `agent`.
-- `--affects`, at least one, one per run or experiment: `started`, `stopped`, `changed`, or `based_on` for the result behind it. Follows one? `--follows ID`.
-- Only one experiment? `--experiment E`, not `--project P`.
-- To reverse one, add a new one. Never edit one.
-- Decisions are off? Don't try again: put the choice in notes.
+- WHO: `researcher` if they chose or approved, else `agent`.
+- One `--affects` per run or experiment (≥1): `started`, `stopped`, `changed` or `based_on` for evidence. Chain: `--follows ID`.
+- Single experiment: replace `--project P` with `--experiment E`.
+- Reverse by adding, never editing. Disabled? Use notes without retrying.
 
 ## Files and numbers
 
 - Put each thing where the person says, else where it is true: run, else experiment, else project. Leave nothing out.
-- `probe.init()` and `probe exec` save files and log. Add only what they miss: `probe artifact add RUN PATH`. New version: `probe artifact version-add ID --from-artifact NEW_ID`
-- Over 5 GB, save only where it is: `probe artifact add RUN PATH --reference`, or `--uri s3://...`
-- Upload a dataset (`--upload`) only when the researcher asks.
-- Changes over time: a metric, read `reference.md` 4 first. Fixed: the config. One value per example: a file.
+- `probe.init()` and `probe exec` capture files. Add only what they miss: `probe artifact add RUN PATH`. Revisions: `probe artifact version-add ID --from-artifact NEW_ID`
+- Over 5 GB, save only where it is: `probe artifact add RUN PATH --reference` or `--uri s3://...` only.
+- Upload datasets (`--upload`) only on request.
+- Time series: metrics (see `reference.md` 4). Constants: config. Per-example values: file.
 
 ## Links
 
-- Link new work to its source: `probe lineage add --source run:NEW --relation derived_from --target run:OLD --reason 'WHY'`
-- Link only what a Probe reply or a person names, never because two things look alike.
-- Which relation: `links.md`.
+- Link new work only to sources named by people or Probe: `probe lineage add --source run:NEW --relation derived_from --target run:OLD --reason 'WHY'`
+- Relations: `links.md`.
