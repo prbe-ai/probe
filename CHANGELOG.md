@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1032.0
+
+- **A line of Python is no longer held as a possible key for its variable's name.** `mask[token] = token==gap_id` was held,
+  with its whole file, on every run. A line with a string, a comment or a long number in it is checked as before.
+- **`probe run allow-file` lasts for a file you have not committed yet.** Later runs in the same clone, its other worktrees
+  too, send it until it is edited. The line is kept in `.git/info/probeallow`, which git never commits or pushes.
+
 ## 0.1031.0
 
 - **`probe compute node` lists jobs with a run first, and says when a network card's traffic isn't read per card.** An
