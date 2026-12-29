@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1040.0
+
+- No user-facing changes.
+
 ## 0.1039.0
 
 - No user-facing changes.
