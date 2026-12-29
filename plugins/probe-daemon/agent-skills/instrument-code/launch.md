@@ -63,10 +63,10 @@ In a Ray driver, call `ray.init()` before `probe.init()`. The launchers in `rl-f
 
 ## Kubernetes, Slurm by API, or your own launcher
 
-- Call `probe.job_env()` in the launcher before it submits. The launcher needs `probe-research>=0.985.0`; the job needs `>=0.886.0`. It never hands out an SDK key or your sign-in.
+- Call `probe.job_env()` in the launcher before it submits. The launcher needs `probe-research>=0.985.0`. Older? Upgrade its own environment, not the job's. It hands out no SDK key or sign-in.
 - Start the launcher with `probe exec --name 'TITLE' --detached-launcher -- python launch.py`. The job gets the run and its key, and all its pods join that run.
 - The job brings its own `PROBE_TOKEN` from a Secret? Call `probe.job_env(has_own_token=True)`. It is the only way when you are not under `probe exec`, or signed in with an SDK key. Outside `probe exec` it gives the project only, and each pod opens its own run.
-- A `TypeError` on `has_own_token` means the launcher's Probe is older. Upgrade it, or call plain `probe.job_env()`: the same thing there.
+- `TypeError` on `has_own_token`: the launcher's Probe is older. Upgrade it, or call plain `probe.job_env()`: the same thing there.
 - With no project or no key it fails before anything is submitted. Fix that (`PROBE_PROJECT` sets the project); never catch the error. An older Probe submits without a key and may not say so: check that the job's settings have `PROBE_TOKEN`.
 
 ## The team's own job tool

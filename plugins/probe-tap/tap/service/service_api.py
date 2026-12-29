@@ -231,10 +231,10 @@ def get_socket_paths() -> list:
     socket in the root (F1 N1). A path too long to connect to is left out: with no link yet,
     `socket_path()` is one, and an older service still runs at the second (T9 manual C cells)."""
     found = []
-    own = paths.socket_path()
+    folder = paths.service_dir()  # read once: another thread may move the root (`handoff.prepare_state_root`)
+    own = paths._socket_in(folder)  # noqa: SLF001
     if len(os.fsencode(str(own))) <= paths.MAX_SOCKET_PATH:
         found.append(own)
-    folder = paths.service_dir()
     if len(os.fsencode(str(folder / paths.SOCKET_NAME))) > paths.MAX_SOCKET_PATH:
         digest = hashlib.sha256(os.fsencode(str(folder))).hexdigest()[:16]
         found.append(Path("/tmp") / f"probe-{os.getuid()}" / f"service-{digest}.sock")

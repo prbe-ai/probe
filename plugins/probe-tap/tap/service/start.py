@@ -226,14 +226,16 @@ SERVICE_START_ENV = "PROBE_SERVICE_START"
 
 
 def uninstall_barrier() -> dict | None:
-    """The uninstall barrier's record when it is LIVE, else None (none, or a
-    stale one). `{}` for a LIVE one nothing could be read of. Never raises."""
+    """The uninstall barrier's record when it is LIVE, else None (none, a
+    stale one, or one out of a fallback root's reach). `{}` for a LIVE one nothing could be read of. Never raises."""
     try:
         os.stat(paths.uninstall_barrier_path())
     except FileNotFoundError:
         return None  # the common path: one failed stat, nothing imported
     except OSError:
         pass
+    if paths.is_uninstall_mark_out_of_reach():
+        return None
     reader = None
     # The old name is a CLI from before agent:12, which the tap's copy of this file can sit beside.
     for name in ("probe.shared.updates.uninstall_barrier", "probe._shared.uninstall_barrier"):  # restructure-guard-ok

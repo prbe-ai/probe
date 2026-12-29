@@ -28,6 +28,7 @@ Stdlib only, and synced byte-for-byte into the tap (`tap/service/paths.py`,
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import os
 import socket
@@ -510,6 +511,13 @@ def is_private_root(root: Path) -> bool:
             and os.path.realpath(root.parent) in map(os.path.realpath, get_private_root_folders()))
 
 
+#: The state root `handoff.prepare_state_root` picks, under the outbox root, on a home nobody can write.
+FALLBACK_ROOT_NAME = ".probe-service"
+#: An SDK process's own state root off the home (`handoff.get_own_root`): on a home it cannot write, or on network
+#: storage. Inside a job its services sit one folder below.
+OWN_FALLBACK_ROOT_NAME = ".probe-sdk-service"
+
+
 #: This process's own state root, when it picked one (`set_root`): an SDK on a read-only home, or
 #: beside an older machine service (C1). A value, never `os.environ`: threads pick it (L-4).
 _root_override: list = []
@@ -666,6 +674,47 @@ def uninstall_dir() -> Path:
 
 def uninstall_barrier_path() -> Path:
     return uninstall_dir() / UNINSTALL_BARRIER_NAME
+
+
+def is_folder_closed(folder: str | os.PathLike) -> bool:
+    """Do folder permissions keep this process from even looking at ``folder``? A pod user's home that belongs to
+    another user does; a sandbox answers EPERM, or lets it look."""
+    try:
+        os.stat(folder)
+    except OSError as exc:
+        return exc.errno == errno.EACCES
+    return False
+
+
+#: Errors that say this process may not read the home folder.
+_CLOSED_HOME_ERRNOS = frozenset({errno.EACCES, errno.EPERM, errno.ENOTDIR})
+#: The same from a shared drive that dropped it.
+_LOST_HOME_ERRNOS = frozenset({errno.EIO, errno.ESTALE, errno.ENOTCONN, errno.ETIMEDOUT})
+
+
+def _get_unreadable_mark_errnos() -> frozenset:
+    """The errors that put the uninstall mark out of reach of a state root Probe moved off the home; none elsewhere.
+    An own root moves off a network home that works too, so a drive's moment of trouble says nothing there."""
+    root = root_dir()
+    if root.name == FALLBACK_ROOT_NAME:
+        return _CLOSED_HOME_ERRNOS | _LOST_HOME_ERRNOS
+    if OWN_FALLBACK_ROOT_NAME in (root.name, root.parent.name):  # below it: a job's (`handoff.get_own_root`)
+        return _CLOSED_HOME_ERRNOS
+    return frozenset()
+
+
+def is_uninstall_mark_out_of_reach() -> bool:
+    """On a state root Probe moved off the home, is the uninstall mark one this process cannot read at all? Then it is
+    part of no uninstall. Asked here: `probe.shared.updates.uninstall_barrier` reports a damaged mark, which still
+    counts, the same way."""
+    errnos = _get_unreadable_mark_errnos()
+    if not errnos:
+        return False
+    try:
+        uninstall_barrier_path().read_bytes()
+    except OSError as exc:
+        return exc.errno in errnos
+    return False
 
 
 #: This computer's service stays down (alerting audit T6, F1 N-D6): `probe.foundation.retired_mark`. One per
