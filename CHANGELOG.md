@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1036.0
+
+- No user-facing changes.
+
 ## 0.1035.0
 
 - **An agent takes over recording in one line when the Probe daemon is down.** `probe session state inline && probe session project set <project>` now runs as typed. Any other command chained to the switch is still refused, and the refusal says to run the switch on its own first.
