@@ -1293,6 +1293,58 @@ def state_allows_reads(state: "str | None") -> bool:
 
 
 # ---------------------------------------------------------------------------
+# A read-only seat: the person may read the team's Probe, never write to it
+# ---------------------------------------------------------------------------
+#
+# The CLI and the Probe service save the server's word beside the config
+# (`foundation/read_only_seat`, team-seats D23), one entry per login by its key's
+# fingerprint. The switch keeps the state it was given: with the mark no chat has a
+# daemon, records or writes, and once the seat changes the chat is as it was.
+
+SEAT_FILENAME = "read-only-seat.json"
+#: What an `on` or `read` chat is called while the mark stands.
+SEAT_STATE_WORD = "read only (your seat)"
+#: What a refused command says, on one line. `{message}` is the server's sentence.
+SEAT_DENY = "`{matched}` was refused before it ran: {message} You can still read Probe."
+#: What the agent hears of the seat at a chat's start and on a switch move.
+SEAT_AGENT_LINE = "{message} Nothing in this chat is recorded, and `probe ask` is unavailable. You can still read Probe."
+
+
+def load_read_only_seat() -> "str | None":
+    """The server's sentence when this computer's login is a read-only person's, else None. One failed `stat` where no
+    login is marked. Never raises."""
+    try:
+        text = config_path().with_name(SEAT_FILENAME).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return None
+    try:
+        import hashlib  # noqa: PLC0415 -- off the status line's path
+
+        token = get_active_context().get("token")
+        entry = json.loads(text)["seats"].get(hashlib.sha256(token.encode("utf-8")).hexdigest()) if token else None
+        if not entry:
+            return None
+        str(entry["base_url"]), float(entry["at"])  # an entry without one of them is no mark (`load_seat_mark`)
+        return str(entry["message"])
+    except Exception:  # noqa: BLE001 -- a mark that cannot be read is no mark: the server refuses anyway
+        return None
+
+
+def is_read_only_seat() -> bool:
+    return load_read_only_seat() is not None
+
+
+def get_seat_agent_line(session_id: str) -> "str | None":
+    """What the agent is told while the mark stands; how to read too, where the lean plugin gives it no MCP tools
+    (`INLINE_READS`). None without a mark."""
+    message = load_read_only_seat()
+    if message is None:
+        return None
+    line = SEAT_AGENT_LINE.format(message=message)
+    return line + " " + INLINE_READS if session_profile(session_id) == RECORDER_DAEMON else line
+
+
+# ---------------------------------------------------------------------------
 # WHICH `probe` COMMANDS WRITE. One list, read by the plugin's guard hook and by
 # the CLI's own write gate (`probe.cli.write_gate`), so the two can never
 # disagree about what a command IS. Moved here from `tracking_guard.py`, which
@@ -3411,6 +3463,8 @@ def get_auto_state_word(session_id: str, state: "str | None") -> str:
     agent's own recording), or inline (the agent took Probe over from the daemon, `is_inline`)."""
     if state is None or state == STATE_OFF:
         return STATE_LABELS[STATE_OFF]
+    if is_read_only_seat():
+        return SEAT_STATE_WORD
     if state == STATE_READ_ONLY:
         return STATE_LABELS[STATE_READ_ONLY]
     if state == STATE_FULL and is_inline(session_id, state):
@@ -5249,7 +5303,7 @@ def lease_live(session_id: str, now: "float | None" = None) -> bool:
 def daemon_status(
     session_id: str, state: "str | None" = None, now: "float | None" = None
 ) -> "tuple[str, str | None] | None":
-    """`(live|degraded, reason)` for a session in the `daemon` state, else None.
+    """`(live|degraded, reason)` for a session in the `daemon` state, else None (a read-only seat has no daemon).
 
     `reason` is what the worker recorded when it released the lease
     (`unauthorized`, `budget`, `gateway`, `handover`), `expired`
@@ -5260,7 +5314,7 @@ def daemon_status(
     """
     if state is None:
         state = session_state(session_id)
-    if state != STATE_DAEMON:
+    if state != STATE_DAEMON or is_read_only_seat():
         return None
     lease = read_lease(session_id)
     if lease is None or lease.get("reason") == LEASE_STOPPED:
@@ -5861,6 +5915,8 @@ def agent_writes_freely(session_id: str, state: "str | None" = None, profile: "s
     researcher's `/probe inline`, or the agent's own in auto mode); `--directed` and a run launch still run. `profile`: the chat's plugin profile
     when the caller knows it (the lean hook), else its `.profile` mark.
     """
+    if is_read_only_seat():
+        return False
     if state is None:
         state = session_state(session_id)
     if state == STATE_FULL:
@@ -5920,6 +5976,8 @@ def get_agent_access(session_id: str, state: "str | None" = None, profile: "str 
     is_recording = is_agent_recording(session_id, state, profile)
     can_move = bool(session_id) and is_auto_chat(session_id)
     next_step = None
+    if (seat := load_read_only_seat()) is not None:  # nobody writes, and no daemon is there to reserve the reads
+        return AgentAccess(state != STATE_OFF, False, can_move, seat)
     if state == STATE_FULL and not is_recording:
         next_step = INLINE_NOT_OPEN_AUTO if can_move else INLINE_NOT_OPEN
     # A `full`'s writes are its recording, read once, so `writes_allowed` and `next_step` never disagree.
@@ -5930,8 +5988,10 @@ def get_agent_access(session_id: str, state: "str | None" = None, profile: "str 
 #: The version of `get_agent_access`'s rule: raise it with any change to what it answers for files on disk.
 #: The CLI stamps it in each chat it runs in (`stamp_access_rule`, `<sid>.rule`), and a hook whose copy of
 #: this file is older asks that CLI (`probe session status --json`) instead of guessing (D6, audit 12-13):
-#: the plugin and the CLI update apart.
-ACCESS_RULE_VERSION = 1
+#: the plugin and the CLI update apart. Version 2 changed the answer for a read-only seat alone, so only a marked
+#: login's chat is stamped 2 (`_get_rule_to_stamp`): the question starts the CLI on every Bash call of the chat.
+ACCESS_RULE_VERSION = 2
+OPEN_SEAT_RULE_VERSION = 1
 ACCESS_RULE_SUFFIX = ".rule"
 
 
@@ -5948,13 +6008,20 @@ def read_access_rule(session_id: str) -> int:
     return int(text) if text.isascii() and text.isdigit() else 0
 
 
+def _get_rule_to_stamp() -> int:
+    return ACCESS_RULE_VERSION if is_read_only_seat() else OPEN_SEAT_RULE_VERSION
+
+
 def stamp_access_rule(session_id: "str | None") -> bool:
-    """The CLI, before a command in a chat: stamp this copy's ACCESS_RULE_VERSION, raising it only (an older
-    CLI on the same machine never hides a newer one). True when it wrote; never raises."""
+    """The CLI, before a command in a chat: stamp the version its rule answers as here (`_get_rule_to_stamp`), never
+    over a newer CLI's. True when it wrote; never raises."""
     try:
-        if not valid_session_id(session_id) or read_access_rule(session_id) >= ACCESS_RULE_VERSION:
+        if not valid_session_id(session_id):
             return False
-        return _publish_atomically(get_access_rule_path(session_id), "%d\n" % ACCESS_RULE_VERSION)
+        stamped, version = read_access_rule(session_id), _get_rule_to_stamp()
+        if stamped == version or stamped > ACCESS_RULE_VERSION:
+            return False
+        return _publish_atomically(get_access_rule_path(session_id), "%d\n" % version)
     except Exception:  # noqa: BLE001 -- a stamp never costs the command
         return False
 
@@ -6201,7 +6268,9 @@ def is_daemon_mode(session_id: str, state: "str | None" = None) -> bool:
     `read-only` in a chat the lean plugin started (`<sid>.profile`) that is not
     inline (its reader runs). The service starts a daemon worker for nothing else
     (`tap/companion_supervisor.wanted`), so every other chat that reads or records
-    is the agent's own: inline, whatever `recorder` says for new chats."""
+    is the agent's own: inline, whatever `recorder` says for new chats. None runs for a read-only seat."""
+    if is_read_only_seat():
+        return False
     if state is None:
         state = session_state(session_id)
     if state == STATE_DAEMON:
@@ -6961,11 +7030,21 @@ def get_inline_rules(*, is_read_only: bool, has_bridge: bool) -> str:
             + "\n" + _PROBE_MESSAGES_RULES + "\n" + _LINKS_AND_FEEDBACK_RULES)
 
 
+def get_seat_rules(*, has_bridge: bool) -> str:
+    """The rules a hook adds while this computer's login is a read-only person's (`load_read_only_seat`)."""
+    message = load_read_only_seat() or ""
+    reads = INLINE_READS if has_bridge else INLINE_READS_OLD_CLI
+    return ("### READ-ONLY SEAT:\n\n" + SEAT_AGENT_LINE.format(message=message) + " " + reads + "\n\n"
+            + PRIOR_WORK_RULE + "\n" + _PROBE_MESSAGES_RULES + "\n" + _LINKS_AND_FEEDBACK_RULES)
+
+
 def _get_rules_kind(session_id: str, state: "str | None") -> str:
     """Which rules this chat gets, from the one answer to "does a daemon serve it?" (`is_daemon_mode`):
-    inline, the daemon's (`probe ask`), or neither (`full`). The daemon question reads the STORED state, as the
+    inline, the daemon's (`probe ask`), or neither (`full`); a read-only seat's own first. The daemon question reads the STORED state, as the
     guard's refusals (`_is_daemon_absent`) and the daemon worker (`companion_supervisor.wanted`) do, not the
     hook's default for an undecided chat: a chat with nothing stored has no daemon serving it, so all three agree."""
+    if is_read_only_seat():
+        return "inline_seat"
     if is_inline(session_id, state):
         return "inline_read_only" if state == STATE_READ_ONLY else "inline"
     return "daemon" if is_daemon_mode(session_id) else "full"
@@ -6976,6 +7055,8 @@ def _get_rules_body(kind: str, has_bridge: bool) -> str:
         return DAEMON_RULES
     if kind == "full":
         return NO_DAEMON_FULL_RULES
+    if kind == "inline_seat":
+        return get_seat_rules(has_bridge=has_bridge)
     return get_inline_rules(is_read_only=kind == "inline_read_only", has_bridge=has_bridge)
 
 

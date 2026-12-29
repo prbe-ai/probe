@@ -2,7 +2,7 @@
 
 What to paste for each trainer Probe has an adapter for. Read your framework's section, then run CHECK THE CAPTURE on a two-step run before the long one.
 
-Each adapter records the trainer's metrics and every attempt (rollout, trajectory) as a sample: its task, reward and result, the weights that made it and the step that trained on it. Also the pass over the data it came from, when the trainer counts passes (not Harbor; ART only with `art.utils.iterate_dataset`).
+Each adapter records the trainer's metrics and every attempt (rollout, trajectory) as a sample: its task, reward and result, the weights that made it and the step that trained on it. Also its pass over the data, when the trainer counts passes (not Harbor; ART only with `art.utils.iterate_dataset`).
 
 | framework | install where it trains | the door |
 |---|---|---|
@@ -34,12 +34,13 @@ Each adapter records the trainer's metrics and every attempt (rollout, trajector
   `PROBE_SKYRL_WORKER_TOKEN` or `PROBE_VERL_WORKER_TOKEN` to the credential workers should use, knowing the
   dashboard shows it. With none, workers warn, record nothing and train on.
 - **Write `task_id` and `dataset_name` on every row**, both where the table puts `task_id`. `task_id` is the dataset's
-  own ID column, never a row number. `dataset_name` is the dataset or eval set the row came from. Miles: put both in
-  the prompt file's metadata, not in your agent function (Probe's Harbor agent,
-  `probe.connectors.miles.harbor_agent.run`, names `local:<instance_id>` itself).
+  own ID column, never a row number. `dataset_name` is the row's dataset or eval set. Miles: put both in
+  the prompt file's metadata, not your agent function (Probe's Harbor agent,
+  `probe.connectors.miles.harbor_agent.run`, names `local:<instance_id>` itself). Harbor names both itself; if its
+  dataset mixes several, set `dataset_name` under `[metadata]` in each `task.toml`.
 - **Task and scenario.** The scenario is the outside values a task is posed under (`{"set": "P2", "as_of":
-  "2024-06-30"}`). The same prompt under two scenarios is two tasks, and every samples
-  read can filter on it. With no `task_id`, the task key is a hash of the prompt.
+  "2024-06-30"}`). The same prompt under two scenarios is two tasks, and samples
+  reads filter on it. With no `task_id`, the task key is a hash of the prompt.
 
   | framework | task key | task name and description | scenario |
   |---|---|---|---|
@@ -66,7 +67,7 @@ Each adapter records the trainer's metrics and every attempt (rollout, trajector
 
 - **Resume.** A relaunch from a checkpoint saved at step k reopens the SAME run with `Rewind(step=k+1)`:
   metric points from k+1 on are deleted and written again, and the earlier attempt's samples past k leave
-  every read (`probe samples list` can still include them). Keep the run's identity the same
+  every read (`probe samples list` can still include them). Keep the run's identity
   across relaunches (each section says which) and pass no `on_conflict` yourself.
 - **No W&B.** Each adapter drops W&B or refuses to start beside it; nothing needs a W&B key.
 - **Fail open.** A Probe error never stops training: a hook warns once and the capture answers no.
@@ -273,13 +274,13 @@ Harbor writes each trial to a folder (`result.json`, `agent/trajectory.json`, th
 - A whole job: `--plugin probe` while it runs, or `probe trial add` on the job folder after (above).
 - One trial folder: `probe trial add $RUN jobs/<job>/<trial> --step $N` records a `rollout` span, its
   reward, its files and a list of them (the manifest). A trajectory Probe knows (ATIF v1.x) is split into turn and tool-call spans. Any other is
-  kept as it is; `probe trial expand RUN MANIFEST_ID` splits it later, `probe trial expand RUN --all` every trial of the run.
+  kept as is; `probe trial expand RUN MANIFEST_ID` splits it later, `probe trial expand RUN --all` every trial of the run.
 - With Miles, the trainer writes one export file per trial, and nothing uploads until one of these reads it. Each trial is
   known by its attempt's `TrialResult.id` (MILES); a retry updates the same rollout.
   - `probe trial stage FOLDER --to DISK --expect result.json` copies one trial to a disk that lasts. It sends nothing. Add an `--expect` for every file the trial must hold: an unfinished one is refused.
-  - `probe trial export FILE` sends one export file. `probe trial drain CAPTURES` sends every unfinished one in the folder that holds them; add `--run "$PROBE_RUN_ID"` for trials written before the run existed.
+  - `probe trial export FILE` sends one export file. `probe trial drain CAPTURES` sends every unfinished one in their folder; add `--run "$PROBE_RUN_ID"` for trials written before the run existed.
   - `probe trial watch CAPTURES` keeps sending as trials land. Run it somewhere that outlives the job.
-  - `probe trial reconcile RUN FOLDER` sends a staged trial's missing files again and updates its list of what arrived.
+  - `probe trial reconcile RUN FOLDER` resends a staged trial's missing files and updates its list of what arrived.
 
 ## YOUR OWN LOOP:
 

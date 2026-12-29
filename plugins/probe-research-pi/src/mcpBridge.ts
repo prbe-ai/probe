@@ -62,12 +62,17 @@ export interface McpBridgeTimeouts {
   connectMs: number;
   listToolsMs: number;
   callToolMs: number;
+  /** The search tool's own (`SEARCH_TOOL_NAME`); absent: `callToolMs`. */
+  searchToolMs?: number;
 }
+
+const SEARCH_TOOL_NAME = "search";
 
 export const DEFAULT_MCP_TIMEOUTS: McpBridgeTimeouts = {
   connectMs: 6000,
   listToolsMs: 6000,
   callToolMs: 30000,
+  searchToolMs: 65000, // past the hosted MCP's own 60 s for an AI search, so an answer paid for arrives
 };
 
 // pi's AgentToolResult.content is `(TextContent | ImageContent)[]` (verified
@@ -336,7 +341,7 @@ export function mcpToolDeclarations(transport: McpTransport, deps: McpToolDeps):
     parameters: jsonSchemaToTypeBox(tool.inputSchema),
     async execute(_toolCallId: string, params: unknown) {
       try {
-        return await callMcpTool(transport.client, tool.name, params, deps.timeouts.callToolMs);
+        return await callMcpTool(transport.client, tool.name, params, getCallTimeoutMs(tool.name, deps.timeouts));
       } catch (err) {
         if (!isAuthError(err)) throw err;
         deps.log(`probe_mcp: "${tool.name}" got an auth error (${errMessage(err)}); re-resolving credentials and retrying once`);
@@ -347,10 +352,14 @@ export function mcpToolDeclarations(transport: McpTransport, deps: McpToolDeps):
               `To fix it, ${SIGN_IN_HINT}, or run \`/probe-mcp-login\` for an interactive re-authentication.`,
           );
         }
-        return await callMcpTool(fresh, tool.name, params, deps.timeouts.callToolMs);
+        return await callMcpTool(fresh, tool.name, params, getCallTimeoutMs(tool.name, deps.timeouts));
       }
     },
   }));
+}
+
+function getCallTimeoutMs(mcpToolName: string, timeouts: McpBridgeTimeouts): number {
+  return mcpToolName === SEARCH_TOOL_NAME ? (timeouts.searchToolMs ?? timeouts.callToolMs) : timeouts.callToolMs;
 }
 
 async function callMcpTool(client: McpClientLike, mcpToolName: string, params: unknown, timeoutMs: number) {

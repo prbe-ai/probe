@@ -1467,6 +1467,13 @@ def _is_start_told(session_id: str, daemon: tuple, state: str) -> bool:
     return told is not None and told(session_id, daemon, state)
 
 
+def _is_read_only_seat() -> bool:
+    """Is this computer's login a read-only person's? No daemon runs then, and the CLI answers each write itself, after
+    it asked the server again (`write_gate`). A warm host may hold an older marker without the question."""
+    read = getattr(_session_marker, "is_read_only_seat", None)
+    return bool(read is not None and read())
+
+
 def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
     """The notice for a CHANGE in who is recording, once per change, or None.
 
@@ -1487,7 +1494,7 @@ def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
     except (OSError, ValueError):
         last = {}
     state = _state(session_id, cwd)
-    if state != _session_marker.STATE_DAEMON:
+    if state != _session_marker.STATE_DAEMON or _is_read_only_seat():
         if last:
             try:
                 path.unlink()
@@ -2635,6 +2642,8 @@ def _deny(payload: dict, session_id: str, *, is_agent_checked: bool = False) -> 
 
     tool_name = payload.get("tool_name")
     off = state == _session_marker.STATE_OFF
+    if not off and _is_read_only_seat():
+        return
 
     # The off and read-only refusals, in auto mode words in an auto chat.
     deny = _session_marker.get_deny_reason(state, session_id)
@@ -3030,8 +3039,8 @@ def main() -> None:
                 _emit_context("PostToolUse", owed[0])
         return
     state = _state(session_id, _payload_cwd(payload))
-    if state == _session_marker.STATE_FULL:
-        return  # the common case: one state read, nothing parsed
+    if state == _session_marker.STATE_FULL or (state != _session_marker.STATE_OFF and _is_read_only_seat()):
+        return  # the common case: one state read, nothing parsed (a read-only seat's writes: the CLI answered)
     if state == _session_marker.STATE_DAEMON:
         matched = _daemon_bypass(payload, session_id)
         if matched and not _gate_refused(payload, matched):

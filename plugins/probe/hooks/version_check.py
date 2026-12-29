@@ -612,8 +612,11 @@ def _start_context() -> str | None:
     if os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT:
         return None
     parts: list[str] = []
-    tracking_off = not _session_marker.state_allows_writes(state)
-    if tracking_off:
+    seat = _get_seat_line()
+    tracking_off = seat is not None or not _session_marker.state_allows_writes(state)
+    if seat is not None:
+        parts.append(seat)
+    elif tracking_off:
         parts.append(TRACKING_OFF_CONTEXT)
     elif state == _session_marker.STATE_DAEMON and not _session_marker.companion_key_held():
         # `daemon` chosen, but the daemon has no key and can never start: say so
@@ -1186,6 +1189,13 @@ def _retired_config_notice() -> str | None:
     )
 
 
+def _get_seat_line() -> str | None:
+    """What the agent is told while this computer's login is a read-only person's (`get_seat_agent_line`), else None.
+    A warm host may hold an older marker without it."""
+    read = getattr(_session_marker, "get_seat_agent_line", None)
+    return read(os.environ.get(SESSION_ID_ENV) or "") if read is not None else None
+
+
 def _daemon_profile_notice() -> str | None:
     """The daemon profile's `_start_context`: the same maintenance, and the
     reports that would have gone to the agent as ONE line for the researcher.
@@ -1197,7 +1207,7 @@ def _daemon_profile_notice() -> str | None:
         return None
     tail = _profile_items(stale_cli)
     state = _probe_state()
-    if state == _session_marker.STATE_DAEMON:
+    if state == _session_marker.STATE_DAEMON and _get_seat_line() is None:
         # Nothing records if the daemon cannot run, and in this profile the agent
         # cannot fall back to recording: the researcher is told (the approved line,
         # `mailbox.FAILURE_MESSAGES`), never the agent.

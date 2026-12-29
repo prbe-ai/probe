@@ -55,6 +55,7 @@ import {
 } from "./mcpBridge.js";
 import { approvalsDir, extensionLogFile, MCP_TOKEN_ENV, probeConfigPath, probeStateDir, pythonMissingFile, type PathEnv } from "./core/paths.js";
 import { hostedServicePid } from "./core/hosted.js";
+import { isReadOnlySeat } from "./core/readOnlySeat.js";
 import { Mailbox } from "./core/reads.js";
 import { ledgerFor, notifyLevel } from "./core/serverNotices.js";
 import { checkPairing } from "./core/pairing.js";
@@ -386,6 +387,9 @@ function getFooter(s: SessionState, sessionId: string, lease?: { status: DaemonS
   // status line says it.
   if (probeIsOff(s)) {
     return { text: renderOffFooter({ isManual: !isAutoChat(s, sessionId) }), redrawAtMs: kept };
+  }
+  if (isReadOnlySeat(realDaemonNoticeDeps())) {
+    return { text: renderFooter({ tracking: false, isManual: !isAutoChat(s, sessionId) }), redrawAtMs: kept };
   }
   let daemonLive: boolean | undefined;
   let startingEndMs: number | null = null;

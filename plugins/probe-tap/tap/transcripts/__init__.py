@@ -21,8 +21,8 @@ byte-identical, at `tap/transcripts/` by `make sync-tap-core`:
 tests/test_tap_core_sync.py fails when the copies drift. Edit the canonical
 files here, never the plugin copies. Cross-module imports inside these files
 must stay RELATIVE (`from .sanitizers import ...`) so the same bytes resolve in
-both packages; the only module outside the tree they reach is `compose`, which
-the tap carries too. Same contract as sync-plugin-policy / sync-telemetry-core /
+both packages; the only modules outside the tree they reach are `compose`,
+`machine_slot` and `device_identity`, which the tap carries too. Same contract as sync-plugin-policy / sync-telemetry-core /
 sync-session-marker, with the canonical direction unchanged: canonical in
 src/probe, copy in the plugin.
 """

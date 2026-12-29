@@ -20,12 +20,12 @@ import { readdirSync, readFileSync, readlinkSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
+import { loadActiveContext } from "./activeContext.js";
 import { DAEMON_START_GRACE_MS, loadWorkerStamp, WorkerState } from "./daemon.js";
-import { loadDeviceInstanceId } from "./deviceIdentity.js";
 import { loadMachineKey } from "./machineKey.js";
-import { hasMachineSlots, pickMachineCredentials } from "./machineSlot.js";
 import { serviceLockFile } from "./hosted.js";
-import { probeConfigPath, probeStateDir, watcherDir, type PathEnv } from "./paths.js";
+import { isReadOnlySeat } from "./readOnlySeat.js";
+import { probeStateDir, watcherDir, type PathEnv } from "./paths.js";
 
 /** `session_marker.DAEMON_CONTEXT`: the one statement of who writes what. */
 export const DAEMON_CONTEXT =
@@ -221,24 +221,9 @@ function sessionsDir(env: PathEnv): string {
 }
 
 /** `session_marker.companion_key_held`: the active context carries a key the daemon works with (the machine key,
- * else the older `companion_token`, which the machine-key upgrade lets go). On a shared home, only this computer's
- * own key slot counts, never another computer's key (F1 D22, `machineSlot.ts`). */
+ * else the older `companion_token`, which the machine-key upgrade lets go). */
 export function companionKeyHeld(deps: DaemonNoticeDeps): boolean {
-  let data: unknown;
-  try {
-    data = JSON.parse(deps.readFileSync(probeConfigPath(deps.env)));
-  } catch {
-    return false;
-  }
-  if (typeof data !== "object" || data === null) return false;
-  let context = data as Record<string, unknown>;
-  const contexts = context.contexts;
-  if (typeof contexts === "object" && contexts !== null) {
-    const name = typeof context.current_context === "string" && context.current_context ? context.current_context : "default";
-    const active = (contexts as Record<string, unknown>)[name];
-    context = typeof active === "object" && active !== null ? (active as Record<string, unknown>) : {};
-  }
-  if (hasMachineSlots(context)) context = pickMachineCredentials(context, loadDeviceInstanceId(deps.env));
+  const context = loadActiveContext(deps);
   if (loadMachineKey(context) !== null) return true;
   const token = context.companion_token;
   return typeof token === "string" && token.trim().length > 0;
@@ -296,7 +281,7 @@ export function daemonNotice(
   } catch {
     last = {};
   }
-  if (!inDaemonState) {
+  if (!inDaemonState || isReadOnlySeat(deps)) {
     if (Object.keys(last).length > 0) {
       try {
         deps.rmSync(path);
@@ -726,6 +711,7 @@ function isStartBlocked(sessionId: string, lease: Record<string, unknown> | null
  * `agent/tests/test_companion_pi_parity.py` pins its decisions to Python's on one table of cases.
  */
 export function getDaemonOutage(sessionId: string, deps: OutageDeps): string | null {
+  if (isReadOnlySeat(deps)) return null; // no daemon runs for it, so none is down
   const at = deps.now() / 1000;
   const lease = readLease(sessionId, deps);
   const leaseReason = getLeaseReason(sessionId, lease, deps, at);

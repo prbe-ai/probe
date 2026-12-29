@@ -17,7 +17,8 @@ in the tap itself, read by its own drains in every process:
                     the machine's `defaults` in the Probe config, else
                     `off` on an auto machine and `full` on a manual one.
                     FAILS CLOSED: a file that is there and cannot be read
-                    now reads `off`
+                    now reads `off`. A read-only person's login reads `off`
+                    in every chat captured with it (`is_capture_read_only`)
     the gap file    `<state>/sessions/<sid>.gaps`, the service's documented
                     format (`probe.service.capture_gate`): the session's off
                     stretches as transcript byte ranges `[from, to)`, `to`
@@ -73,15 +74,16 @@ Stdlib only; imports between the tap-core modules stay relative.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import NamedTuple
 
-from . import off_times
+from . import harness_registry, off_times
 
 try:
     import fcntl
@@ -96,6 +98,10 @@ OFF = "off"
 GAP_FILE_SUFFIX = ".gaps"
 LOCK_SUFFIX = ".gaps.lock"
 GAP_FILE_VERSION = 1
+#: Beside the config: whose login may only read (`has_read_only_seat`).
+SEAT_FILENAME = "read-only-seat.json"
+#: Which agent's chat an environment records (`tap.config.SOURCE_ENV`).
+SOURCE_ENV = "PROBE_TAP_SOURCE"
 #: Past this many gaps the two oldest merge (what lay between them is dropped
 #: too, never sent): the service's own bound.
 MAX_GAPS = 64
@@ -263,6 +269,7 @@ def switch(sid: object) -> str:
         files = (sessions / f"{sid}.state", sessions / f"{sid}.tracking", sessions / f"{sid}.off")
         signature = (
             *(get_file_signature(f) if valid_session_id(sid) else None for f in files), get_file_signature(config),
+            *get_seat_signature(config, os.environ),
             os.environ.get("PROBE_SESSION_STATE"), os.environ.get("PROBE_SESSION_TRACKING"),
         )
         key = (str(sessions), sid, str(config))
@@ -270,7 +277,7 @@ def switch(sid: object) -> str:
             cached = _SWITCHES.get(key)
         if cached is not None and cached[0] == signature:
             return cached[1]
-        state = _ladder(sid, sessions, config)
+        state = OFF if is_capture_read_only(config, os.environ) else _ladder(sid, sessions, config)
         with _CACHE_LOCK:
             if len(_SWITCHES) >= _CACHE_MAX:
                 _SWITCHES.clear()
@@ -282,6 +289,57 @@ def switch(sid: object) -> str:
 
 def is_off(sid: object) -> bool:
     return switch(sid) == OFF
+
+
+def is_capture_read_only(config: Path, env: Mapping[str, str]) -> bool:
+    """Does a chat recorded in `env` upload with a read-only person's login? Then nothing of it is uploaded, and what
+    was said meanwhile never is. Not when `env` holds the capture key of its own that the tap sends instead
+    (`tap.config.load_token`): the login's mark says nothing about that one."""
+    return has_read_only_seat(config) and not _has_own_capture_key(env)
+
+
+def get_seat_signature(config: Path, env: Mapping[str, str]) -> tuple:
+    """What `is_capture_read_only` answers from, for a caller that keeps its answer: one failed `stat` with no mark."""
+    seat = get_file_signature(config.with_name(SEAT_FILENAME))
+    return seat, seat is not None and _has_own_capture_key(env)
+
+
+def has_read_only_seat(config: Path) -> bool:
+    """Is the login in `config` a read-only person's (`foundation/read_only_seat`, restated; `tests/foundation/
+    test_read_only_seat.py` holds the readers equal)? A mark that cannot be read is none: the server refuses anyway."""
+    try:
+        seats = json.loads(config.with_name(SEAT_FILENAME).read_text(encoding="utf-8"))["seats"]
+        entry = seats.get(hashlib.sha256(load_login_token(config).encode("utf-8")).hexdigest())
+        str(entry["message"]), str(entry["base_url"]), float(entry["at"])  # an entry without one of them is no mark
+        return True
+    except Exception:  # noqa: BLE001 -- see the docstring
+        return False
+
+
+def load_login_token(config: Path) -> str:
+    """The key of the login in `config`, this computer's own on a shared home. Raises when there is none."""
+    data = json.loads(config.read_text(encoding="utf-8"))
+    contexts = data.get("contexts")
+    context = contexts.get(data.get("current_context") or "default") if isinstance(contexts, dict) else data
+    if "machines" in context or "token_device" in context:
+        context = _pick_this_computer(context)
+    return context["token"]
+
+
+def _has_own_capture_key(env: Mapping[str, str]) -> bool:
+    """Does `env` hold the capture key of the agent it records (its `token_env` in the registry)?"""
+    registry = harness_registry.get_registry()
+    names = {row.id: row.capture.token_env for row in registry.captured()}
+    source = (env.get(SOURCE_ENV) or "").strip().lower()
+    return bool((env.get(names.get(source, names[registry.default])) or "").strip())
+
+
+def _pick_this_computer(context: dict) -> dict:
+    """The context with this computer's own key (F1 D22)."""
+    from ..device_identity import load_device_instance_id
+    from ..machine_slot import pick_machine_credentials
+
+    return pick_machine_credentials(context, load_device_instance_id())
 
 
 # -- gaps ------------------------------------------------------------------------

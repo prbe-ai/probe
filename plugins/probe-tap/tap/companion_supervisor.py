@@ -64,6 +64,7 @@ from pathlib import Path
 
 from tap import companion_lease as lease
 from tap import config as cfg
+from tap.transcripts import capture_gate
 
 log = logging.getLogger("tap.companion.supervisor")
 
@@ -202,6 +203,12 @@ def lock_held(path: Path) -> bool:
 
 
 
+def _is_worker_state(session_id: str, state: str | None) -> bool:
+    """Does this chat's switch want a worker? Never for a read-only person's login (`capture_gate.has_read_only_seat`)."""
+    return ((state == lease.STATE_DAEMON or lease.reads_only(session_id, state))
+            and not capture_gate.has_read_only_seat(capture_gate.config_path()))
+
+
 def _is_fenced_session(env: dict | None = None) -> bool:
     """A session the Probe service records for a fenced caller (`PROBE_CALLER_FENCED`): recorded
     only, never a daemon worker, until the service checks such a session's transcript
@@ -239,7 +246,7 @@ class Supervisor:
         # Daemon v2 has no shadow mode: it runs in `daemon`, and in `read only
         # (daemon)` for its reader alone (the worker records nothing there). Never
         # in `off`, or while manual/confirmed-quota inline hands work to the agent.
-        return state == lease.STATE_DAEMON or lease.reads_only(self.session_id, state)
+        return _is_worker_state(self.session_id, state)
 
     def _open_socket(self) -> None:
         """Listen for SDK messages (a UNIX datagram socket): nothing to accept, nothing
@@ -295,7 +302,7 @@ class Supervisor:
 
         with threadenv.install().session(env):
             state = lease.session_state(self.session_id)
-            is_wanted = state == lease.STATE_DAEMON or lease.reads_only(self.session_id, state)
+            is_wanted = _is_worker_state(self.session_id, state)
             return state, is_wanted and not _is_fenced_session(env)
 
     def _delegate(self) -> bool:

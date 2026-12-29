@@ -18,6 +18,7 @@ import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamable
 import {
   BridgeTimeoutError,
   connectMcp,
+  DEFAULT_MCP_TIMEOUTS,
   extractAuthorizationCode,
   interactiveOAuthConnect,
   isAuthError,
@@ -459,6 +460,33 @@ describe("connectAndRegisterTools", () => {
 
       await expect(tools.get("probe_mcp_search_runs")!.execute("call-1", {})).rejects.toThrow(/not authorized/i);
       expect(connectWithBearer).toHaveBeenCalledTimes(1); // no second connect attempt without a token to use
+    });
+
+    it("waits past a minute for the search tool only", async () => {
+      vi.useFakeTimers();
+      try {
+        const client = fakeClient({
+          listTools: async () => ({ tools: [{ ...SEARCH_TOOL, name: "search" }, SEARCH_TOOL] }),
+          callTool: () => new Promise(() => {}),
+        });
+        const { deps } = fakeDeps({
+          env: { PROBE_MCP_TOKEN: "t", PI_CODING_AGENT_DIR: "/fake" },
+          connector: { ...unimplementedConnector(), connectWithBearer: async () => client },
+          timeouts: DEFAULT_MCP_TIMEOUTS,
+        });
+        const { pi, tools } = fakePi();
+        await connectAndRegisterTools(pi, deps);
+        const failures: string[] = [];
+        for (const name of ["search", "search_runs"]) {
+          tools.get(`probe_mcp_${name}`)!.execute("call-1", {}).catch((err: Error) => failures.push(err.message));
+        }
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(failures).toEqual(["MCP callTool(search_runs) timed out after 30000ms"]);
+        await vi.advanceTimersByTimeAsync(35_000);
+        expect(failures[1]).toBe("MCP callTool(search) timed out after 65000ms");
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("does not retry on a non-auth error", async () => {
