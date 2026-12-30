@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1063.0
+
+- **The CLI says a status in the dashboard's words.** `probe run list`, `probe experiment list` and the commands that print
+  a run or an experiment add `status_label`, the word the dashboard shows, beside the stored `status`. Screens show that word.
+- **Sizes and waits match the dashboard.** Screens and storage messages read in KiB, MiB and GiB. `probe compute queue` shows
+  the server's reason for a wait and since when.
+- **A run that went quiet no longer reads "crashed" in your terminal.** `probe run get`, `run list`, `run compare`, `run upstream` and `experiment reproduce` show "preempted", "stopped" or "no data" in grey, and `probe run get` heads the reason "Why it stopped" or "Why there is no data" instead of "Why it failed".
+- **Scripts and agents get the same in JSON.** `failure.heading` says which of the two it is, `probe run count` adds `quiet_counts` and `by_status_label` when some runs went quiet, `probe run compare` adds `silence_reason`, and the runs of `probe lineage show` carry `status_label`. `status` and `by_status` stay as stored.
+
+### Added
+- **See the pictures on a thread.** `probe thread get` prints, beside each picture, the `probe artifact download` command
+  that saves it. Probe's MCP read marks each one `picture: true`.
+- **A comment can be only a picture or file.** `probe thread comment THREAD --link artifact:ID` works without `--text`.
+
+### Changed
+- `probe thread delete` says that the thread's files stay in the project, when it had any.
+
 ## 0.1062.0
 
 - **`probe login` with your own server's key no longer signs you out of Probe.** Typed without `--base-url`, the key
