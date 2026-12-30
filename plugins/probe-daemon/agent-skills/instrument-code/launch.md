@@ -132,7 +132,7 @@ A copy without git (an image, an upload, an rsync) doesn't know its commit. Afte
 - Leave `PROBE_OUTBOX_DIR` unset, or point it at an `emptyDir` volume: every cluster has one, and it survives a container restart.
 - `finish()` waits up to 30 minutes for everything to be sent. A deleted pod has 20 s in all. Need more? Raise `PROBE_SIGTERM_FLUSH_SECONDS`, and `terminationGracePeriodSeconds` above it.
 - Start the script with `exec python ...` when the container's command is a shell. Otherwise the shell keeps the stop signal to itself.
-- What is still unsent then goes up as one file, up to about 5 GB, if Probe can be reached in time. Not for a team on the Enterprise plan, after `finish(wait=False)`, when your own SIGTERM handler raises (`sys.exit()`) while `finish()` waits, or, in an older Probe, when the pod is deleted during that wait.
+- What is still unsent then goes up as one file, up to about 5 GiB, if Probe can be reached in time. Not for a team on the Enterprise plan, after `finish(wait=False)`, when your own SIGTERM handler raises (`sys.exit()`) while `finish()` waits, or, in an older Probe, when the pod is deleted during that wait.
 - Then, or when the pod is killed at once, runs out of memory or loses its node, unsent data is lost. Can't have that? Put `PROBE_OUTBOX_DIR` on a `ReadWriteOnce` block volume (EBS, PD), one for each pod.
 - To send what is left on that volume: in a pod that mounts it, with the job's `PROBE_OUTBOX_DIR` and `PROBE_TOKEN`, run `probe outbox drain --all --run RUN`. Without `--all` it skips the queues of a torchrun or Slurm job's processes, and can still exit 0. Exit 2 means something is left, and says why.
 

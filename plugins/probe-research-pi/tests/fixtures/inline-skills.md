@@ -82,7 +82,7 @@ Record each ML choice immediately:
 
 - Put each thing where the person says, else where it is true: run, else experiment, else project. Leave nothing out.
 - `probe.init()` and `probe exec` capture files. Add only what they miss: `probe artifact add RUN PATH`. Revisions: `probe artifact version-add ID --from-artifact NEW_ID`
-- Over 5 GB, save only where it is: `probe artifact add RUN PATH --reference` or `--uri s3://...` only.
+- Over 5 GiB, save only where it is: `probe artifact add RUN PATH --reference` or `--uri s3://...` only.
 - Upload datasets (`--upload`) only on request.
 - Time series: metrics (see `reference.md` 4). Constants: config. Per-example values: file.
 

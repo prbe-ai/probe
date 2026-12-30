@@ -154,9 +154,9 @@ be rebuilt: want "0 unavailable".
 - A glob that matches nothing and a path outside the snapshot root are refused.
 - Code is saved as the last pushed commit plus one diff: if you may, commit and push
   before a run, so anyone can rebuild it.
-- Named, not saved: a new or binary file over 1 MB, a text file whose change is
-  over 1 MB, one git ignores (`--include` saves it, up to 1 MB), one that looks
-  like a key. Data over 1 MB is only named, no warning.
+- Named, not saved: a new or binary file over 1 MiB, a text file whose change is
+  over 1 MiB, one git ignores (`--include` saves it, up to 1 MiB), one that looks
+  like a key. Data over 1 MiB is only named, no warning.
 - No git, or an unpushed commit: the run says "code not tracked" until you run
   the command it names, during or after the run:
 
@@ -223,7 +223,7 @@ Metric or span, and timing parts of a run: `instrument-code/grades.md`.
 
 `probe log`, `probe span add` and a run's `probe artifact add` queue into a
 durable local outbox and return at once; a project or experiment upload blocks
-unless it is over 64 MB or you ask for async.
+unless it is over 64 MiB or you ask for async.
 
 - `probe outbox status` exits 0 when everything is delivered, or when the rest
   only waits for its chat's project (in `waiting`, as `waiting_for_project`:
@@ -278,7 +278,7 @@ An artifact is a name with immutable versions, each pinned from an upload.
 
 ### Big files
 
-Up to 5 GB, upload the file. Over 5 GB, record a pointer instead:
+Up to 5 GiB, upload the file. Over 5 GiB, record a pointer instead:
 
 - bytes on this box or a shared volume: a reference, a `file://` uri plus path
   and host. Say where it lives in the run's notes. Fingerprinting it reads it
