@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1061.0
+
+- **After an update, the status line says `Probe service updating`, not `busy`.** The new version answers at once, then
+  takes a few seconds to reload its chats; a draw in that time read "busy". One just after a plain start says
+  `Probe service starting`. `probe service status` and `probe status` say the same.
+- **A run that stopped sending data says why.** Runs read through the SDK, the CLI and the agent tools carry `silence_reason`: for example its machine shut down, its cloud took the machine back, or it still runs but cannot reach Probe. Your own runs also carry `silence_facts`: when, on which machine and which cloud.
+- **The Probe daemon no longer does again what your agent already did.** When you asked your agent for something in Probe
+  and it did it itself, the daemon could read only your request and do it a second time: a thread comment was posted
+  twice, and everyone on the thread was pinged twice. The daemon now reads your request together with what your agent did
+  about it, and while your agent is still working it leaves the request to it.
+- **An idle Claude Code chat in inline mode wakes for a message.** A thread comment, a message from your team or one from
+  Probe was shown only once you typed again. It now wakes the chat, as it does in a chat with the daemon.
+
 ## 0.1060.0
 
 - **probe-node conformance GCP VMs use OS Login.** A `--provider gcp` (and k3s) VM now sets `enable-oslogin=TRUE`: the run's key is added to the gcloud account's OS Login profile with a TTL instead of instance metadata (Oneleet "GCP compute instances have oslogin enabled"). The account needs `roles/compute.osAdminLogin`; `PROBE_CONF_GCP_OS_LOGIN=0` goes back to metadata keys.
