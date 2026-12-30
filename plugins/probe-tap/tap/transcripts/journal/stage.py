@@ -12,6 +12,8 @@ from ..transcripts import nesting_exceeds
 from ..off_times import LineJudge
 from ..pinned import open_transcript
 MEDIA_SPOOL_CAP_BYTES = 512 * 1024 * 1024
+#: A batch ends once it is this far on in the transcript, however little of it was kept.
+MAX_READ_BYTES = 4 * 1024 * 1024
 
 
 class StageMixin:
@@ -307,6 +309,21 @@ class StageMixin:
             inherited_end = _load_inherited_end(state, handle, read_inherited_end, get_ordinal, lines)
             handle.seek(end)
             while True:
+                gap_end = capture_gate.get_gap_end(skip, end) if skip and vouch is None and judge is None and (
+                    not inherited_end or INHERITED_ANCHOR_STATE in state) else None
+                if gap_end is not None:
+                    # The whole off stretch in this batch, no line of it parsed. In 4 MB batches, each hashing the
+                    # file from its first byte, a 2 GB chat needed about 40 minutes to turn Probe on.
+                    passed, count = count_whole_lines(handle, end, gap_end)
+                    handle.seek(passed)
+                    if count:
+                        end, lines = passed, lines + count
+                        marks.append(_Mark(len(events), end, lines, event_no, size, records))
+                        kept_models.append(seen)
+                        kept_offs.append(timed_off)
+                        if end - state["source_byte_end"] >= MAX_READ_BYTES:
+                            break
+                        continue
                 # Written while Probe was off, or history a sub-agent was given from its
                 # parent (`inherited_end`): read past, sent as nothing.
                 in_gap = bool(skip) and capture_gate.in_gap(skip, end)
@@ -435,7 +452,7 @@ class StageMixin:
                 kept_models.append(seen)
                 kept_offs.append(timed_off if judge is None else judge.get_memory())
                 # Bound reads even when the sanitizer drops everything.
-                if end - state["source_byte_end"] >= 4 * 1024 * 1024:
+                if end - state["source_byte_end"] >= MAX_READ_BYTES:
                     break
         return end, event_no, lines, records
 #: Where a sub-agent's state keeps what its line judge knew at byte "at" (`LineJudge.get_memory`).
@@ -584,6 +601,7 @@ from .integrity import (  # noqa: E402 -- pieces need each other; the front door
     _require_safe_pending,
     _scrub_content,
     canonical_payload,
+    count_whole_lines,
     extend_prefix_hash,
     prefix_hash,
 )

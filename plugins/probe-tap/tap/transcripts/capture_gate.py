@@ -382,6 +382,12 @@ def in_gap(gaps, offset: int) -> bool:
     return any(start <= offset and (end is None or offset < end) for start, end in gaps)
 
 
+def get_gap_end(gaps, offset: int) -> "int | None":
+    """Where the closed gap a line at `offset` starts in ends; None outside every gap, and in an open one."""
+    ends = [end for start, end in gaps if start <= offset and (end is None or offset < end)]
+    return None if not ends or None in ends else max(ends)
+
+
 def opened(gaps, mark: int) -> list[list]:
     """`gaps` with everything from `mark` on in one: an open gap starting
     later starts at `mark` instead (another writer's opening, seen later,

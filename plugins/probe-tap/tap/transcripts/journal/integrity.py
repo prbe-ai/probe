@@ -130,6 +130,18 @@ def _hash_range(digest, path: Path, start: int, end: int) -> None:
             left -= len(chunk)
 
 
+def count_whole_lines(handle, start: int, end: int) -> tuple[int, int]:
+    """The whole lines from `start` (a line's first byte) up to `end`: where the last one ends, and how many.
+    A long stretch costs one plain read: nothing in it is parsed or kept."""
+    handle.seek(start)
+    at, last, lines = start, start, 0
+    while at < end and (chunk := handle.read(min(end - at, 1024 * 1024))):
+        if (newline := chunk.rfind(b"\n")) >= 0:
+            last, lines = at + newline + 1, lines + chunk.count(b"\n")
+        at += len(chunk)
+    return last, lines
+
+
 def complete_line_end(path: Path, end: int) -> int:
     """Find the last complete source record without loading a partial giant line."""
     with open_transcript(path) as handle:
