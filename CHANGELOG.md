@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1058.0
+
+- **New: `probe alerts follow`, `unfollow` and `list`.** Get another chat's run, a project or a machine's alerts in this chat: `probe alerts follow --run RUN`, `--project PROJECT`, `--experiment EXPERIMENT` or `--machine MACHINE`, with `--kind` for only some of them. It ends with the chat.
+
 ## 0.1057.0
 
 - **Turning Probe on in a long chat works at once.** The daemon starts at the message that opened the current turn and gets the last 10 messages before it as background. It used to read the whole chat first: 8 minutes and 930 MB of disk for a 2 GB chat.
