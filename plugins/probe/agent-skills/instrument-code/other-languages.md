@@ -228,9 +228,8 @@ and a throwaway `PROBE_TOKEN` set (nothing reaches Probe):
 
 1. create: Probe answers one `409` (project create), `503` (run create), `500` (metrics), `503
    data_pending` (the finish) and `413` (the first call of 2 or more spans) along the way, answers
-   `202` to a metrics write that carries `X-Probe-Async-Ack: 1`, and holds every metrics and finish
-   answer for 7 s, so a client that exits before those answers
-   fails `metrics` or `finish`;
+   `202` to a metrics write that carries `X-Probe-Async-Ack: 1`, and holds every other metrics
+   and finish answer for 7 s, so a client that exits before them fails `metrics` or `finish`;
 2. join: `PROBE_RUN_ID` and a run token are set;
 3. refused: every answer is `401`.
 
