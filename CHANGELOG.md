@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1055.0
+
+- **`probe thread ... --context` runs for a signed-in agent again.** The check that keeps an agent from switching this
+  computer's account read any `--context` as an account, so writing down what was tried on a thread was refused. It now
+  reads it so only on `probe login`, `probe wizard` and `probe setup`, where it is one.
+- **`probe exec` says when the script's own Python has an old Probe SDK.** One line per chat and folder, when that
+  Python's `probe-research` is 50 or more releases behind the CLI: both versions and the command that upgrades it. The
+  job starts either way, and that Python is never started to find out.
+  Nothing is said where files cannot tell which Python runs the script: a shell script, `poetry`, `modal run`, or
+  `uv run` on a script with its own dependencies, with `--with` or `--python`, or outside a uv project.
+- **The `instrument-code` skill says to call `probe.init` before loading data or the model**, so a crash while loading is
+  recorded too.
+
 ## 0.1054.0
 
 - **The rest of `probe` is easy to read at a terminal too: this computer, imports, notes, plans, papers and threads.**
