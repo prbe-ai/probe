@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1060.0
+
+- **probe-node conformance GCP VMs use OS Login.** A `--provider gcp` (and k3s) VM now sets `enable-oslogin=TRUE`: the run's key is added to the gcloud account's OS Login profile with a TTL instead of instance metadata (Oneleet "GCP compute instances have oslogin enabled"). The account needs `roles/compute.osAdminLogin`; `PROBE_CONF_GCP_OS_LOGIN=0` goes back to metadata keys.
+
 ## 0.1059.0
 
 - **Uploads and downloads keep working on servers that use a cloud role.** Their links live an hour or less; the CLI and
