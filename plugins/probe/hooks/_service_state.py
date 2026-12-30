@@ -87,7 +87,7 @@ def get_service_state(paths, failure: "BaseException | None", *, has_greeted: bo
     """The state behind `failure`, what the last ask got. `has_greeted`: the service answered hello, or said it is
     busy. `asked_at`: when a start was last asked for. `silent_since`: `load_silent_since`. Never raises OSError."""
     if has_greeted:
-        return ServiceState.BUSY
+        return _get_greeted_state(paths, time.time() if now is None else now)
     if os.name == "nt":  # no service runs there
         return ServiceState.DOWN
     is_refused = is_unlistened(failure)
@@ -118,6 +118,15 @@ def get_service_state(paths, failure: "BaseException | None", *, has_greeted: bo
         return ServiceState.DOWN
     is_stuck = silent_s >= STUCK_AFTER_S and (held_s is None or held_s >= STUCK_AFTER_S)
     return ServiceState.NOT_RESPONDING if is_stuck else ServiceState.BUSY
+
+
+def _get_greeted_state(paths, now: float) -> ServiceState:
+    """It runs and is only late: just after an update or a start, that is why."""
+    holder = load_holder(paths)
+    if _is_updating(paths, holder, True, now):
+        return ServiceState.UPDATING
+    held_s = _get_age(holder.at, now) if holder is not None else None
+    return ServiceState.STARTING if held_s is not None and held_s < START_LIMIT_S else ServiceState.BUSY
 
 
 def is_unlistened(failure: "BaseException | None") -> bool:
