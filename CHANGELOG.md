@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1052.0
+
+- **Searching a chat or a file takes several words at once.** `grep` with `a|b|c` (entity view `transcript` or `content`) found only
+  that exact string; it now finds lines with any of the words, still in any case and never as a regex. It takes turns between the
+  words, so a common one never hides a rare one, and `matching_lines` says how many lines hold each word and the whole string, 0 included.
+- **`grep` works on part of a chat or a file.** With `start_line` or a chat's `last_lines` it was refused; it now searches from there on.
+- **Token counts mean the same thing in every trainer.** The TRL, verl, Miles, SkyRL and ART recorders count the tokens the model wrote, never a tool's output, and a run says which count it holds. Harbor gives a trial one reward: a reward file no longer grades a trial that ended in an error which rules one out.
+- **The CLI and agent tools use the server's words.**
+  - `probe run get`, `probe experiment get` and the agent tools carry `status_label`, the word people read, beside the stored `status`. Nothing in `--json` was renamed or removed.
+  - `probe checkpoint list` marks "best" and "rewound to step N" as the server does. A dataset shows its given name with the one commands take.
+  - `probe compute queue` says why a job waits, and counts the wait from when the job was sent, not from the last look.
+  - The compute, code and import commands print sizes as KiB, MiB, GiB and TiB. A size you type means what it meant before.
+- **Harbor token counts on a joined run.** A job joined with `--pk run=<id>` says what its token counts mean, as one that opens its own run does.
+- **Runs and experiments carry the dashboard's word for their status.** `probe run get`, `probe experiment get` and the MCP reads add
+  `status_label` ("Failed" for a crash, "Stopped" for a cancel, "Waiting again", "Mixed") beside `status`, which keeps
+  its stored value.
+- **Sizes in the compute, code and import commands read the same.** They are counted in 1,024s and say so: `15.9 GB` now
+  reads `14.8 GiB`.
+- **Checkpoints, datasets and the job queue show what the server says.** `probe checkpoint list` says which step a run
+  was rewound to, `probe dataset list` shows a dataset's given name, and `probe compute queue` says why a job waits in
+  plain words ("No free machine fits") and since when.
+
 ## 0.1051.0
 
 - **`probe ask --wait` prints a first answer after about 40 s.** If the full answer is not ready by then, you get what the
