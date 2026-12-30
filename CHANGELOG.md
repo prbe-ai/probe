@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1051.0
+
+- **`probe ask --wait` prints a first answer after about 40 s.** If the full answer is not ready by then, you get what the
+  daemon found so far and what it has not checked yet; the full answer follows as a `[Probe]` message and replaces it.
+  `probe ask` and `probe ask --full` are unchanged. In Kimi Code, which shows such a message only at the next prompt, `--wait`
+  still waits for the full answer.
+- **`probe ask <id>` waits for the full answer to an ask you made before.** It worked only in chats no person attends; elsewhere the id
+  was filed as a new question. A subagent needs it: `[Probe]` messages go to the main agent.
+- **Agents are told when to wait for the whole answer.** Probe's rule for `probe ask` now says that `--wait` may print an early, partial
+  answer first, and to use `--full` before anything costly to undo, like a GPU job.
+- **Probe set to read only: what you said before the switch is still recorded, and what you said after it never is**, also when Probe
+  restarts or updates in between, or Codex goes back to an earlier turn and copies the chat into a new file.
+- **An answer that was cut off part way is never sent, also not as the first answer.** If every try is cut off, `probe ask` says it failed.
+- **`probe ask <id>` for a question left open when the chat closed says at once that it failed**, instead of waiting about 5 minutes.
+- **A CLI update no longer cuts off the `probe ask` being answered.** The daemon that is being replaced finishes that answer before it
+  hands the chat over; before, the ask started over in the new one (9 of 476 asks, 392 s lost; 13 more waited 452 s for the new one to
+  start). Asks filed while its writer finishes a run are answered too. Turning Probe off or inline, or ending the chat, still stops it at once.
+- **An ask's trace says where a slow start went:** `run_start` carries `worker_at`, `locked_at` and `reader_at`.
+- **An answer to `probe ask` cut off part way is never sent as the answer.** With the server taking plain-text answers, one the token
+  limit or a safety filter stopped mid-sentence would have gone out as if complete; the reader is asked again.
+
 ## 0.1050.0
 
 - **Kanban activity from the daemon now reports its recording mode.** The sandboxed CLI receives the current session’s mode without needing access to other sessions’ files.
