@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1059.0
+
+- **Uploads and downloads keep working on servers that use a cloud role.** Their links live an hour or less; the CLI and
+  SDK now ask for new ones at half their life, also for the last upload of a machine that is shutting down.
+- **A link that expired while an upload waited no longer turns direct uploads off** for the rest of the process.
+- **Your team's own Probe server decides which version its people run.** It names one exact CLI and plugin version, the ones
+  its release shipped with. The npm launcher (0.76.0), `probe update`, the background updater and its rescue all take that
+  one, also when it is older than what is installed. Only a server that says
+  it is self-hosted can do that, so nothing changes for hosted Probe.
+- **Installs come from the index your server names.** Probe's own installs use its Python index, unless this computer has one
+  of its own (`UV_INDEX_URL`, `PIP_INDEX_URL`, `uv.toml` and the like).
+- **Every coding agent gets its plugins from the place your server names,** a git address at a tag or a folder: Claude Code,
+  Codex, Cursor, Kimi Code, Antigravity and pi. When it cannot be read the install says so; it never asks GitHub instead.
+- **pi obeys `PROBE_PLUGIN_GIT_URL`.** It wrote Probe's address without `.git`, so it kept cloning from GitHub.
+- **Turning Probe on in a very long chat takes seconds.** In a 2 GB chat the daemon starts about 15 seconds after `on`; before, Probe first read the part said while it was off again and again, for many minutes.
+- **`probe daemon session open EVENT --around N` works on a message from before the daemon was turned on.** The daemon's search found such a message but could not open the ones around it. A message over 8 MB, like one with a large pasted image, opens as itself; before, the one before it was shown.
+
 ## 0.1058.0
 
 - **New: `probe alerts follow`, `unfollow` and `list`.** Get another chat's run, a project or a machine's alerts in this chat: `probe alerts follow --run RUN`, `--project PROJECT`, `--experiment EXPERIMENT` or `--machine MACHINE`, with `--kind` for only some of them. It ends with the chat.
