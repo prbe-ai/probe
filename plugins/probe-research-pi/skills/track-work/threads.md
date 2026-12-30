@@ -5,17 +5,17 @@
 - List: `probe thread list --project P`. Follow "more" for Open and In progress.
 - Match by meaning. Read likely matches: `probe thread get THREAD`. Check its comments, people and links.
 - Check past answers: `probe thread list --project P --status resolved --query WORD`.
-- Before creating, refresh the list if another agent could have filed it. If lookup fails, don't guess.
+- Before creating, refresh the list if another agent may have filed it. If lookup fails, don't guess.
 - Related but distinct: add `--link thread:ID`. Never merge or delete. Ask the researcher to remove mistakes or secrets.
 
 ## File it
 
 `probe thread add --project P --title 'TITLE' --text 'NEXT STEP' --link run:RUN --key KEY`
 
-- Under 12 words a teammate can understand. Give the next step in one or two sentences.
-- Omit `--link` without evidence. KEY: project slug and specific question. Reuse only for the identical write.
-- Use `--assign me` only for an explicit commitment.
-- If speaking to the researcher, mention a new thread once with its link when available.
+- Under 12 words a teammate can understand. Next step: 1-2 sentences.
+- Omit `--link` without evidence. KEY: project slug and specific question. Reuse only for the same write.
+- Working on it now: `--status in_progress`. It assigns your researcher. Others only if asked.
+- If speaking to the researcher, mention a new thread once with its link.
 
 ## Follow the work
 
@@ -24,7 +24,7 @@
 - To reopen or pause: `probe thread set THREAD --status open --version N`.
 - Resolve: `probe thread resolve THREAD --text 'THE ANSWER' --version N`.
 - Latest N: `probe thread get THREAD`. On conflict reread and reconsider. Preserve others' work, assignments and order.
-- Queued: don't repeat. No thread support: use project or experiment notes. Never claim an unsaved change.
+- Queued: don't repeat. No thread support: use project or experiment notes. Never claim unsaved changes.
 
 ## Links
 
