@@ -344,9 +344,11 @@ def _cut_consent_value(name: str, value: str) -> str:
 
 
 def _get_consent_server(env) -> str:
-    """The backend `env` names: `PROBE_BASE_URL`, else the saved one in the config file its `PROBE_CONFIG_PATH`
-    names. "" for none and for no such file; a file that cannot be read is no backend of ours."""
-    named, path = env.get(BASE_URL_ENV), env.get("PROBE_CONFIG_PATH")
+    """The backend `env` names: `PROBE_BASE_URL`, else the saved one in the config file its `PROBE_CONFIG_PATH` or
+    `XDG_CONFIG_HOME` names. "" for none and for no such file; a file that cannot be read is no backend of ours."""
+    named, path, folder = (env.get(name) for name in (BASE_URL_ENV, "PROBE_CONFIG_PATH", "XDG_CONFIG_HOME"))
+    if not path and folder and isinstance(folder, str):
+        path = f"{folder}/probe/config.json"
     if named or not isinstance(path, str) or not path:
         return named or ""
     return _get_config_read(path).get_server()
