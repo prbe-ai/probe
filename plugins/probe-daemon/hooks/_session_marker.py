@@ -1742,6 +1742,7 @@ _COMMAND_SETS = {
     "agent_allowed": frozenset({
         "access-group list",
         "agent-rules refresh",
+        "alerts follow", "alerts list", "alerts unfollow",
         "approvals",
         "artifact download",
         "ask",
@@ -4179,6 +4180,9 @@ _CLOSEST_IN_DAEMON_CHAT = {
 _COMMAND_WORDS = {
     'access-group list': (0, 0),
     'agent-rules refresh': None,
+    'alerts follow': (0, 0),
+    'alerts list': (0, 0),
+    'alerts unfollow': (0, 0),
     'approvals': (0, 1),
     'artifact add': (0, 2),
     'artifact delete': (1, 1),

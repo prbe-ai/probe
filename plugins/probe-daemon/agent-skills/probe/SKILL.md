@@ -13,13 +13,15 @@ Probe is the team's shared record of its ML work: projects, experiments, runs, f
 - `/probe auto`: you set the state by the work, until they type `/probe`.
 - `/probe status` prints it. Bare `/probe` swaps `on` and `read`, and leaves `off` for `read`.
 
+To get alerts of another chat's run, a project or a machine here: `probe alerts follow --run RUN` (or `--project`, `--machine`).
+
 The state overrides local Probe rules. Typing `/probe` already changed it. Change it only when they ask, never on your own. The one exception is auto mode, until they type `/probe`:
 
 1. `npx -y probe-research@latest session status`. Already changed? Stop. Say the state once unless Probe already did.
 2. `npx -y probe-research@latest session state <on|read|off> --directed`. `--directed` says they asked: leave it out in auto mode.
 3. Say the new state in one line. `read` still saves this chat. `/probe on` resumes recording.
 
-A change deletes nothing and never backfills anything. What was said in `off` stays unsent, with two exceptions: a `tap watch` older than 0.10.19 that is still running can send it, and a summary written after Probe is back on can repeat it.
+A change deletes nothing and never backfills anything. What was said in `off` stays unsent, but a later summary can repeat it.
 
 ## Settings for this computer
 - When the researcher asks to change what new chats start as, run `npx -y probe-research@latest session default <on|read|off>` (add `--directed` for `read` or `off`, once they said yes) and say it applies to new chats only. `session status` shows it as `machine_default_state`.
