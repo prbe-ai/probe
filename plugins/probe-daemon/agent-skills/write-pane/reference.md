@@ -45,13 +45,13 @@ shell, `probe span add` prints the span id; `probe artifact add` can attach a fi
 ```
 
 `runs` is `"scope"` or a list of run ids. `"runs": "scope"` is the runs in view: an experiment's, a project's newest 50, or the runs someone
-picked to compare. A pane about one run goes on that run (`id:<run-id>`) and reads that run alone.
+picked to compare. A pane about one run goes on that run (`id:<run-id>`) and reads it alone.
 `files` filters by `prefix`, `name` glob, `span` type and `kind` (an artifact kind such as
 `evaluation`; there is no `image` kind, so match images by `name`, `*.png`). Each source's rows:
 
-- `runs`: `id`, `name`, `status`, `experiment_id`, `created_at`, `locked`, `config{}` (null for a
-  locked run, or one past the size cap, named in `cut`), `scalars{"<key>": {last, min, max, step}}`
-  (a key the run never logged is absent).
+- `runs`: `id`, `name`, `status`, `silence_reason` (set: quiet, not failed),
+  `experiment_id`, `created_at`, `locked`, `config{}` (null for a locked run, or one past the size cap, named in
+  `cut`), `scalars{"<key>": {last, min, max, step}}` (absent: never logged).
 - `series`: `run_id`, `key`, `points` as `[step, value]` pairs. Read with `PROBE.series(id)`.
 - `samples`: `id` (the span id), `run_id`, `name`, `external_key`, `status`, `step`, `started_at`,
   `ended_at`, `fields{"attributes.score": 0.8}`. A null or missing attribute is left out of
