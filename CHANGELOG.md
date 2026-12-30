@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1048.0
+
+- **Inline Kanban tracking starts on the first turn.** Agents get the shared instructions to file and move research threads as work unfolds. Codex sessions paired with a machine key now keep their session link on CLI writes.
+
 ## 0.1047.0
 
 - **Your team's own Probe server: its keys never go to ours.** A key from a self-hosted server is refused, with nothing
