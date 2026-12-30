@@ -139,9 +139,9 @@ A copy without git (an image, an upload, an rsync) doesn't know its commit. Afte
 ## When the machine stops the job
 
 - On SIGTERM (`docker stop`, a deleted pod, a machine taken back) Probe sends what it can for 20 s (`PROBE_SIGTERM_FLUSH_SECONDS`), then ends the run as `failed`, reason `terminated`, and says who sent it (`sender`). If `finish()` was already waiting, the run keeps your status. It can stay open in an older Probe, after `finish(wait=False)`, or when your own SIGTERM handler raises during that wait.
-- That alone doesn't mean the cloud took the machine. The run says `preempted` only when the cloud said so.
-- A `kill` from your own process ends it as `canceled`, reason `stopped`.
-- A container or job step killed all at once saves nothing more: write to a bucket or a mounted disk as you go.
+- The run says `preempted` only when the cloud said so. A `kill` from your own process ends it as `canceled`, reason `stopped`.
+- Started with `systemd-run`? Add `--property=Wants=network-online.target --property=After=network-online.target`: a shutdown can cut the network first.
+- Killed all at once, a job saves nothing more: write to a bucket or mounted disk as you go.
 - Your own SIGTERM handler, set before `probe.init()`, runs first.
 
 ## Don't slow the job down

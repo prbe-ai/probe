@@ -163,7 +163,7 @@ def is_usable_machine_id(value: str) -> bool:
 
 
 def is_in_container(environ=None, root: str = "/") -> bool:
-    """`probe.foundation.identity.environment.read_environment(...).is_container`."""
+    """`probe.foundation.identity.environment.read_environment(...).has_runtime_mark`."""
     env = os.environ if environ is None else environ
     if env.get("KUBERNETES_SERVICE_HOST"):
         return True
