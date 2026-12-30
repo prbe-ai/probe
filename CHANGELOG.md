@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1047.0
+
+- **Your team's own Probe server: its keys never go to ours.** A key from a self-hosted server is refused, with nothing
+  sent, before it reaches one of Probe's own addresses: in the CLI, the SDK, the agents' hooks and plugins, the npm
+  launcher and probe-node. Hosted keys go where they always went.
+- **Agents use your own server's MCP.** Claude Code, Codex, Cursor, Kimi Code, Antigravity and pi read the MCP your
+  server names; when it has none, the install says so and Probe's hosted one is not used.
+- **Jobs elsewhere are told which server their run is on.** Launch lines, the container wrapper and the ssh setup carry
+  `PROBE_BASE_URL` when it is not Probe's own.
+- **No usage reports from a computer on another server.** A settings file that is there and cannot be read counts as
+  one, and a sign-in tells a server only about its own account.
+- **Installs can come from your own copies.** `PROBE_PLUGIN_GIT_URL` (the agents' plugins), `PROBE_NODE_DOWNLOAD_URL`
+  and `PROBE_NODE_IMAGE` (probe-node), `PROBE_UV_INSTALLER_URL` (uv's installer). Unset, nothing changes.
+- **The MCP server for HTTP needs an address.** `probe-research-mcp-http` stops at start when `PROBE_BASE_URL` is unset.
+- **On your own server, links and hints are yours.** Server messages can link your docs, a broken install names your
+  install page, and a server with no docs search says so instead of "try again in a minute".
+- **One setting trusts your company's certificate authority everywhere.** `probe login --ca-bundle ca.pem` (or
+  `PROBE_CA_BUNDLE=ca.pem` on the first `npx probe-research`) saves it with your sign-in. The CLI, SDK, background
+  service, session capture, the launcher, jobs and GPU machines then trust your server, and only your server.
+- **Signing in to your own server leaves your other keys behind.** Moving a saved sign-in to or from a self-hosted
+  server (`probe login --base-url`, `--endpoint-only`, the wizard, the launcher) sends and keeps none of the old
+  server's keys, and says so. A company proxy in front of Probe works as before.
+- **"Not trusted" is no longer called "could not reach".** When a self-hosted server's certificate is refused, every
+  command and `probe doctor` say so and print the command that fixes it.
+
 ## 0.1046.0
 
 - **With a read-only seat, `probe doctor`, `probe status` and the setup menu say that nothing is recorded.** They said
