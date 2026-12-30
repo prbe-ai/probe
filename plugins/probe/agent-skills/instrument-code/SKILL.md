@@ -20,6 +20,7 @@ Use the same Python that runs the script. The `probe` command has its own Python
 ```python
 import probe
 
+# Before loading data or the model
 probe.init(
     name="Lower sampling temperature",
     slug="lower-sampling-temp",
@@ -44,17 +45,17 @@ probe.finish()
 - One final score: log it once, without `step`.
 - Never put an id in a metric's name: each one becomes its own chart.
 - Scoring a run you already have? Log it on that run, not a new one: `grades.md`.
-- Send this run's data before `probe.finish()`. After that, the run's own key stops working.
-- Only testing that the code works? Add `hidden=True, email_alerts=False`. Not sure? Leave both out.
+- Send this run's data before `probe.finish()`. After that, the run's key stops working.
+- Only testing the code? Add `hidden=True, email_alerts=False`. Not sure? Leave both out.
 - Name a project or experiment only if the researcher named one: `project="SLUG"`, `experiment="SLUG"`.
 - Working on a plan step: add `stage="KEY"`. `probe plan show --project P` lists the keys.
-- Slug already taken? The script goes on as the first free `SLUG-N`, named in a warning: don't start it again. `probe exec` with a taken `--slug` starts nothing: run it again with a slug that says what is different. Tell the researcher which slug it got.
+- Slug already taken? The script goes on as the first free `SLUG-N`, named in a warning: don't start it again. `probe exec` with a taken `--slug` starts nothing: rerun with a slug that says what is different. Tell the researcher which slug it got.
 
 If `probe session status` says `on (inline)`, follow `track-work` first: `probe session project set PROJECT`. The script still names no project, and you set no `PROBE_PROJECT`.
 
 ## 3. Commit and push first, if you may
 
-Probe saves your last pushed commit and what changed since. No git: no code is saved. A job from a copy without git:
+Probe saves your last pushed commit and what changed since. No git: no code saved. A job from a copy without git:
 `probe exec --name 'TITLE' --repo URL --commit SHA -- CMD`
 
 ## 4. Running on another machine

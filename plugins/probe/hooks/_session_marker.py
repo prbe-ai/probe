@@ -3223,8 +3223,9 @@ def switch_refusal(args: "list[str]", deny: str = INLINE_SWITCH_DENY,
 
 #: Commands that save a server or a credential (`server_override`, T2): `install`,
 #: `login`, `repair`, `context use`, the wizard's configure and login (and its
-#: menu), and any `--context`. Every other command keeps its `--base-url`, so
-#: local and staging stacks keep working.
+#: menu), and the wizard's `--context`: a saved account there and on `login` only, any
+#: other command's own option elsewhere (`probe thread`). Every other command keeps its
+#: `--base-url`, so local and staging stacks keep working.
 SERVER_SAVING = frozenset({"install", "login", "repair", "context use"})
 SERVER_SAVING_ACTIONS = frozenset({"configure", "login"})
 #: Flags that hand Probe a raw credential.
@@ -3258,10 +3259,9 @@ def saves_server(args: "list[str]") -> "str | None":
     own = args[: args.index("--")] if "--" in args else args
     if words[0] in ("wizard", "setup"):
         actions = get_wizard_actions(own)
-        if not actions or SERVER_SAVING_ACTIONS & set(actions):
+        names_account = any(arg.split("=", 1)[0] == "--context" for arg in own)
+        if not actions or names_account or SERVER_SAVING_ACTIONS & set(actions):
             return "probe " + words[0]
-    if any(arg.split("=", 1)[0] == "--context" for arg in own):
-        return "probe " + words[0]
     return None
 
 
@@ -6801,6 +6801,17 @@ def claim_run_note(session_id: str) -> "str | None":
     if state not in (STATE_OFF, STATE_READ_ONLY) or not _claim_once(session_id, RUN_NOTED_SUFFIX):
         return None
     return state_label(state)
+
+
+#: `probe exec` said this folder's Python has an old Probe SDK (`claim_old_sdk_line`); the folder's hash follows.
+OLD_SDK_SUFFIX = ".old-sdk-"
+
+
+def claim_old_sdk_line(session_id: str, folder: str) -> bool:
+    """True once per chat and folder: `probe exec` may say its Python has an old Probe SDK."""
+    import hashlib
+
+    return _claim_once(session_id, OLD_SDK_SUFFIX + hashlib.sha256(os.fsencode(folder)).hexdigest()[:12])
 
 
 def set_state_by_agent(session_id: str, state: str, *, is_directed: bool) -> "tuple[bool, bool]":
