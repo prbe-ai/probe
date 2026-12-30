@@ -3,14 +3,14 @@
 ## Find it
 
 - List: `probe thread list --project P`. Follow "more" for Open and In progress.
-- Match by meaning. Read likely matches: `probe thread get THREAD`. Check earlier attempts, people and links.
+- Match by meaning. Read likely matches: `probe thread get THREAD`. Check its comments, people and links.
 - Check past answers: `probe thread list --project P --status resolved --query WORD`.
 - Before creating, refresh the list if another agent could have filed it. If lookup fails, don't guess.
 - Related but distinct: add `--link thread:ID`. Never merge or delete. Ask the researcher to remove mistakes or secrets.
 
 ## File it
 
-`probe thread add --project P --kind KIND --title 'TITLE' --description 'NEXT STEP' --link run:RUN --key KEY`
+`probe thread add --project P --title 'TITLE' --text 'NEXT STEP' --link run:RUN --key KEY`
 
 - Under 12 words a teammate can understand. Give the next step in one or two sentences.
 - Omit `--link` without evidence. KEY: project slug and specific question. Reuse only for the identical write.
@@ -19,10 +19,11 @@
 
 ## Follow the work
 
-- Attempts: append `--link run:RUN` when known. Link sweeps once by experiment.
-- Discussion: `probe thread comment THREAD --text 'TEXT'`. To reopen or pause: `probe thread set THREAD --status open --version N`.
-- Resolve: `probe thread resolve THREAD --result 'THE ANSWER' --version N`.
-- Read the latest version N with `probe thread get THREAD`. On conflict reread and reconsider. Preserve others' work, words, assignments and order.
+- Tries and discussion: `probe thread comment THREAD --text 'TEXT' --link run:RUN`. Link sweeps once by experiment.
+- `[Probe] Message from ... in thread`: it is already on the thread. Don't comment it again.
+- To reopen or pause: `probe thread set THREAD --status open --version N`.
+- Resolve: `probe thread resolve THREAD --text 'THE ANSWER' --version N`.
+- Latest N: `probe thread get THREAD`. On conflict reread and reconsider. Preserve others' work, assignments and order.
 - Queued: don't repeat. No thread support: use project or experiment notes. Never claim an unsaved change.
 
 ## Links

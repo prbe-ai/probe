@@ -20,12 +20,12 @@ For code that opens no run of its own, `probe exec` opens one. Skip `run start`.
 
 Act unprompted unless declined. First: `probe thread list --project P`. Reuse matches (`threads.md`).
 
-- Even in passing: `probe thread add --project P --kind KIND --title 'TITLE' --description 'NEXT STEP'`. Assign only if asked. `probe run list --project P`. Link affected runs: `--link run:RUN`.
-- Repeatable weakness? Always `problem`, even if unexplained. Concrete proposal: `idea`. Other unknown: `question`. Skip routine steps and reruns, setup, decisions, guesses and immediate answers.
+- Even in passing: `probe thread add --project P --title 'TITLE' --text 'NEXT STEP'`. Assign only if asked. `probe run list --project P`. Link affected runs: `--link run:RUN`.
+- Always for a repeatable weakness, even if unexplained. Also a concrete proposal or other unknown. Skip routine steps and reruns, setup, decisions, guesses and immediate answers.
 - Starting or resuming? `probe thread set THREAD --status in_progress --version N`.
-- Log each try, even failures without runs: `probe thread attempt THREAD --text 'ACTION AND RESULT'`. Comment to discuss.
+- Comment on each try, even failures without runs: `probe thread comment THREAD --text 'ACTION AND RESULT'`. Discuss there too.
 - Stay active while work or jobs continue. Explicit pause only: `probe thread comment` the next step, then return to Open.
-- Resolve only with an answer: `probe thread resolve THREAD --result 'ANSWER' --version N`. Proven causes and nulls count. Job completion and disputes don't. Reopen overturned answers and explain.
+- Resolve only with an answer: `probe thread resolve THREAD --text 'ANSWER' --version N`. Proven causes and nulls count. Job completion and disputes don't. Reopen overturned answers and explain.
 - Recheck at handoff. No invented follow-ups.
 
 ## Every write
