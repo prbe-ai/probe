@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1049.0
+
+- **Jobs in Kubernetes pods are recognized even when the pod hides its cluster settings.** The run records its pod, with
+  the pod's name and namespace when they can be known, instead of "Podman" or nothing.
+- **Agents know how to start a job with systemd so its last data is sent at shutdown.** Without two unit settings, the
+  machine can drop the network before the job says it ended.
+
 ## 0.1048.0
 
 - **Inline Kanban tracking starts on the first turn.** Agents get the shared instructions to file and move research threads as work unfolds. Codex sessions paired with a machine key now keep their session link on CLI writes.
