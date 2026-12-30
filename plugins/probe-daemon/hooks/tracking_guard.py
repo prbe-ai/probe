@@ -1552,6 +1552,27 @@ def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
 OUTAGE_LOOK_S = 30.0
 
 
+def _return_to_daemon(payload: dict, session_id: str, shape: str) -> bool:
+    """At a prompt nobody typed a switch in: an auto chat whose agent went inline over a Probe daemon outage goes back
+    `on` once the daemon can run (`_session_marker.return_to_daemon`), and the agent hears it as after a typed
+    `/probe on`. It decides from files, so it runs for pi's events too (PROBE_HOOK_NO_CONSENT); the prompt's words say
+    only that a person typed it (`is_typed_prompt`: coding agents run this hook for a background task's wake-up too).
+    Not on a skill block (the model can send one), the turn of a typed `/probe auto`, or where the output reaches no
+    model. True when it moved. Never raises. A warm host may hold an older `_session_marker` without these."""
+    if shape == SHAPE_SKILL_BLOCK or payload.get(TYPED_SWITCH_KEY) is True or os.environ.get(QUIET_ENV) == "1":
+        return False
+    try:
+        give_back = getattr(_session_marker, "return_to_daemon", None)
+        is_typed = getattr(_session_marker, "is_typed_prompt", None)
+        if give_back is None or is_typed is None or not is_typed(payload.get("prompt")) or not give_back(session_id):
+            return False
+    except Exception:  # noqa: BLE001 -- the chat stays inline, as its agent left it
+        return False
+    _announce("UserPromptSubmit", _session_marker.STATE_DAEMON, daemon=True, session_id=session_id,
+              told=_capture_switched(session_id))
+    return True
+
+
 def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None":
     """The daemon profile's text for the agent while this chat's Probe daemon is down (daemon-files-runs B5, D15, D16;
     Q3: an auto chat switches itself when its Probe daemon needs a person, D7; a manual one tells the researcher),
@@ -2973,7 +2994,7 @@ def main() -> None:
             elif direction is not None:
                 landed, told = _apply_direction(direction, session_id, shape, slug, _payload_cwd(payload))
                 _announce("UserPromptSubmit", landed, daemon=True, session_id=session_id, told=told)
-            else:
+            elif not _return_to_daemon(payload, session_id, shape):
                 lead = None if _is_hand_back_block(payload.get("prompt"), shape, slug) else _make_auto_line(
                     payload, session_id)
                 down = _daemon_down_notice(session_id, is_prompt=True)

@@ -49,7 +49,7 @@ vi.mock("../src/mcpBridge.js", async (importOriginal) => {
 
 const { registerExtension } = await import("./shimHarness.js");
 const { findServiceDir, HOOK_ENTRY_FILE } = await import("../src/forwarding.js");
-const { extensionLogFile } = await import("../src/core/paths.js");
+const { extensionLogFile, probeStateDir } = await import("../src/core/paths.js");
 const { CAP_HOOKS_PROXY_V2 } = await import("../src/serviceForward.js");
 
 let root: string;
@@ -151,6 +151,33 @@ describe("every turn goes to the service", () => {
     expect(forwarded(fake)).toEqual(["session_start", "before_agent_start"]);
     await vi.waitFor(() => expect(fake.requests.some((r) => r.method === "hooks.ack")).toBe(true));
     expect(fake.requests.find((r) => r.method === "hooks.ack")!.params).toEqual({ receipt: "cd".repeat(16), shown: true });
+  });
+
+  it.each([true, false])("reads the switch back when the service's prompt route put an inline chat on again (%s)", async (goesBack) => {
+    const files: { sessions: string; sid: string } = { sessions: join(probeStateDir(process.env), "sessions"), sid: "" };
+    const inline = () => join(files.sessions, `${files.sid}.inline`);
+    const fake = await serve((request) => {
+      if (request.method === "session.initialize") {
+        files.sid = (request.params as Record<string, unknown>).sid as string;
+        const state = existsSync(join(files.sessions, `${files.sid}.state`)) ? readFileSync(join(files.sessions, `${files.sid}.state`), "utf8") : "full";
+        return { result: { state: { session_id: files.sid, tracking: true, signal: "on", seeded: true, source: "machine", state, profile: "daemon", auto: true } } };
+      }
+      if (eventOf(request) === "before_agent_start" && goesBack) {
+        rmSync(inline());
+        writeFileSync(join(files.sessions, `${files.sid}.state`), "daemon");
+        return { result: answer({ actions: [{ kind: "message", text: "Probe is now `on (daemon)`" }] }) };
+      }
+      return { result: answer({ actions: [] }) };
+    });
+    const { on, ctx } = await start();
+    mkdirSync(files.sessions, { recursive: true });
+    writeFileSync(join(files.sessions, `${files.sid}.state`), "full");
+    writeFileSync(inline(), JSON.stringify({ from: "daemon", since: 1, reason: "daemon_down" }));
+    const reads = () => fake.requests.filter((r) => r.method === "session.initialize").length;
+    const before = reads();
+    const turn = await on("before_agent_start")({ prompt: "now eval it", systemPrompt: "BASE", systemPromptOptions: {} }, ctx);
+    expect(reads() - before).toBe(goesBack ? 1 : 0);
+    if (goesBack) expect(turn.message.content).toBe("Probe is now `on (daemon)`");
   });
 
   it("hands an off auto chat's prompt to the service for its one line, and nothing else (probe auto mode)", async () => {

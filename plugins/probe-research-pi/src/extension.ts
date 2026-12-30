@@ -1394,7 +1394,11 @@ export function prepareExtension(env: ImplEnv): Candidate {
       if (wasAccepted(late)) forwarder.keepContext(sessionId, answeredEffects(late));
     }
     await askHeldQuestions(ctx, sessionId, true);
+    const wasInline = sessionIsInline(sessionId);
     const answer = await forwarder.send(ForwardedEvent.BeforeAgentStart, ctx, promptFields(event, isTypedSwitch));
+    // The guard's prompt route puts an auto chat back `on` once its Probe daemon can run (`return_to_daemon`): pi's
+    // footer and turn signals read the switch it moved, not the one read at the start.
+    if (wasInline && !sessionIsInline(sessionId)) await refreshTrackingStatus(s, footerClock, ctx, sessionId, ctx.cwd);
     if (!wasAccepted(answer)) return null;
     const effects = answeredEffects(answer);
     const parts = [base, forwarder.getContext(sessionId), ...(effects?.systemPrompt ?? [])].filter(Boolean);

@@ -8,7 +8,7 @@ Put Probe in the scripts you write. Asked only to run a script with no Probe in 
 
 ## 1. Install it
 
-Use the same Python that runs the script. The `probe` command has its own Python, so having it is not enough. The package is `probe-research`; `probe` and `probe-agent` on PyPI are something else.
+Use the Python that runs the script: the `probe` command has its own. The package is `probe-research`; `probe` and `probe-agent` on PyPI are something else.
 
 - `uv add 'probe-research>=0.990.0'` or `pip install 'probe-research>=0.990.0'`, or add it to the project's requirements file or image.
 - No environment yet: `uv venv` (Python 3.10 or newer), then `uv pip install 'probe-research>=0.990.0'`.
@@ -46,6 +46,7 @@ probe.finish()
 - Never put an id in a metric's name: each one becomes its own chart.
 - Scoring a run you already have? Log it on that run, not a new one: `grades.md`.
 - Send this run's data before `probe.finish()`. After that, the run's key stops working.
+- Your script runs another program (tests, eval)? End with `probe.finish(exit_code=CODE)`, then exit with it: else failures show as `completed`.
 - Only testing the code? Add `hidden=True, email_alerts=False`. Not sure? Leave both out.
 - Name a project or experiment only if the researcher named one: `project="SLUG"`, `experiment="SLUG"`.
 - Working on a plan step: add `stage="KEY"`. `probe plan show --project P` lists the keys.
@@ -60,7 +61,7 @@ Probe saves your last pushed commit and what changed since. No git: no code save
 
 ## 4. Running on another machine
 
-Read `launch.md` first. Four rules:
+Read `launch.md` first. Also:
 
 - The job needs Probe installed, the run's id and epoch, and the run's key. `probe exec --name 'TITLE' --job-token -- CMD` makes the last three.
 - Call `probe.init()` in the process that logs. Its settings don't reach processes it starts, or come from the one that started it.
@@ -71,10 +72,10 @@ Read `launch.md` first. Four rules:
 
 - Register the GPU machine before its first job: `compute-setup`. Don't ask.
 - Rent only when the job can start at once. Set up and test on the cheapest machine that works, and keep what it makes where the GPUs can use it.
-- Download in parallel. Start each job as soon as its own files are ready.
+- Download in parallel. Start each job once its files are ready.
 - Check that auto-stop works and is on before the job starts.
 - Copy the results off and check them. Then release the GPUs.
-- An order that fills later: never place it before the researcher has given you the most it may cost and when to cancel. Check within 10 minutes that it filled. Still waiting when you finish? That is a problem, not progress: say so.
+- An order that fills later: never place it before the researcher has given you the most it may cost and when to cancel. Check within 10 minutes that it filled. Still waiting when you finish? Say so.
 
 ## 6. Check it recorded
 
@@ -82,7 +83,7 @@ Read `launch.md` first. Four rules:
 - Fix whatever a `probe:` warning names. It never stops the job. A run kept on this machine goes out with `probe sync`, once you are signed in.
 - RL: test two steps first, then `probe samples capture RUN`.
 
-## What Probe saves by itself
+## What Probe saves
 
 Files the run made or changed in its folder, what it printed, and which files it read. Add the rest:
 
