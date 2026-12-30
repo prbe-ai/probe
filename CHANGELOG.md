@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1050.0
+
+- **Kanban activity from the daemon now reports its recording mode.** The sandboxed CLI receives the current session’s mode without needing access to other sessions’ files.
+
 ## 0.1049.0
 
 - **Jobs in Kubernetes pods are recognized even when the pod hides its cluster settings.** The run records its pod, with
