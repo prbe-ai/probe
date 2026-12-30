@@ -4501,7 +4501,7 @@ _COMMAND_WORDS = {
     'team-key create': (),
     'team-key list': (0, 0),
     'thread add': (),
-    'thread comment': (),
+    'thread comment': (1, 1),
     'thread delete': (1, 1),
     'thread get': (1, 1),
     'thread link': (2, None),
