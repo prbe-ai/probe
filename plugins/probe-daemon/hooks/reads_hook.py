@@ -25,15 +25,16 @@ same files through both.
                        main agent's, and a message put there would vanish with it
     Stop               the wake, only in an interactive session: while an ask (or
                        a request to the writer, `probe ask --writer`) is open,
-                       and while the session's daemon worker runs. Waits in the
+                       and while the session's daemon worker runs or the Probe service
+                       polls for it (an inline chat). Waits in the
                        background (Claude Code's `asyncRewake`) up to WAKE_ASK_MAX_S
                        for an open ask's end, and up to ALERT_WAKE_MAX_S for a
                        run alert or an inbox message; claims what came, writes it to stderr and exits
                        2, which wakes the model with it. Claude Code runs one waiter per kind of
                        message (GROUP_ENV: run alert, answer, message), so its chat line names
                        the kind. A new prompt, a tool call
-                       that took the answer first, the worker gone (the session
-                       closed: nobody would read a claimed alert), or a newer
+                       that took the answer first, the worker gone or the chat switched
+                       off (nobody would read a claimed alert), or a newer
                        Stop's waiter (one waits per session and kind), and it exits 0
                        quietly. A writer's receipt or a partial answer never wakes it.
                        It sleeps on the Probe service's `mailbox.changed` watch
@@ -278,6 +279,9 @@ GROUP_ALERT = "alert"  # run alerts: "Probe run alert"
 GROUP_ANSWER = "answer"  # the end of the agent's own ask or writer request: "Probe answer"
 GROUP_MESSAGE = "message"  # inbox and server messages for the agent: "Probe message"
 GROUPS = (GROUP_ALERT, GROUP_ANSWER, GROUP_MESSAGE)
+#: The switch of a chat that reads or records with no daemon: `_session_marker.STATE_FULL`, `STATE_READ_ONLY`
+#: (stop-wake.sh reads the same two).
+INLINE_STATES = ("full", "read-only")
 #: `probe.service.protocol.Topic.MAILBOX_CHANGED`.
 TOPIC_MAILBOX_CHANGED = "mailbox.changed"
 #: A claim through the service (`mailbox.claim`) carries a deadline this far
@@ -350,6 +354,22 @@ def _served(sid: str) -> bool:
     """A session the daemon's reader serves: its worker wrote a status file when
     the reader (and the run-alert poller beside it) started."""
     return (_root() / "status" / f"{_safe(sid)}.json").is_file()
+
+
+def _is_polled_by_service(sid: str) -> bool:
+    """Does the chat read or record with no daemon (inline)? The Probe service polls for its inbox messages
+    (`probe.service.session_inbox`): no worker runs and no status file is written."""
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    try:
+        state = (Path(base) / "probe" / "sessions" / f"{_safe(sid)}.state").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    return state.strip() in INLINE_STATES
+
+
+def _can_be_messaged(sid: str, group: "str | None") -> bool:
+    """Is someone there to bring what `group`'s waiter waits for: a running worker, or for messages the service?"""
+    return worker_alive(sid) or (group != GROUP_ALERT and _is_polled_by_service(sid))
 
 
 def worker_alive(sid: str) -> bool:
@@ -803,6 +823,30 @@ def new_turn(sid: str) -> str:
             except OSError:
                 pass
     return token
+
+
+def _open_turn(sid: str) -> str:
+    """The turn a waiter waits in: the current one, or a first token where the chat has none yet (a fresh inline
+    chat). Without one the next prompt's shell writes none either (routes.json), and the waiter would outlive it."""
+    path = _turn_path(sid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    turn = current_turn(sid)
+    if turn != NO_TURN:
+        return turn  # not read twice: a prompt may open the next one in between
+    token = secrets.token_hex(8)
+    first = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        first.write_text(token, encoding="utf-8")
+        os.link(first, path)  # whole or not at all, and never over a prompt's own token
+        return token  # not read back: a prompt may have opened the next turn since
+    except OSError:
+        pass
+    finally:
+        try:
+            first.unlink()
+        except OSError:
+            pass
+    return current_turn(sid)
 
 
 def harness_gone() -> bool:
@@ -1862,9 +1906,9 @@ def on_stop(payload: dict, *, max_s: "float | None" = None, poll_s: float = WAKE
     state = _load_wait(sid, wait_id) if wait_id else None
     asks = {a for a in open_asks(sid) if not (hold and a.startswith(REQUEST_ID_PREFIX))}
     # Run alerts and inbox messages come from the worker of a session the reader
-    # serves. A worker restarting right now still counts: the loop gives it
-    # WORKER_GONE_GRACE_S.
-    alerts = not hold and _served(sid)
+    # serves; an inline one's messages from the Probe service. A worker restarting
+    # right now still counts: the loop gives it WORKER_GONE_GRACE_S.
+    alerts = not hold and (_served(sid) or (group != GROUP_ALERT and _is_polled_by_service(sid)))
     group = None if hold else group
     if group == GROUP_ANSWER:
         alerts = False
@@ -1877,11 +1921,8 @@ def on_stop(payload: dict, *, max_s: "float | None" = None, poll_s: float = WAKE
     if hold and _owes_reminder(sid):
         _end_wait(sid, wait_id)
         return 0  # the owed hook's follow-up goes; the answer comes after the next tool call or prompt
-    # The next prompt's shell writes a new token here even when nothing waits
-    # (routes.json); the folder must exist for that write to land.
-    _turn_path(sid).parent.mkdir(parents=True, exist_ok=True)
     if state is None:
-        state = {"turn": current_turn(sid), "me": _take_waiter(sid, group), "started": time.time(), "gone": None}
+        state = {"turn": _open_turn(sid), "me": _take_waiter(sid, group), "started": time.time(), "gone": None}
     # Subscribed before the first look: what lands after the service's
     # baseline is an event, what landed before it this first look finds.
     holder = [ServiceWatch.open(sid)]
@@ -1979,7 +2020,7 @@ def _wait(sid: str, turn: str, me: str, asks: "set[str]", alerts: bool, holder: 
                 asks = {a for a in asks if a.startswith(REQUEST_ID_PREFIX)} if waited < request_max_s else set()
             asks = asks & set(open_asks(sid))
         if alerts:
-            if worker_alive(sid):
+            if _can_be_messaged(sid, group):
                 worker_gone_since = None
             elif worker_gone_since is None:
                 worker_gone_since = time.monotonic()
