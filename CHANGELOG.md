@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.1057.0
+
+- **Turning Probe on in a long chat works at once.** The daemon starts at the message that opened the current turn and gets the last 10 messages before it as background. It used to read the whole chat first: 8 minutes and 930 MB of disk for a 2 GB chat.
+- **The daemon can still find what was said before it was turned on.** `probe daemon session search` looks in the older chat too, newest first, and says how far back it looked. Nothing older is read unless a search asks for it.
+- **Your agent's questions and requests come first.** `probe ask` and `probe ask --writer` no longer wait for the daemon's own reading, folder checks or filing: it stops at the next safe point, answers, then goes on where it was. The one-request-a-minute limit is gone, and requests that wait together share one answer run.
+- **A big folder list no longer starts over.** It is built in pieces and saved, so a look that runs out of time goes on from there next time, also after a restart.
+- **The Probe daemon takes a chat back by itself.** In auto mode, an agent that went inline because the daemon was down
+  stayed inline until you typed `/probe on`. Now the chat goes back at your next message once the daemon can run. It
+  stays inline if you chose inline yourself, if the daemon goes down again within an hour, while a stuck daemon of
+  that chat is still running, or, after a refused key, until this computer has another key. A daemon that wakes up
+  late writes nothing over what your agent did meanwhile.
+- **Going inline shows what the daemon left.** `probe session state inline` also prints the chat's `project`,
+  `experiment` and `not_done`: up to 5 requests the daemon never answered. It leaves out anything that may belong to
+  another account's team.
+- **A problem report carries the daemon's logs again after you change accounts or keys.** For a chat whose history was
+  taken over part-way by your current account, the report left out every log. It now sends what was written since, and
+  nothing from before. A report with a chat's own logs is sent only with the key those logs were recorded under.
+- **A script that runs your tests no longer marks a failed run `completed`.** The `instrument-code` skill now tells
+  agents to end such a script with `probe.finish(exit_code=CODE)`. Tested in three rounds, 10 agents per text each. On a
+  pytest suite the run ended `failed` for 0 of 10 scripts with the old text and 10 of 10 with the new, but that measure
+  was picked after seeing the first scripts, so a second round fixed it first. It used an eval that crashes and could
+  not tell the texts apart (10 of 10 both). The third went back to a test suite (`npm test`): 0 of 10 and 10 of 10.
+- **The Probe daemon no longer stops responding when it reads one of Probe's own skill files.** In a large or slow
+  working folder one such read could hold it for minutes, and the chat then showed it as not responding. Probe's own
+  files are now recognised at once.
+- **The daemon's check for private keys under a second file name runs once for a chat, not once for every command,**
+  takes at most 10 seconds in the working folders and 30 in the home folder's key places, and no longer holds up
+  anything else the daemon does.
+- **When that check is cut short, the daemon says the file was not checked yet and to run the command again,**
+  instead of refusing the file as a key.
+
+### Changed
+- **A research thread is a title and comments.** `probe thread comment THREAD --text 'TEXT'` says anything about a thread,
+  with `--link` for the record that shows it. `--text` on `probe thread add` and `probe thread resolve` saves your words
+  as a comment too. `probe thread get` and `browse(mode="threads")` show the comments in order.
+- **The other words for it are gone.** `probe thread attempt`, `--description`, `--context`, `--result` and `--kind`
+  save nothing and print the command to run instead. What an older version saved while offline is still sent.
+- **A chat can be shown a comment from a thread it is on.** It says who wrote it, in which thread, how to reply, and
+  your own setting for messages to your agents. It never reads as your own message.
+
 ## 0.1056.0
 
 - **A script that uses Probe starts about a second sooner on a busy machine**, and so does a `probe` command where Probe's
