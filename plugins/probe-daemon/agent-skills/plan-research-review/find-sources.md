@@ -5,7 +5,7 @@ Do all six before you think about how to build anything.
 1. **The papers' code.** Look at the link in the paper (abstract, footnotes, appendix), its arXiv, OpenReview or journal page, its Hugging Face paper page, the authors' GitHub and lab pages, `gh search repos "METHOD"`, and a web search. Say if it is official or third-party. A partial repo is still the starting point.
 2. **Libraries.** For each standard operation (alignment, metric, sampler, file format, architecture), use the field's trusted package. Name the package, version and function.
 3. **This repo.** Code, configs, data loaders, eval scripts, and its docs: README, `CLAUDE.md`, `AGENTS.md`, lit reviews, design and setup notes.
-4. **The team's work in Probe.** Projects, runs, files and notes on the same method, dataset or metric: `probe ask 'QUESTION'` where the daemon records, with `--wait` when you can't plan without the answer; else the MCP's `search`. Probe is off? Say you could not check, never that none exists.
+4. **The team's work in Probe.** Projects, runs, files and notes on the same method, dataset or metric: `probe ask 'QUESTION'` where the daemon records, with `--full` when you can't plan without the answer; else the MCP's `search`. Probe is off? Say you could not check, never that none exists.
 5. **What changed since the paper.** Follow-ups, errata, and the repo's issues ("can't reproduce", "results differ", "bug in").
 6. **Related papers nobody named.** `find_papers` (where the daemon records: `probe paper find 'WHAT THE PAPER SHOULD SAY'`). Search once, then look for papers similar to each named one and the papers that cite them. About five calls: they use the team's weekly web-call allowance.
 
