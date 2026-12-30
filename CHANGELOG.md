@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1056.0
+
+- **A script that uses Probe starts about a second sooner on a busy machine**, and so does a `probe` command where Probe's
+  background service is not running. Each now loads only the parts of the API that Probe itself uses.
+- **A `probe` command no longer waits 30 seconds after Probe's background service restarts.** Where nothing collects an
+  exited process, as in many containers, the command took the stopped service for one still stopping. It now goes on at once.
+- **`probe client check` finishes up to 7 seconds sooner.** The error it answers a metrics write with on purpose comes back
+  at once; only real writes are slow.
+- **With a self-hosted Probe server, the newest saved address is always the one used.** Two answers saved within a few
+  milliseconds looked like one, and the older address was given again.
+
 ## 0.1055.0
 
 - **`probe thread ... --context` runs for a signed-in agent again.** The check that keeps an agent from switching this
