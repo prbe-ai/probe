@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1054.0
+
+- **The rest of `probe` is easy to read at a terminal too: this computer, imports, notes, plans, papers and threads.**
+  `probe status`, `probe doctor` and `probe outbox status` open with whether anything is wrong and what to run about it, and
+  only then the details. An import shows how far it is and what comes next. Notes, plans, papers and threads show their text,
+  not JSON.
+- **`probe` is easy to read at a terminal.** Every answer now has a clear first line, space between its parts, values in
+  two columns, tables for lists, and what to run next at the end. Commands that printed raw JSON (`probe run get`,
+  `probe project list`, `probe token list`) show a card or a table. Errors and warnings start with a short title, use plain
+  words, and come after the result. Agents, scripts, pipes and `--json` get exactly what they got before.
+- **Runs, metrics, samples, GPUs, files, data and code are easy to read at a terminal.** `probe run get` opens with the
+  run's name, how it is doing, how long it ran and its key numbers, and a failed run says why it failed. Lists of runs,
+  samples and machines are tables of what you compare, and `probe metrics plot` keeps its drawing under a clear title. Files,
+  datasets, saved code and lineage read the same way.
+- **`probe compute connect` and `probe compute disconnect` show what they will change before they ask.** Each step then
+  shows as it runs, so a wait of minutes is no longer a blank screen.
+
+### Fixed
+
+- `probe episodes show` lines its rows up under their headings.
+- `probe metrics delete --dim split=val` names the series as `split=val`, not as Python code.
+
 ## 0.1053.0
 
 - **An ask about saved chats comes back sooner, from all of each chat.** When the daemon's reader hands a helper a task that names saved chats by id, each chat is read whole, in parallel pieces, instead of a page at a time. The answer says what was read ("read whole: 3 chats, 14 pieces; anything else the task named was NOT looked up"). A task that names another id, costs more than one helper may spend, or finds nothing this way runs the helper as before.
