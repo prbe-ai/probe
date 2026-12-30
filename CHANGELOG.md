@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1062.0
+
+- **`probe login` with your own server's key no longer signs you out of Probe.** Typed without `--base-url`, the key
+  was not sent to us, and the saved one was wiped while the command said it worked. It now stops with the command to
+  use. The same key in `PROBE_TOKEN` or `PROBE_INGEST_TOKEN` leaves the saved one in use.
+- **A self-hosted config found through `XDG_CONFIG_HOME` turns off the background service's reports to us**, as one
+  named by `PROBE_CONFIG_PATH` already did.
+- **Start a thread you are already working on.** `probe thread add --status in_progress` opens it as in progress, and Probe assigns you.
+
 ## 0.1061.0
 
 - **After an update, the status line says `Probe service updating`, not `busy`.** The new version answers at once, then
