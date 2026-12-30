@@ -12,6 +12,8 @@ from __future__ import annotations
 import os
 import re
 import socket
+import ssl
+import sys
 import threading
 import time
 import urllib.request
@@ -147,6 +149,47 @@ class GuardedHTTPSHandler(_Guarded, urllib.request.HTTPSHandler):
     pass
 
 
+def _load_sibling(name: str):  # noqa: ANN202
+    """A file beside this one by its path (`_hook_harness.load_sibling`, which is not always loadable from here)."""
+    import importlib.util  # noqa: PLC0415
+
+    key = f"_probe_hooks.{name}"
+    if key not in sys.modules:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
+        spec = importlib.util.spec_from_file_location(key, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(key, None)
+            raise
+    return sys.modules[key]
+
+
+def make_server_context() -> "ssl.SSLContext | None":
+    """TLS trust with the CA saved for the person's own server (`_server_ca.py`); None where there is none, or
+    where SSL_CERT_FILE or SSL_CERT_DIR names every CA: urllib's default then, as before. Never raises."""
+    if any(os.path.exists(os.environ.get(name) or "") for name in ("SSL_CERT_FILE", "SSL_CERT_DIR")):
+        return None
+    try:
+        from pathlib import Path  # noqa: PLC0415
+
+        server_ca = _load_sibling("_server_ca")
+        cas = server_ca.choose_server_cas(server_ca.load_saved_servers(os.environ, Path.home), os.environ,
+                                          _load_sibling("_machine_slot").is_our_address)
+        return server_ca.make_trust(ssl.create_default_context, cas) if cas else None
+    except Exception:  # noqa: BLE001 -- a hook never fails on it: the public CAs still verify
+        return None
+
+
+def make_https_handler() -> "GuardedHTTPSHandler | type":
+    """The HTTPS handler for `urllib.request.build_opener`: `make_server_context`'s trust, connecting through
+    `connect`."""
+    context = make_server_context()
+    return GuardedHTTPSHandler if context is None else GuardedHTTPSHandler(context=context)
+
+
 def build_opener(*handlers) -> urllib.request.OpenerDirector:  # noqa: ANN002
     """`urllib.request.build_opener(*handlers)`, its HTTP and HTTPS connections through `connect`."""
-    return urllib.request.build_opener(GuardedHTTPHandler, GuardedHTTPSHandler, *handlers)
+    return urllib.request.build_opener(GuardedHTTPHandler, make_https_handler(), *handlers)

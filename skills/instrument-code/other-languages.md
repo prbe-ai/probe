@@ -1,8 +1,7 @@
 # Record runs and agent calls from a language with no Probe SDK
 
-Read this when the code to instrument is not Python (TypeScript, Rust, Go, ...). Python has the SDK:
-use it there. Build a small client in the program's own language from this page, then prove it with
-`probe client check`.
+For code that is not Python (TypeScript, Rust, Go, ...); Python has the SDK. Build a small client in the
+program's own language from this page, then prove it with `probe client check`.
 
 ## THE CALLS, IN ORDER
 
@@ -19,7 +18,7 @@ use it there. Build a small client in the program's own language from this page,
    or `canceled`) and `ended_at`. A write still queued at the finish is lost when the program exits.
    Probe may answer the finish `503` while it stores queued points: wait and send it again (below).
 
-Every field you send and read is in ENDPOINTS below, generated from the server's schema.
+Every field is in ENDPOINTS below, generated from the server's schema.
 
 ## SIGN-IN
 
@@ -31,8 +30,11 @@ Every field you send and read is in ENDPOINTS below, generated from the server's
   Send the token only over `https://` (plain `http://` only to localhost) and never across a redirect.
 - The stored token goes only to its own context's `base_url`: a different `PROBE_BASE_URL` needs
   `PROBE_TOKEN`. Prefer `PROBE_TOKEN` in anything deployed.
+- A company's own CA: `PROBE_CA_BUNDLE` (a PEM file, or `base64:` and base64 PEM), else that context's
+  `ca_bundle.certificates` (PEM text) when `ca_bundle.base_url` is the same host. Trust it beside the public CAs, for
+  that host only. Never turn certificate checks off.
 - Every request: `Authorization: Bearer <token>`, `Content-Type: application/json` and the
-  `Probe-Client` header (below). Keep the token out of every log line and warning.
+  `Probe-Client` header (below). Keep the token out of logs and warnings.
 - An answer with `X-Probe-Redacted` says Probe hid text that looked like a key: its field and rule, never the
   value. Log it. To store that text exactly as sent, send that one request again with
   `X-Probe-Keep-Secrets: <why, URL-encoded>` (the reason is recorded; the answer's `X-Probe-Kept` confirms it).
@@ -62,7 +64,7 @@ write the run, never `/v1/projects`.
 
 Create the run with `heartbeat: true`, then `POST .../heartbeat` at once and every 60 s from the
 process doing the work, until it finishes. A run silent for 15 minutes (the server's default) is marked `crashed`.
-Never retry a beat, the one exception to the retry rule below: the next beat is its retry. A beat
+Never retry a beat: the next one is its retry. A beat
 answered `completed`, `failed`, `crashed` or `canceled` means the run has ended: warn once and stop
 beating.
 
@@ -77,8 +79,8 @@ beating.
 - At exit, flush what is queued and send the finish within ONE deadline of 600 s, as the Python SDK
   does: flush until 5 s before it, then send the finish even if the flush ran out (dropping what is
   still queued), then let the program end. Wait up to 30 s for each answer and retry with waits of at
-  most 4 s while exiting. The deadline is a ceiling: a healthy exit ends when the last answer lands.
-  Never cut it to a few seconds: prod answers take 5-8 s, so a 5 s budget loses the tail of the curve
+  most 4 s while exiting. A healthy exit ends when the last answer lands.
+  Never cut the deadline to a few seconds: prod answers take 5-8 s, so a 5 s budget loses the tail of the curve
   and leaves the run `running`.
 - Only a host that is killed sooner (a serverless handler, a container's SIGTERM grace period) uses
   a short budget: the time it is given, less 5 s kept for the finish. Say in the client's README
@@ -94,16 +96,15 @@ beating.
 ## METRICS ARE ACKED EARLY
 
 Probe stores metric points through a queue. Send `X-Probe-Async-Ack: 1` on every metrics `POST`:
-Probe then answers `202` as soon as the batch is safe in the queue, and stores it a moment later.
+Probe then answers `202` as soon as the batch is safe in the queue.
 Without the header each write waits for the store (10-20 s on prod) and `probe client check` fails
 `metrics`.
 
 - `202` is success, like `201`: never retry it, the batch is kept. Read nothing from its body.
 - A finish sent while queued points are still being stored can answer `503` with
-  `detail.code == "data_pending"` (and `detail.pending_points`) and a `Retry-After`. That is waiting,
-  not failing: send the SAME finish again, never sooner than `Retry-After` and with waits of at most
-  4 s, until it is answered or the 600 s exit deadline ends. Do not stop after a few tries, as for
-  other `5xx`.
+  `detail.code == "data_pending"` (and `detail.pending_points`) and a `Retry-After`. That is waiting:
+  send the SAME finish again, never sooner than `Retry-After` and with waits of at most
+  4 s, until it is answered or the 600 s exit deadline ends. Never stop after a few tries.
 
 ## AGENT CALLS ARE ROLLOUTS
 
@@ -123,8 +124,8 @@ Without the header each write waits for the store (10-20 s on prod) and `probe c
 ## PROBE-CLIENT AND THE PROTOCOL VERSION
 
 Send `Probe-Client: <language>/<protocol version>` on every request, e.g. `typescript/1`. The
-protocol is version 1. It only grows by additions: new optional fields and new endpoints, which a
-version-1 client ignores. A breaking change gets a new version, served beside the old one.
+protocol is version 1. It only grows by optional fields and endpoints, which a version-1 client
+ignores. A breaking change gets a new version, served beside the old one.
 
 ## MASTRA, THE WORKED EXAMPLE
 

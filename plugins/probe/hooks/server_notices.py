@@ -107,7 +107,8 @@ def read_account() -> "tuple[str, str] | None":
     token = (os.environ.get("PROBE_TOKEN") or config.get("token")
              or os.environ.get("PROBE_MCP_TOKEN") or config.get("mcp_token"))
     base_url = core.effective_base_url(config)
-    if not isinstance(token, str) or not token or not base_url.startswith(("https://", "http://")):
+    if not isinstance(token, str) or not token or not base_url.startswith(("https://", "http://")) \
+            or not core.can_send_key(token, base_url):
         return None
     return base_url, token
 

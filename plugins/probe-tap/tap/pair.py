@@ -84,7 +84,15 @@ def _configured_hostnames() -> list[str]:
         return []
 
 
-def _revoke_old_pairing(bearer: str) -> None:
+def _load_old_server() -> str | None:
+    """The server the `.token` on disk was paired with, read before a new pairing replaces it."""
+    try:
+        return cfg.api_base_url()
+    except cfg.APIBaseURLUnset:
+        return None
+
+
+def _revoke_old_pairing(bearer: str, server: str) -> None:
     """Best-effort server-side revoke of a prior pairing's bearer.
 
     Runs after a successful new pair, so:
@@ -93,7 +101,7 @@ def _revoke_old_pairing(bearer: str) -> None:
       - Anything else → warn the user that the old device may linger;
         the new pairing is unaffected.
     """
-    url = cfg.api_base_url() + cfg.REVOKE_PATH
+    url = server + cfg.REVOKE_PATH  # the server that made the key, never the new pairing's
     body = json.dumps({"reason": cfg.REVOKE_REASON_REPAIR}).encode("utf-8")
     resp = httpclient.post_json(url, body, bearer=bearer)
     if resp.classification == httpclient.Classification.SUCCESS:
@@ -121,6 +129,7 @@ def run(pairing_token: str) -> int:
     # `.token`: the CLI config's or an env var's key is not this pairing's, and a
     # copied config would retire the original machine's key (D8, 2026-12-16).
     old_bearer = cfg.load_own_token()
+    old_server = _load_old_server()
 
     # The backend host comes from the pairing token's `iss` claim (env can
     # still override). No hardcoded fallback — see cfg.base_url_from_pairing_token.
@@ -179,7 +188,7 @@ def run(pairing_token: str) -> int:
     # equal the new (defensive — server-side mints are random so this should
     # never match in practice).
     if old_bearer and old_bearer != device_token:
-        _revoke_old_pairing(old_bearer)
+        _revoke_old_pairing(old_bearer, old_server or base)
 
     print(f"Paired. device_id={device_id}")
     return 0

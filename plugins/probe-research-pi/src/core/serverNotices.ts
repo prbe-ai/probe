@@ -7,11 +7,13 @@
  */
 
 import { getDeviceHeaders } from "./deviceIdentity.js";
+import { canSendKey } from "./machineSlot.js";
 import { readActiveProbeContext } from "./mcpAuth.js";
 import type { PathEnv } from "./paths.js";
 import {
   AGENT_AUDIENCES, DEFAULT_BASE_URL, PERSON_AUDIENCES, ServerAudience, ServerSeverity, renderServerBanner, renderServerText,
 } from "./reads.js";
+import { withServerCa } from "./serverCa.js";
 import { Destination, makeMessageKey, MessageLedger, type Claim } from "./serverLedger.js";
 
 /** `probe.foundation.server_messages.MESSAGES_PATH`. */
@@ -82,7 +84,7 @@ export function readAccount(env: PathEnv = process.env): { base: string; token: 
   const token = env.PROBE_TOKEN || ctx.token || env.PROBE_MCP_TOKEN || ctx.mcp_token;
   if (!token || typeof token !== "string") return null;
   const base = String(env.PROBE_BASE_URL || ctx.base_url || DEFAULT_BASE_URL).replace(/\/+$/, "");
-  return /^https?:\/\//.test(base) ? { base, token } : null;
+  return /^https?:\/\//.test(base) && canSendKey(token, base, ctx, env) ? { base, token } : null;
 }
 
 export function ledgerFor(env: PathEnv = process.env): MessageLedger | null {
@@ -129,7 +131,7 @@ async function readList(account: { base: string; token: string }, version: strin
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   timer.unref?.();
   try {
-    const response = await fetchImpl(account.base + MESSAGES_PATH, {
+    const response = await withServerCa(fetchImpl, env)(account.base + MESSAGES_PATH, {
       headers: {
         // The key goes with this computer's id (F1 D21): a machine key is refused without it.
         Authorization: `Bearer ${account.token}`, ...getDeviceHeaders(env), Accept: "application/json",

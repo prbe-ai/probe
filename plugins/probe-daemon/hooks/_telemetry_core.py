@@ -42,6 +42,8 @@ POSTHOG_KEY = "phc_pCSs24bQtPaxoJ59PaTtTpJDS3dfzymfZeY74XQQ956K"
 SEND_TIMEOUT = 3  # seconds; senders are detached/daemonized so this bounds nothing visible
 ME_CACHE_TTL = 24 * 3600
 DEFAULT_BASE = "https://api.prbe.ai"
+#: Set in `read_cli_config`'s answer for a config that is there but cannot be read.
+UNREADABLE_CONFIG = "unreadable:config"
 
 def _load_hooks_sibling(name: str):
     """The plugin hooks' module `name` beside this file, loaded by explicit path (a hook runs under the system
@@ -137,13 +139,22 @@ def effective_base_url(cfg: dict) -> str:
 
 
 def effective_token(cfg: dict) -> str | None:
-    """The bearer the client would use: env > config, matching sdk resolve()."""
-    return (
+    """The bearer the client would use: env > config, matching sdk resolve(). None for a self-hosted server's key
+    when the server is ours."""
+    token = (
         os.environ.get("PROBE_TOKEN")
         or os.environ.get("PROBE_MCP_TOKEN")
         or cfg.get("token")
         or cfg.get("mcp_token")
     )
+    return token if can_send_key(token, effective_base_url(cfg)) else None
+
+
+def get_telemetry_base_url(config: dict) -> str:
+    """The server `hosted_base_url` judges telemetry by: `effective_base_url`, except that a config which is there and
+    cannot be read (`read_cli_config`) may name anyone's server, so it reads as not ours. A missing one is a fresh
+    install of ours."""
+    return UNREADABLE_CONFIG if config.get(UNREADABLE_CONFIG) else effective_base_url(config)
 
 
 # ---------------------------------------------------------------------------
@@ -170,14 +181,16 @@ def read_cli_config() -> dict:
         with open(_config_path(), encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
-            return {}
+            return {UNREADABLE_CONFIG: True}
         contexts = data.get("contexts")
         if isinstance(contexts, dict):
             active = contexts.get(data.get("current_context") or "default")
             data = active if isinstance(active, dict) else {}
         return pick_this_computer(data)
-    except Exception:
+    except (FileNotFoundError, NotADirectoryError):
         return {}
+    except Exception:
+        return {UNREADABLE_CONFIG: True}
 
 
 #: `probe.foundation.request_identity.DEVICE_HEADER`: this computer's machine id beside its key (F1 D21).
@@ -186,10 +199,12 @@ DEVICE_HEADER = "X-Probe-Device"
 
 def pick_this_computer(context: dict) -> dict:
     """The context as this computer reads it (F1 D22, `foundation/machine_slot`): its own key slot, never another
-    computer's key on a shared home, and no read-only token saved for another server than the context's. A context
-    with no slots, no known key owner and no such token is read as it is. Where the rule cannot be read, no key at
-    all (never another computer's)."""
-    if not any(key in context for key in ("machines", "token_device", "mcp_token_person")):
+    computer's key on a shared home, no read-only token saved for another server than the context's, and no
+    self-hosted server's key when the server is ours. A context none of that can touch is read as it is. Where the
+    rule cannot be read, no key at all (never another computer's)."""
+    server = os.environ.get("PROBE_BASE_URL")
+    if not server and not any(key in context for key in ("machines", "token_device", "mcp_token_person")) and not any(
+            _is_maybe_self_hosted(value) for value in context.values()):
         return context
     try:
         slots = _load_hooks_sibling("_machine_slot")
@@ -197,9 +212,28 @@ def pick_this_computer(context: dict) -> dict:
             from probe.foundation.machine_slot import machine_slot as slots
         if "machines" in context or "token_device" in context:
             context = slots.pick_machine_credentials(context, read_device_id())
-        return slots.drop_moved_mcp_token(context)
+        return slots.drop_foreign_keys(slots.drop_moved_mcp_token(context), server)
     except Exception:  # noqa: BLE001 - fail closed: the shared rest, no key
         return {key: value for key, value in context.items() if key not in ("token", "machines", "mcp_token")}
+
+
+def _is_maybe_self_hosted(key: object) -> bool:
+    """Could `key` be a self-hosted server's (`machine_slot.is_self_hosted_key`)? A cheap look, so a hook loads the
+    rule only for a key it can refuse."""
+    return isinstance(key, str) and (key.strip().endswith("-selfhosted") or key.strip().startswith("probe_run_"))
+
+
+def can_send_key(key: object, server: str) -> bool:
+    """May this key go to `server`: not a self-hosted server's to one of ours (`machine_slot.can_send_key`)?"""
+    if not _is_maybe_self_hosted(key):
+        return True
+    try:
+        slots = _load_hooks_sibling("_machine_slot")
+        if slots is None:
+            from probe.foundation.machine_slot import machine_slot as slots
+        return slots.can_send_key(key, server)
+    except Exception:  # noqa: BLE001 - fail closed
+        return False
 
 
 def read_device_id() -> str | None:
@@ -367,7 +401,7 @@ def resolve_identity(
         "workspace_id": workspace_id,
         "authenticated": False,
     }
-    if not token or not hosted_base_url(base_url):
+    if not token or not hosted_base_url(get_telemetry_base_url(cfg)):
         return fallback
 
     home = _state_home()

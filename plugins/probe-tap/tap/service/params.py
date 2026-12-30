@@ -32,6 +32,7 @@ from .env import (
     MAX_HOOK_WAIT_MS,
     MAX_STATUSLINE_PAYLOAD,
     MAX_TELEMETRY_ENTRIES,
+    get_max_value,
     hook_queue_env,
     runtime_env_name,
 )
@@ -93,8 +94,9 @@ def need_context(params: dict, also: frozenset = frozenset()) -> dict:
         if unknown:
             raise invalid_params(f"context may not set {unknown}; it takes {sorted(allowed)}")
         for name, value in context.items():
-            if not isinstance(value, str) or len(value) > MAX_CONTEXT_VALUE or "\0" in value:
-                raise invalid_params(f"context.{name} must be a string of at most {MAX_CONTEXT_VALUE} characters")
+            longest = get_max_value(name, MAX_CONTEXT_VALUE)
+            if not isinstance(value, str) or len(value) > longest or "\0" in value:
+                raise invalid_params(f"context.{name} must be a string of at most {longest} characters")
             env[name] = value
     base_url = params.get("base_url")
     if base_url is not None:
@@ -157,7 +159,7 @@ def need_env(params: dict, key: str = "env", *, max_vars: int = MAX_HOOK_ENV,
             and "=" not in k
             and "\0" not in k
             and isinstance(v, str)
-            and len(v) <= max_value
+            and len(v) <= get_max_value(k, max_value)
             and "\0" not in v
             for k, v in env.items()
         )
@@ -715,8 +717,9 @@ def need_background(params: dict, *, directory: bool) -> dict:
         allowed = isinstance(name, str) and (runtime_env_name(name) or name in CREDENTIAL_ENV)
         if not allowed or "\0" in name or "=" in name:
             raise invalid_params(f"env may not set {name!r}: only what the drainer reads")
-        if not isinstance(value, str) or len(value) > MAX_HOOK_ENV_VALUE or "\0" in value:
-            raise invalid_params(f"env.{name} must be a string of at most {MAX_HOOK_ENV_VALUE} characters")
+        longest = get_max_value(name, MAX_HOOK_ENV_VALUE)
+        if not isinstance(value, str) or len(value) > longest or "\0" in value:
+            raise invalid_params(f"env.{name} must be a string of at most {longest} characters")
     if not directory and not str(env.get("PROBE_BOX_DIR") or "").startswith("/"):
         raise invalid_params("env.PROBE_BOX_DIR must name the box registry folder (an absolute path)")
     found["env"] = dict(env)

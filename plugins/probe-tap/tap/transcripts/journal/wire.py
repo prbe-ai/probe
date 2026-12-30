@@ -50,12 +50,30 @@ def get_auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}", **extra}
 
 
+#: How this process trusts the server and the storage it names, from whoever knows its CA (`set_server_trust`):
+#: unset, `_env_context`'s own.
+_context_provider: Callable[[], ssl.SSLContext] | None = None
+_named_host_listener: Callable[[str, str], None] | None = None
+
+
+def set_server_trust(
+    make_context: Callable[[], ssl.SSLContext] | None, note_named_host: Callable[[str, str], None] | None,
+) -> None:
+    """Install the TLS trust of every request here that brings no context of its own, and who is told each storage
+    URL the server hands out (`note_named_host(url, server)`): `foundation/tls/server_ca.py`, which the tap cannot
+    import from here."""
+    global _context_provider, _named_host_listener
+    _context_provider, _named_host_listener = make_context, note_named_host
+
+
 def _env_context() -> ssl.SSLContext:
-    """TLS trust from THIS environment's SSL_CERT_FILE / SSL_CERT_DIR (cached by
+    """`set_server_trust`'s, else TLS trust from THIS environment's SSL_CERT_FILE / SSL_CERT_DIR (cached by
     them). OpenSSL reads those from the process's C environment, which a
     recorder hosted by the Probe service does not have (its session's lives in
     `os.environ`, per thread); passing a context also builds the request's
     proxy handler from the same environment, never a process-wide cache."""
+    if _context_provider is not None:
+        return _context_provider()
     key = (os.environ.get("SSL_CERT_FILE") or None, os.environ.get("SSL_CERT_DIR") or None)
     context = _ENV_CONTEXTS.get(key)
     if context is None:
@@ -280,6 +298,8 @@ class Wire:
         URL is the credential. The HTTP status, or 0 without a response."""
         self.last_request_retryable = self.is_last_request_unreached = False
         self.last_request_error = None
+        if _named_host_listener is not None:
+            _named_host_listener(url, self.base_url)
         request = urllib.request.Request(url, data=data, headers=headers, method="PUT")
         try:
             with _open(request, self.timeout, self.context or _env_context()) as response:

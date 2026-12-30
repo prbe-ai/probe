@@ -39,20 +39,20 @@ describe("getBearerMcpUrl (settings.mcp_url)", () => {
 
 describe("getLoginMcpUrl", () => {
   it("gives a new login the new name", () => {
-    expect(getLoginMcpUrl({}, McpLogin.New).toString()).toBe(NEW_MCP);
+    expect(getLoginMcpUrl({}, McpLogin.New)?.toString()).toBe(NEW_MCP);
   });
 
   it("keeps a saved login on its recorded MCP, else the old name", () => {
-    expect(getLoginMcpUrl({}, McpLogin.Saved, NEW_MCP).toString()).toBe(NEW_MCP);
-    expect(getLoginMcpUrl({}, McpLogin.Saved).toString()).toBe(OLD_MCP);
-    expect(getLoginMcpUrl({}, McpLogin.Saved, "not a url").toString()).toBe(OLD_MCP);
+    expect(getLoginMcpUrl({}, McpLogin.Saved, NEW_MCP)?.toString()).toBe(NEW_MCP);
+    expect(getLoginMcpUrl({}, McpLogin.Saved)?.toString()).toBe(OLD_MCP);
+    expect(getLoginMcpUrl({}, McpLogin.Saved, "not a url")?.toString()).toBe(OLD_MCP);
   });
 
   it("lets PROBE_MCP_URL win for every login, and ignores a blank one", () => {
     const env = { PROBE_MCP_URL: " https://mcp.example.test/mcp " };
     for (const login of Object.values(McpLogin)) {
-      expect(getLoginMcpUrl(env, login, NEW_MCP).toString()).toBe("https://mcp.example.test/mcp");
+      expect(getLoginMcpUrl(env, login, NEW_MCP)?.toString()).toBe("https://mcp.example.test/mcp");
     }
-    expect(getLoginMcpUrl({ PROBE_MCP_URL: "   " }, McpLogin.New).toString()).toBe(NEW_MCP);
+    expect(getLoginMcpUrl({ PROBE_MCP_URL: "   " }, McpLogin.New)?.toString()).toBe(NEW_MCP);
   });
 });

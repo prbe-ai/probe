@@ -67,9 +67,10 @@ def read_daemon_account() -> "tuple[str, str] | None":
     core = _load("_telemetry_core")
     config = core.read_cli_config()
     key = os.environ.get(DAEMON_KEY_ENV) or _load("_session_marker").load_daemon_key(config)
-    if not isinstance(key, str) or not key:
+    base_url = core.effective_base_url(config)
+    if not isinstance(key, str) or not key or not core.can_send_key(key, base_url):
         return None
-    return core.effective_base_url(config), key
+    return base_url, key
 
 
 def get_state_path(base_url: str, token: str) -> str:

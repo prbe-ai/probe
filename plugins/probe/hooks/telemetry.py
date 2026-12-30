@@ -198,13 +198,18 @@ def is_probe_mcp_tool(tool_name: str) -> bool:
 
 
 def _load_install_names():
-    """The install names beside this file (`_install_names.py`), loaded by explicit path."""
+    """The install names beside this file (`_install_names.py`)."""
+    return _load_sibling("_install_names")
+
+
+def _load_sibling(name: str):
+    """A file beside this one, loaded by explicit path."""
     import importlib.util  # noqa: PLC0415
 
-    key = "_probe_hooks._install_names"
+    key = f"_probe_hooks.{name}"
     if key in sys.modules:
         return sys.modules[key]
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_install_names.py")
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name + ".py")
     spec = importlib.util.spec_from_file_location(key, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[key] = module
@@ -307,7 +312,11 @@ def _tap_customer_id() -> str | None:
 def resolve_identity(cfg: dict) -> dict:
     """See _telemetry_core.resolve_identity; the tap's tenant slug is the
     plugin-specific zero-network fallback for the team group."""
-    return _core.resolve_identity(cfg, fallback_customer_id=_tap_customer_id())
+    try:
+        context = _load_sibling("_host_backoff").make_server_context()
+    except Exception:  # noqa: BLE001 -- urllib's own trust, as where no server has a CA of its own
+        context = None
+    return _core.resolve_identity(cfg, fallback_customer_id=_tap_customer_id(), context=context)
 
 
 def plugin_version() -> str | None:
@@ -521,7 +530,7 @@ def send_from_stdin() -> None:
     # vendor. effective_base_url honors PROBE_BASE_URL like sdk resolve() —
     # a self-hoster configured through env must be muted too. Checked here,
     # off the hook path, where the config is read anyway.
-    if not _core.hosted_base_url(_core.effective_base_url(cfg)):
+    if not _core.hosted_base_url(_core.get_telemetry_base_url(cfg)):
         return
     ident = resolve_identity(cfg)
     pv = plugin_version()

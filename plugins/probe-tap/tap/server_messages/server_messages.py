@@ -14,7 +14,7 @@ except ImportError:
 
 #: A wire id, code or version is kept only when it is this plain: never a path, a line or markup.
 _PLAIN = re.compile(r"[A-Za-z0-9_.+-]{1,64}")
-#: The one link a message may carry (the server refuses any other: `app/capture/clients/messages`).
+#: The one link a message from our own server may carry (it refuses any other: `app/capture/clients/messages`).
 DOCS_URL_PREFIX = "https://docs.prbe.ai/"
 #: Where FastAPI says a 422's bad value was; the field's own name follows it.
 _REQUEST_PARTS = frozenset({"body", "query", "path", "header", "cookie"})
@@ -47,10 +47,11 @@ class ServerMessage:
         return {key: value for key, value in fields.items() if value is not None}
 
 
-def parse_server_message(status: int | None, body: object) -> ServerMessage:
+def parse_server_message(status: int | None, body: object, docs_prefix: str = DOCS_URL_PREFIX) -> ServerMessage:
     """The message in an error answer, whichever shape: flat `{detail: <sentence>, code, message_id,
     action, ...}`, nested `{"detail": {code, message, ...}}`, a plain string `detail`, or FastAPI's
-    422 list (one readable sentence). `body` is the parsed JSON, or raw bytes / text."""
+    422 list (one readable sentence). `body` is the parsed JSON, or raw bytes / text. `docs_prefix`: what its link
+    must start with, a self-hosted server's own docs (`settings.deployment.get_docs_prefix`); "" = no link."""
     if isinstance(body, (bytes, bytearray)):
         raw = bytes(body).decode("utf-8", "replace")
         try:
@@ -73,7 +74,7 @@ def parse_server_message(status: int | None, body: object) -> ServerMessage:
         audience=_to_member(Audience, fields.get("audience"), Audience.BOTH),
         min_version=_get_plain_value(fields.get("min_version")),
         revision=_to_revision(fields.get("revision")),
-        docs_url=_to_docs_url(fields.get("docs_url")),
+        docs_url=_to_docs_url(fields.get("docs_url"), docs_prefix),
     )
 
 
@@ -136,7 +137,7 @@ def _to_revision(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
 
 
-def _to_docs_url(value: object) -> str | None:
-    if not isinstance(value, str) or not value.startswith(DOCS_URL_PREFIX) or len(value) > 300:
+def _to_docs_url(value: object, prefix: str) -> str | None:
+    if not isinstance(value, str) or not prefix or not value.startswith(prefix) or len(value) > 300:
         return None
     return value if value.isprintable() and " " not in value else None

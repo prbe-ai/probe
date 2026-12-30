@@ -419,7 +419,7 @@ def base_url_from_pairing_token(pairing_token: str) -> str:
 
     The token is UNSIGNED from our side, so `iss` is attacker-controllable when
     a user pastes a forged token. We require https + a Probe-owned host before
-    it can become the upload target — otherwise a pasted token could pin an
+    it can become the upload target (or the server this computer is signed in to) — otherwise a pasted token could pin an
     arbitrary host and harvest the device bearer and transcripts (the re-pair
     path would even POST the user's existing bearer to it). Self-hosted/dev
     backends use the PROBE_BASE_URL env override, which is not gated here.
@@ -439,7 +439,7 @@ def base_url_from_pairing_token(pairing_token: str) -> str:
     if (
         parts.scheme != "https"
         or "@" in parts.netloc
-        or not (host == ALLOWED_HOST_EXACT or host.endswith(ALLOWED_HOST_SUFFIX))
+        or not (host == ALLOWED_HOST_EXACT or host.endswith(ALLOWED_HOST_SUFFIX) or _is_saved_server(url))
     ):
         raise ValueError(
             f"pairing token `iss` ({iss!r}) is not an allowed Probe backend; "
@@ -447,6 +447,13 @@ def base_url_from_pairing_token(pairing_token: str) -> str:
             f"or dev backend, set {ENV_BASE_URL} instead"
         )
     return url
+
+
+def _is_saved_server(url: str) -> bool:
+    """Is `url` the server this computer is signed in to (the CLI config's)? A self-hosted server's own pairing token
+    then needs no variable."""
+    home = _read_probe_config().get("base_url")
+    return isinstance(home, str) and bool(home.strip()) and is_same_server(url, home)
 
 
 def pair_base_url(pairing_token: str) -> str:
@@ -468,6 +475,20 @@ def persist_api_base_url(url: str) -> None:
 
 
 def load_token(*, should_ask_server: bool = True) -> str | None:
+    """The key this tap uploads with (`_find_token`), None when it is a self-hosted server's and the address ours
+    (`machine_slot.can_send_key`): it is never sent there."""
+    from tap import machine_slot
+
+    token = _find_token(should_ask_server=should_ask_server)
+    if token is None:
+        return None
+    try:
+        return token if machine_slot.can_send_key(token, api_base_url(), _read_probe_config()) else None
+    except APIBaseURLUnset:
+        return token  # no address, so nothing is sent: the caller says what is missing
+
+
+def _find_token(*, should_ask_server: bool) -> str | None:
     """Resolve the bearer token: env override > machine key > paired .token > probe CLI config.
 
     One-machine-key plan (§3, D16, D17, D26): the source's token env var is an explicit override. Then the

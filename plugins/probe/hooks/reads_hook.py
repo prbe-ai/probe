@@ -1397,8 +1397,10 @@ def daemon_endpoint() -> "tuple[str, str] | None":
     key = os.environ.get(DAEMON_KEY_ENV) or _hook_harness().load_sibling("_session_marker").load_daemon_key(ctx)
     if not key or not isinstance(key, str):
         return None
-    base = os.environ.get("PROBE_BASE_URL") or ctx.get("base_url") or DEFAULT_BASE_URL
-    return str(base).rstrip("/"), key
+    base = str(os.environ.get("PROBE_BASE_URL") or ctx.get("base_url") or DEFAULT_BASE_URL).rstrip("/")
+    if not _hook_harness().load_sibling("_telemetry_core").can_send_key(key, base):
+        return None
+    return base, key
 
 
 #: `mailbox.INBOX_LOG_TAIL_BYTES`: how much of the shown log is read.

@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+#: The CA of the person's own server, and the hosts it is good for (`tls/server_ca.py`, restated: this file is the
+#: tap's too; tests/foundation/tls/test_server_ca.py holds them equal).
+CA_BUNDLE_ENV = "PROBE_CA_BUNDLE"
+CA_HOSTS_ENV = "PROBE_CA_HOSTS"
+#: CA_BUNDLE_ENV may carry the certificates whole, past any other variable's bound.
+MAX_CA_VALUE = 96 * 1024
 #: What a request may carry as its `context` (plan X2): the environment the
 #: action's (or `status.get`'s) child runs with, on top of the service's own
 #: clean one. Where Probe and the agents keep their files, and how the CLI,
@@ -49,6 +55,8 @@ CONTEXT_ENV = frozenset(
         "NODE_EXTRA_CA_CERTS",
         "CURL_CA_BUNDLE",
         "GIT_SSL_CAINFO",
+        CA_BUNDLE_ENV,
+        CA_HOSTS_ENV,
         "UV_INDEX_URL",
         "UV_EXTRA_INDEX_URL",
         "UV_DEFAULT_INDEX",
@@ -61,6 +69,8 @@ CONTEXT_ENV = frozenset(
         "PROBE_SESSION_TRACKING",
         "PROBE_TELEMETRY",
         "PROBE_BASE_URL",
+        # A team's own copy of the plugins' repository (`marketplace_prefetch.own_copy`).
+        "PROBE_PLUGIN_GIT_URL",
     }
 )
 #: The credentials a process may hold in its environment (`probe.sdk.settings.settings`'s
@@ -89,7 +99,7 @@ CALLER_FENCED_ENV = "PROBE_CALLER_FENCED"
 FENCE_ENDPOINT_NAMES = frozenset({
     "PROBE_CONFIG_PATH", "PROBE_BASE_URL", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy",
     "https_proxy", "no_proxy", "all_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
-    "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO", "XDG_CONFIG_HOME",
+    "NODE_EXTRA_CA_CERTS", "GIT_SSL_CAINFO", CA_BUNDLE_ENV, CA_HOSTS_ENV, "XDG_CONFIG_HOME",
 })
 #: What only the service sets on a `probe` command it runs (`cli.run`): the shim it serves and
 #: that shim's start time (`probe.foundation.caller`), whether its caller is fenced, and its
@@ -105,6 +115,12 @@ SERVICE_OWNED_ENV = ("PROBE_CALLER_PID", "PROBE_CALLER_START", CALLER_FENCED_ENV
 #: environment only (in memory: never journaled, never logged).
 CARRIED_ENV = CREDENTIAL_ENV | frozenset({"PROBE_MCP_URL", "PROBE_WORKSPACE", "PROBE_PROJECT"})
 MAX_CONTEXT_VALUE = 4096
+
+
+def get_max_value(name: str, limit: int) -> int:
+    """The longest value variable `name` may have where any other's is `limit`."""
+    return MAX_CA_VALUE if name == CA_BUNDLE_ENV else limit
+
 
 #: `hooks.run`'s `lane`s and the hook event each one serves: `hooks/dispatch.py`
 #: LANE_EVENT, the argument each frozen hooks.json entry passes its dispatcher, and
@@ -296,6 +312,8 @@ HELLO_CONSENT = "consent"
 CONSENT_VALUE_MAX = 2048
 #: What a caller's backend past CONSENT_VALUE_MAX is sent as: not Probe's hosted one, so a no (fail closed).
 OVERLONG_BASE_URL = "unreadable:too-long"
+#: ...and one whose config file cannot be read.
+UNREADABLE_BACKEND = "unreadable:config"
 #: What every child the service starts for the machine carries (`analytics.WORKER_SURFACE_ENV`, S4): its
 #: switches are the service's own doing (the login shell's and the voters' noes), so it votes nothing, or
 #: one no would renew itself through each drainer started in its window.
@@ -310,8 +328,11 @@ def get_consent_env(environ) -> dict:
     Probe set the switches of (SERVICE_CHILD_ENV, SKIP_VOTE_ENV)."""
     if any(environ.get(name) == value for name, value in (SERVICE_CHILD_ENV, SKIP_VOTE_ENV)):
         return {}
-    return {name: _cut_consent_value(name, environ[name]) for name in CONSENT_VARS
-            if isinstance(environ.get(name), str)}
+    found = {name: _cut_consent_value(name, environ[name]) for name in CONSENT_VARS
+             if isinstance(environ.get(name), str)}
+    server = _get_consent_server(environ)
+    # Its config file is one the service does not read: what it says goes along, when that is a no.
+    return found if _is_hosted(server) else {**found, BASE_URL_ENV: _cut_consent_value(BASE_URL_ENV, server)}
 
 
 def _cut_consent_value(name: str, value: str) -> str:
@@ -322,12 +343,98 @@ def _cut_consent_value(name: str, value: str) -> str:
     return value if len(value) <= CONSENT_VALUE_MAX else OVERLONG_BASE_URL
 
 
+def _get_consent_server(env) -> str:
+    """The backend `env` names: `PROBE_BASE_URL`, else the saved one in the config file its `PROBE_CONFIG_PATH`
+    names. "" for none and for no such file; a file that cannot be read is no backend of ours."""
+    named, path = env.get(BASE_URL_ENV), env.get("PROBE_CONFIG_PATH")
+    if named or not isinstance(path, str) or not path:
+        return named or ""
+    return _get_config_read(path).get_server()
+
+
+#: How long a process's first requests wait for its config file, all together: a job on a network disk that stalled
+#: goes on without it.
+CONFIG_READ_WAIT_S = 0.5
+
+
+class _ConfigRead:
+    """The server one config file names, read once in a thread of its own: every request to the service asks for it."""
+
+    def __init__(self, path: str) -> None:
+        import os
+        import threading
+        import time
+
+        self._path, self._pid = path, os.getpid()
+        self._is_done = threading.Event()
+        self._server = UNREADABLE_BACKEND
+        self._deadline = time.monotonic() + CONFIG_READ_WAIT_S
+
+    def start(self) -> None:
+        import threading
+
+        try:
+            threading.Thread(target=self._read, name="probe-config-read", daemon=True).start()
+        except RuntimeError:  # no more threads here, or the process is ending: as a file that cannot be read
+            self._is_done.set()
+
+    def is_lost(self) -> bool:
+        """A fork took the process and left the reading thread behind."""
+        import os
+
+        return not self._is_done.is_set() and self._pid != os.getpid()
+
+    def get_server(self) -> str:
+        """The server, or UNREADABLE_BACKEND until it is known. Waits only up to CONFIG_READ_WAIT_S after the start."""
+        import time
+
+        left = self._deadline - time.monotonic()
+        if left > 0 and not self._is_done.is_set():
+            self._is_done.wait(left)
+        return self._server
+
+    def _read(self) -> None:
+        import json
+        import os
+
+        try:
+            with open(os.path.expanduser(self._path), encoding="utf-8") as handle:
+                data = json.load(handle)
+            contexts = data.get("contexts")
+            if isinstance(contexts, dict):
+                data = contexts.get(data.get("current_context") or "default") or {}
+            self._server = str(data.get("base_url") or "")
+        except FileNotFoundError:
+            self._server = ""
+        except (OSError, ValueError, AttributeError, RecursionError):
+            pass
+        finally:
+            self._is_done.set()
+
+
+#: config path -> its one read in this process.
+_config_reads: dict = {}
+
+
+def _get_config_read(path: str) -> _ConfigRead:
+    found = _config_reads.get(path)
+    if found is not None and not found.is_lost():
+        return found
+    if found is not None:
+        _config_reads.pop(path, None)
+    mine = _ConfigRead(path)
+    kept = _config_reads.setdefault(path, mine)  # one of two threads asking at once starts it
+    if kept is mine:
+        mine.start()
+    return kept
+
+
 def get_opt_outs(env) -> dict:
     """What `env`'s report switches come to (N7), each on its own: `PROBE_TELEMETRY=off` for telemetry
     off or a `PROBE_BASE_URL` that is not Probe's hosted service, `PROBE_DIAGNOSTICS=off` for diagnostics
     off. Empty when it allows (`report_consent`). Holds no URL, so it is what a vote keeps."""
     out = {}
-    if _is_off(env, "PROBE_TELEMETRY") or not _is_hosted(env.get(BASE_URL_ENV) or ""):
+    if _is_off(env, "PROBE_TELEMETRY") or not _is_hosted(_get_consent_server(env)):
         out["PROBE_TELEMETRY"] = "off"
     if _is_off(env, "PROBE_DIAGNOSTICS"):
         out["PROBE_DIAGNOSTICS"] = "off"

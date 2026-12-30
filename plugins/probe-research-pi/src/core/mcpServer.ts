@@ -8,7 +8,9 @@
  * means mcp.prbe.ai, every older API name means mcp.research, so an egress rule naming only the old hosts keeps working.
  */
 
+import { isKnownSelfHosted } from "./machineSlot.js";
 import { MCP_URL_ENV, type PathEnv } from "./paths.js";
+import { loadLearnedMcpUrl } from "./deployment.js";
 import { DEFAULT_BASE_URL } from "./reads.js";
 
 /** Every address of the hosted API, the new name first. */
@@ -79,23 +81,27 @@ function getOverrideUrl(env: PathEnv): URL | null {
 
 /**
  * The MCP for a read token whose API is `apiUrl` (the probe config's `base_url`, read with the token; the default
- * API when unset): `PROBE_MCP_URL` when set, else the hosted MCP paired with it (`settings.mcp_url`). Null beside
- * a self-hosted API: a key never goes to an MCP its deployment did not mint it for.
+ * API when unset): `PROBE_MCP_URL` when set, else the hosted MCP paired with it, else the one its own server named
+ * (`settings.mcp_url`). Null when it named none: a key never goes to an MCP its deployment did not mint it for.
  */
 export function getBearerMcpUrl(env: PathEnv, apiUrl: string | undefined): URL | null {
   const override = getOverrideUrl(env);
   if (override) return override;
-  const paired = getHostedMcpUrl(apiUrl && apiUrl.trim() ? apiUrl : DEFAULT_BASE_URL);
+  const api = apiUrl && apiUrl.trim() ? apiUrl : DEFAULT_BASE_URL;
+  const paired = getHostedMcpUrl(api) ?? loadLearnedMcpUrl(env, api);
   return paired ? new URL(paired) : null;
 }
 
 /**
  * The MCP for an OAuth login: `PROBE_MCP_URL` when set; a saved login, `savedLoginUrl` (the host it was made on),
  * else the old name (logins saved before the host was recorded were all made there); a new login, the new name.
+ * On a computer that uses a server which said it is self-hosted (`apiUrl`), that server's own MCP or null: never a
+ * sign-in at ours. Another address may be a proxy before ours, whose people sign in at ours.
  */
-export function getLoginMcpUrl(env: PathEnv, login: McpLoginValue, savedLoginUrl?: string): URL {
+export function getLoginMcpUrl(env: PathEnv, login: McpLoginValue, savedLoginUrl?: string, apiUrl?: string): URL | null {
   const override = getOverrideUrl(env);
   if (override) return override;
+  if (isKnownSelfHosted(apiUrl, env)) return getBearerMcpUrl(env, apiUrl);
   if (login === McpLogin.New) return new URL(HOSTED_MCP_URLS[0]);
   try {
     if (savedLoginUrl) return new URL(savedLoginUrl);

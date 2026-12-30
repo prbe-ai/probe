@@ -44,7 +44,8 @@ def load_capture_token(
         token = paired
     if not token and capture.cli_token_fallback:
         token = str(cli_config.get("ingest_token") or "").strip()
-    return token if token and _has_address(state_dir, cli_config, values) else ""
+    address = _find_address(state_dir, cli_config, values)
+    return token if token and address and _load_machine_slot().can_send_key(token, address, cli_config) else ""
 
 
 def _read_paired(state_dir: str) -> tuple[str, bool]:
@@ -103,11 +104,30 @@ def _read_json(path: str) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def _has_address(state_dir: str, cli_config: Mapping[str, Any], env: Mapping[str, str]) -> bool:
-    """Does any address the CLI reads for an upload exist (`resolved_capture_credential`)?"""
+def _find_address(state_dir: str, cli_config: Mapping[str, Any], env: Mapping[str, str]) -> str:
+    """The address the CLI reads for an upload (`resolved_capture_credential`), "" for none."""
     plugin_config = _read_json(os.path.join(state_dir, ".config"))
     addresses = (env.get("PROBE_BASE_URL"), plugin_config.get("api_base_url"), cli_config.get("base_url"))
-    return any(str(address or "").strip().rstrip("/") for address in addresses)
+    return next((text for text in (str(address or "").strip().rstrip("/") for address in addresses) if text), "")
+
+
+def _load_machine_slot():
+    """`_machine_slot.py` beside this file, by explicit path as this one is loaded."""
+    import importlib.util
+    import sys
+
+    key = "_probe_hooks._machine_slot"
+    if key not in sys.modules:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_machine_slot.py")
+        spec = importlib.util.spec_from_file_location(key, path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[key] = module
+        try:
+            spec.loader.exec_module(module)
+        except BaseException:
+            sys.modules.pop(key, None)
+            raise
+    return sys.modules[key]
 
 
 def normalize_server(url: "str | None") -> str:

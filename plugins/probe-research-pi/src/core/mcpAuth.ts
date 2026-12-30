@@ -46,7 +46,7 @@ import { readFileSync } from "node:fs";
 
 import { getDeviceHeaders, loadDeviceInstanceId } from "./deviceIdentity.js";
 import { getTokenFingerprint, KEY_LIMIT_HEADER, loadMachineKey, READ_KEY_LIMIT } from "./machineKey.js";
-import { hasMachineSlots, pickMachineCredentials } from "./machineSlot.js";
+import { dropForeignKeys, hasMachineSlots, canSendKey, pickMachineCredentials } from "./machineSlot.js";
 import { HOSTED_API_URLS, isSameServer } from "./mcpServer.js";
 import { probeConfigPath, MCP_TOKEN_ENV, type PathEnv } from "./paths.js";
 
@@ -99,7 +99,9 @@ export function readActiveProbeContext(env: PathEnv): Record<string, unknown> {
     flat = typeof active === "object" && active !== null && !Array.isArray(active) ? (active as Record<string, unknown>) : {};
   }
   // No slots and no known key owner: read as it is (the machine id is not even read).
-  return dropMovedMcpToken(hasMachineSlots(flat) ? pickMachineCredentials(flat, loadDeviceInstanceId(env)) : flat);
+  const own = dropMovedMcpToken(hasMachineSlots(flat) ? pickMachineCredentials(flat, loadDeviceInstanceId(env)) : flat);
+  // Nor a self-hosted server's key where the server is ours.
+  return dropForeignKeys(own, env.PROBE_BASE_URL?.trim(), env);
 }
 
 /**
@@ -148,6 +150,20 @@ export function resolveMcpBearerToken(env: PathEnv = process.env): McpBearerToke
   }
 
   return null;
+}
+
+/** The API this computer is signed in to: the active context's, else (signed in nowhere) `PROBE_BASE_URL`; undefined
+ * for the hosted one. A hosted sign-in stays one behind a proxy's `PROBE_BASE_URL`. */
+export function getSignedInApiUrl(env: PathEnv): string | undefined {
+  const { base_url: saved, token } = readActiveProbeContext(env);
+  if (typeof saved === "string" && saved.trim()) return saved.trim();
+  return token ? undefined : env.PROBE_BASE_URL?.trim() || undefined;
+}
+
+/** May `bearer` go to the MCP at `url`: not a self-hosted server's key to ours (`machineSlot.canSendKey`)? */
+export function mayUseBearerAt(bearer: McpBearerToken, url: URL, env: PathEnv = process.env): boolean {
+  const saved = bearer.source === "env" ? null : { base_url: bearer.baseUrl, token: bearer.token };
+  return canSendKey(bearer.token, url.toString(), saved, env);
 }
 
 /**

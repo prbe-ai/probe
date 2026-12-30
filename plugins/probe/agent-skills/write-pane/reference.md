@@ -1,6 +1,6 @@
 # write-pane: the details a pane needs only sometimes
 
-SKILL.md's rules hold here too. Read the section the pane needs.
+SKILL.md's rules hold too. Read the section you need.
 
 ## A score per group, as a built-in chart
 
@@ -110,9 +110,9 @@ what it has; say it was cut.
 ## Code and look in detail
 
 - The frame also blocks `eval`, `new Function`, `postMessage` and cookies. Load a library as one
-  exact-version cdnjs build,
+  exact-version cdnjs build (if push names another host, use it),
   `<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>`. A
-  module-only library loads by its src, `<script type="module" src=".../pdf.min.mjs"></script>`;
+  module-only library loads by src, `<script type="module" src=".../pdf.min.mjs"></script>`;
   its global exists from `DOMContentLoaded` on.
 - Controls: buttons, `<select>`, and checkboxes and sliders written as markup
   (`<input type="checkbox">`, `<input type="range">`, `<span class="chip">`), unstyled: they
@@ -233,7 +233,7 @@ PROBE.eval_samples('ev').rows.forEach(function (row) {
   </script>
   ```
 - **Word.** `mammoth.convertToHtml({arrayBuffer: bytes})` (cdnjs `mammoth/1.13.0/mammoth.browser.min.js`)
-  gives a plain view: text, bold, italics and tables survive; fonts, colours and alignment do not.
+  keeps text, bold, italics and tables; fonts, colours and alignment are lost.
   For the exact look, draw the PDF the run saved beside it.
 - **Before/after diff.** For a document edit, unzip both files with JSZip
   (cdnjs `jszip/3.10.1/jszip.min.js`), read `word/document.xml`, and compare with jsdiff
@@ -241,7 +241,7 @@ PROBE.eval_samples('ev').rows.forEach(function (row) {
   the changed paragraphs, `Diff.diffWordsWithSpace` the changed words, and comparing each run's
   `<w:b/>` and `<w:i/>` and each paragraph's `<w:jc>` shows formatting changes. Show it git-style:
   removed lines red, added green, unchanged paragraphs folded. The raw XML diff (`Diff.diffArrays`
-  over its lines) is what the model wrote.
+  over lines) is what the model wrote.
 
 ## Width and run pages
 

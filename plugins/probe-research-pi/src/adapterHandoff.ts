@@ -62,6 +62,8 @@
 import { readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, resolve, sep } from "node:path";
 
+import { loadLearnedMcpUrl } from "./core/deployment.js";
+import { getSignedInApiUrl } from "./core/mcpAuth.js";
 import { piAgentDir, piProjectSettingsPath, piSettingsPath, type PathEnv } from "./core/paths.js";
 
 /** The exact phrase D6 requires in the extension log and /probe-status when standing down. */
@@ -324,6 +326,14 @@ export function detectAdapterHandoff(opts: AdapterHandoffOptions): AdapterHandof
 
   const noteSuffix = notes.length > 0 ? ` (${notes.join("; ")})` : "";
 
+  if (adapterFound && oursFound && loadLearnedMcpUrl(opts.env, getSignedInApiUrl(opts.env) ?? "") !== null) {
+    return {
+      standDown: false,
+      reason:
+        "pi-mcp-adapter serves the MCP this package ships, which is not this computer's own Probe server: " +
+        `bridging that server's MCP tools directly.${noteSuffix}`,
+    };
+  }
   if (adapterFound && oursFound) {
     return {
       standDown: true,

@@ -34,6 +34,10 @@
 # connect" on a device the installer had already authorized. Mirror
 # sdk.config._migrate/load_context here: contexts first, v1 flat second.
 #
+# A self-hosted server's user has a server of their own, and a plugin's own config names ours: then neither
+# their key nor their computer's id or chat goes out (`machine_slot.can_send_key`). A server that is not ours but
+# never said it is self-hosted may be a company's proxy before ours: its hosted user's key goes out as ever.
+#
 # Diagnostics go to stderr; stdout must be JSON and nothing else.
 set -eu
 
@@ -193,6 +197,7 @@ CONFIG="${PROBE_CONFIG_PATH:-${XDG_CONFIG_HOME:-$HOME/.config}/probe/config.json
 # (`_device_identity.py`, `_machine_slot.py`): loaded by explicit path, never a bare import.
 HOOKS_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")/../hooks" 2>/dev/null && pwd)" || HOOKS_DIR=""
 CONFIG_TOKEN=""
+CONFIG_SERVER=""
 CONFIG_READ=""
 SIGN_IN_HERE=""
 NL='
@@ -272,6 +277,9 @@ else:
 # its only key was saved for another server.
 print(device)
 print("elsewhere" if elsewhere else "moved" if moved and not key else "")
+# Line five: the server the context names, or nothing (ours).
+server = data.get("base_url")
+print("".join(server.split()) if isinstance(server, str) else "")
 ' "$CONFIG" "$HOOKS_DIR" 2>/dev/null) || out=""
     # Split with the shell alone: this path must need nothing but an interpreter.
     stored_limit=""
@@ -280,7 +288,8 @@ print("elsewhere" if elsewhere else "moved" if moved and not key else "")
     CONFIG_TOKEN=${rest%%"$NL"*}
     case "$rest" in *"$NL"*) rest=${rest#*"$NL"}; stored_limit=${rest%%"$NL"*} ;; *) rest="" ;; esac
     case "$rest" in *"$NL"*) rest=${rest#*"$NL"}; device_id=${rest%%"$NL"*} ;; *) rest="" ;; esac
-    case "$rest" in *"$NL"*) rest=${rest#*"$NL"}; SIGN_IN_HERE=${rest%%"$NL"*} ;; esac
+    case "$rest" in *"$NL"*) rest=${rest#*"$NL"}; SIGN_IN_HERE=${rest%%"$NL"*} ;; *) rest="" ;; esac
+    case "$rest" in *"$NL"*) rest=${rest#*"$NL"}; CONFIG_SERVER=${rest%%"$NL"*} ;; esac
     # The id goes into the JSON on stdout: the server's charset only (`^[A-Za-z0-9_-]{16,128}$`).
     case "$device_id" in
       *[!A-Za-z0-9_-]*) device_id="" ;;
@@ -296,6 +305,63 @@ print("elsewhere" if elsewhere else "moved" if moved and not key else "")
     fi
     break
   done
+fi
+
+# Is a URL on one of our own hosts? `$2`: the answer for a host this cannot read (not plain ASCII).
+is_ours() {
+  host=${1#*://}
+  host=${host%%[/?#]*}
+  host=${host##*@}
+  case "$host" in "["*) return 1 ;; esac
+  host=$(printf '%s' "${host%%:*}" | tr 'A-Z' 'a-z')
+  case "${host%.}" in
+    prbe.ai | *.prbe.ai | useprobe.ai | *.useprobe.ai) return 0 ;;
+    *[!a-z0-9._-]*) return "$2" ;;
+  esac
+  return 1
+}
+
+# Did a self-hosted server give key `$1`, or say it is one (`$2`, the key's server)? The rule itself answers
+# (`_machine_slot.py`), started only for a run's own key or a server that is not ours; the key goes in by stdin.
+is_foreign() {
+  case "$1" in
+    probe_run_*) ;;
+    *-selfhosted) return 0 ;;
+    *) if [ -z "$2" ] || is_ours "$2" 1; then return 1; fi ;;
+  esac
+  for python in python3 python; do
+    command -v "$python" >/dev/null 2>&1 || continue
+    answer=$(printf '%s' "$1" | "$python" -c '
+import importlib.util, os, sys
+if not os.path.isabs(sys.argv[1]):
+    sys.exit(1)
+name = "_probe_hooks._machine_slot"
+spec = importlib.util.spec_from_file_location(name, os.path.join(sys.argv[1], "_machine_slot.py"))
+slots = sys.modules[name] = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(slots)
+print("yes" if slots.is_self_hosted_key(sys.stdin.read()) or slots.is_known_self_hosted(sys.argv[2]) else "no")
+' "$HOOKS_DIR" "$2" 2>/dev/null) || answer=""
+    [ "$answer" = "yes" ]
+    return
+  done
+  return 1
+}
+
+refuse_foreign() {
+  echo 'Probe: this computer uses its own Probe server, so nothing was sent to Probe. To connect it: run `probe update`' >&2
+  printf '{"Authorization": "Bearer probe-no-token"%s}\n' "$KEY_LIMIT_HEADER"
+  exit 0
+}
+
+# The server Claude Code is connecting (it says so), else the one the plugin names.
+IS_OUR_MCP=""
+if is_ours "${CLAUDE_CODE_MCP_SERVER_URL:-https://mcp.prbe.ai/mcp}" 0; then
+  IS_OUR_MCP="yes"
+  key_server="$CONFIG_SERVER"
+  if [ -n "${PROBE_MCP_TOKEN:-}" ] || [ -z "$CONFIG_TOKEN" ]; then
+    key_server="${PROBE_BASE_URL:-$CONFIG_SERVER}"
+  fi
+  if is_foreign "${PROBE_MCP_TOKEN:-$CONFIG_TOKEN}" "$key_server"; then refuse_foreign; fi
 fi
 
 # An environment SLUG names no uuid this script can look up: the CLI can
@@ -363,6 +429,8 @@ do
         's/.*"X-Probe-Device"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]\{16,128\}\)".*/\1/p' | sed -n '1p')
       [ -n "$cli_device" ] && DEVICE_HEADER=$(printf ', "X-Probe-Device": "%s"' "$cli_device")
     fi
+    # An older CLI does not know the rule.
+    if [ -n "$IS_OUR_MCP" ] && is_foreign "$token" ""; then refuse_foreign; fi
     [ -n "$token" ] && emit "$token"
   fi
 done

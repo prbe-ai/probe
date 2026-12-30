@@ -67,10 +67,12 @@ from tap import (
     capture_gate,
     codex_rollouts,
     handback,
+    httpclient,
     killswitch,
     outbox,
     reconcile,
     record_client,
+    server_ca,
     service_link,
     sources,
     subagents,
@@ -123,6 +125,8 @@ log = logging.getLogger("probe-research-tap")
 # included) sends the machine key's limit and machine id beside it (`machine_key.get_upload_headers`; any other
 # key goes alone). Set here, not on `machine_key`'s import: the hooks' token check never loads the journal.
 journal_wire.set_auth_headers_provider(machine_key.get_upload_headers)
+# And trusts the server with the CA saved for it, and with it the storage that server sends images to.
+journal_wire.set_server_trust(httpclient.tls_context, server_ca.note_named_host)
 
 # Drain budget per tick — keep ticking responsive even if many batches are due.
 MAX_DRAIN_PER_TICK = 64

@@ -45,7 +45,7 @@ CONTEXT_ENV = (
     "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
     "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
     "SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
-    "PROBE_TELEMETRY", "PROBE_BASE_URL",
+    "PROBE_TELEMETRY", "PROBE_BASE_URL", "PROBE_CA_BUNDLE",
 )
 #: A credential in the environment outranks the CLI config's stored token
 #: (`_telemetry_core.effective_token`, `probe.sdk.settings.settings.resolve`); a request

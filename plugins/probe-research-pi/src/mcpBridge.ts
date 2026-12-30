@@ -47,10 +47,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
-import { getBearerHeaders, resolveMcpBearerToken } from "./core/mcpAuth.js";
+import { getBearerHeaders, getSignedInApiUrl, mayUseBearerAt, resolveMcpBearerToken } from "./core/mcpAuth.js";
+import { withServerCa } from "./core/serverCa.js";
 import { workspaceLimitHeaders } from "./core/workspaceLimit.js";
 import { getBearerMcpUrl, getLoginMcpUrl, McpLogin } from "./core/mcpServer.js";
-import { defaultOAuthStorageDeps, loadSavedLogin, ProbeOAuthClientProvider, type OAuthStorageDeps } from "./mcpOAuth.js";
+import { defaultOAuthStorageDeps, isLoginFor, loadSavedLogin, ProbeOAuthClientProvider, type OAuthStorageDeps } from "./mcpOAuth.js";
 import { jsonSchemaToTypeBox, prefixToolName } from "./mcpSchema.js";
 import { packageVersion } from "./packageVersion.js";
 import { MCP_URL_ENV, type PathEnv } from "./core/paths.js";
@@ -227,6 +228,11 @@ export interface McpConnector {
   ): Promise<OAuthLoginStart>;
 }
 
+/** The MCP's requests, its server's own CA trusted too. */
+function makeMcpFetch(url: URL): typeof fetch {
+  return withServerCa(fetch, process.env, url.toString());
+}
+
 async function realConnect(url: URL, transport: StreamableHTTPClientTransport, timeoutMs: number): Promise<Client> {
   const client = new Client(CLIENT_INFO, { capabilities: {} });
   await withTimeout(client.connect(transport), timeoutMs, `MCP connect (${url.toString()})`);
@@ -236,20 +242,24 @@ async function realConnect(url: URL, transport: StreamableHTTPClientTransport, t
 export const realMcpConnector: McpConnector = {
   async connectWithBearer(url, token, timeoutMs, headers = {}) {
     const transport = new StreamableHTTPClientTransport(url, {
-      requestInit: { headers: { ...headers, ...getBearerHeaders(token) } },
+      requestInit: { headers: { ...headers, ...getBearerHeaders(token) } }, fetch: makeMcpFetch(url),
     });
     return realConnect(url, transport, timeoutMs);
   },
 
   async connectWithOAuthProvider(url, provider, timeoutMs, headers = {}) {
-    const transport = new StreamableHTTPClientTransport(url, { authProvider: provider, requestInit: { headers } });
+    const transport = new StreamableHTTPClientTransport(url, {
+      authProvider: provider, requestInit: { headers }, fetch: makeMcpFetch(url),
+    });
     return realConnect(url, transport, timeoutMs);
   },
 
   async startOAuthLogin(url, provider, timeoutMs, headers = {}) {
     // The workspace limit rides the login's connection AND the one after the
     // code exchange, exactly as on the non-interactive path.
-    const transport = new StreamableHTTPClientTransport(url, { authProvider: provider, requestInit: { headers } });
+    const transport = new StreamableHTTPClientTransport(url, {
+      authProvider: provider, requestInit: { headers }, fetch: makeMcpFetch(url),
+    });
     try {
       const client = await realConnect(url, transport, timeoutMs);
       return { authorized: true, client };
@@ -262,7 +272,9 @@ export const realMcpConnector: McpConnector = {
         authorized: false,
         finishAuth: async (code: string) => {
           await withTimeout(transport.finishAuth(code), timeoutMs, "MCP token exchange");
-          const retryTransport = new StreamableHTTPClientTransport(url, { authProvider: provider, requestInit: { headers } });
+          const retryTransport = new StreamableHTTPClientTransport(url, {
+      authProvider: provider, requestInit: { headers }, fetch: makeMcpFetch(url),
+    });
           return realConnect(url, retryTransport, timeoutMs);
         },
       };
@@ -315,6 +327,7 @@ async function reconnectTransport(transport: McpTransport, deps: McpToolDeps): P
   const freshBearer = resolveMcpBearerToken(deps.env);
   // A token for another API (a context switched since) is not sent to this connection's MCP.
   if (!freshBearer || getBearerMcpUrl(deps.env, freshBearer.baseUrl)?.toString() !== transport.url) return null;
+  if (!mayUseBearerAt(freshBearer, new URL(transport.url), deps.env)) return null;
   try {
     transport.client = await deps.connector.connectWithBearer(
       new URL(transport.url),
@@ -418,7 +431,7 @@ function describeConnectFailure(err: unknown, credentialDescription: string): st
 export async function connectMcp(deps: McpBridgeDeps): Promise<{ transport: McpTransport } | { skipped: string }> {
   const bearer = resolveMcpBearerToken(deps.env);
   const saved = loadSavedLogin(deps.env, deps.storage);
-  let url = getLoginMcpUrl(deps.env, McpLogin.Saved, saved.serverUrl);
+  let url = getLoginMcpUrl(deps.env, McpLogin.Saved, saved.serverUrl, getSignedInApiUrl(deps.env));
 
   let client: McpClientLike;
   // This computer's workspace limit, read again on every (re)connect like the token.
@@ -431,6 +444,13 @@ export async function connectMcp(deps: McpBridgeDeps): Promise<{ transport: McpT
           `set ${MCP_URL_ENV} to its MCP address.`,
       };
     }
+    if (!mayUseBearerAt(bearer, bearerUrl, deps.env)) {
+      return {
+        skipped:
+          `the read token (${bearer.source}) is from your team's own Probe server, so it was not sent to ` +
+          `${bearerUrl.host} — ${SIGN_IN_HINT}.`,
+      };
+    }
     url = bearerUrl;
     try {
       client = await deps.connector.connectWithBearer(url, bearer.token, deps.timeouts.connectMs, workspaceLimitHeaders(deps.env));
@@ -438,13 +458,14 @@ export async function connectMcp(deps: McpBridgeDeps): Promise<{ transport: McpT
       return { skipped: describeConnectFailure(err, `bearer token (${bearer.source})`) };
     }
   } else {
+    if (!url) return { skipped: `your Probe server names no MCP — set ${MCP_URL_ENV} to its MCP address.` };
     const provider = new ProbeOAuthClientProvider({
       storage: deps.storage,
       env: deps.env,
       serverUrl: url,
       onAuthorizationUrl: (authUrl) => deps.announce(`Probe MCP re-authorization needed — open this URL:\n${authUrl}`, "warning"),
     });
-    if (!saved.hasTokens) {
+    if (!saved.hasTokens || !isLoginFor(saved.serverUrl, url)) {
       return {
         skipped:
           `no Probe MCP token found — run \`/probe-mcp-login\` to authenticate interactively, or ${SIGN_IN_HINT}.`,
@@ -536,7 +557,9 @@ export async function interactiveOAuthConnect(
 
   // A saved login keeps the MCP it was made on (its tokens are keyed to it); a new one goes to the new name.
   const saved = loadSavedLogin(deps.env, deps.storage);
-  const url = getLoginMcpUrl(deps.env, saved.hasTokens ? McpLogin.Saved : McpLogin.New, saved.serverUrl);
+  const url = getLoginMcpUrl(deps.env, saved.hasTokens ? McpLogin.Saved : McpLogin.New, saved.serverUrl,
+    getSignedInApiUrl(deps.env));
+  if (!url) return { status: "failed", message: fastPath.skipped };
   const provider = new ProbeOAuthClientProvider({
     storage: deps.storage,
     env: deps.env,

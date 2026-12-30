@@ -5,8 +5,8 @@
 Nothing reaches the job by itself. Give it three things:
 
 - **The package:** `probe-research>=0.990.0`, where the job runs.
-- **The run:** `PROBE_RUN_ID` and `PROBE_RUN_EPOCH`. Always send both: without the epoch, an old process can write into a newer attempt.
-- **The run's key:** `PROBE_TOKEN`. It can write to that one run only. There is no `PROBE_API_KEY`. Not on Probe's own server? Send `PROBE_BASE_URL` too.
+- **The run:** `PROBE_RUN_ID` and `PROBE_RUN_EPOCH`. Send both: without the epoch, an old process can write into a newer attempt.
+- **The run's key:** `PROBE_TOKEN`. It writes to that run only. There is no `PROBE_API_KEY`. Not on Probe's own server? Add `PROBE_BASE_URL` to every list below, and `PROBE_CA_BUNDLE` when `probe exec` or `probe.job_env()` sets it (your company's certificates, not a path).
 
 `probe exec --name 'TITLE' --job-token -- CMD` opens the run and sets all three for CMD, on this machine only. Pass them on:
 
@@ -67,14 +67,14 @@ In a Ray driver, call `ray.init()` before `probe.init()`. The launchers in `rl-f
 - Start the launcher with `probe exec --name 'TITLE' --detached-launcher -- python launch.py`. The job gets the run and its key, and all its pods join that run.
 - The job brings its own `PROBE_TOKEN` from a Secret? Call `probe.job_env(has_own_token=True)`. It is the only way when you are not under `probe exec`, or signed in with an SDK key. Outside `probe exec` it gives the project only, and each pod opens its own run.
 - `TypeError` on `has_own_token`: the launcher's Probe is older. Upgrade it, or call plain `probe.job_env()`: the same thing there.
-- With no project or no key it fails before anything is submitted. Fix that (`PROBE_PROJECT` sets the project); never catch the error. An older Probe submits without a key and may not say so: check that the job's settings have `PROBE_TOKEN`.
+- With no project or key it fails before submitting. Fix that (`PROBE_PROJECT` sets the project); never catch the error. An older Probe submits without a key and may not say so: check that the job's settings have `PROBE_TOKEN`.
 
 ## The team's own job tool
 
-When jobs start through a team tool (a submit command, a queue, a shared start script or image), put Probe in that tool and, if you may, commit it. Then every job records, whoever starts it.
+When jobs start through a team tool (a submit command, a queue, a shared start script or image), put Probe in that tool and, if you may, commit it. Then every job records.
 
 - Around each submit: `probe exec --name 'TITLE' --project SLUG --detached-launcher -- SUBMIT`. Always give both: a new run needs a name, and a teammate's shell has no project.
-- Put that submit's `PROBE_TOKEN`, `PROBE_RUN_ID` and `PROBE_RUN_EPOCH` in that one job's settings. Never in a shared secret, a file or a profile: the next job would write into the old run.
+- Put that submit's `PROBE_TOKEN`, `PROBE_RUN_ID` and `PROBE_RUN_EPOCH` in that one job's settings. Never in a shared secret, file or profile: the next job would write into the old run.
 - Runs that share a question: add `--experiment SLUG`, taken from that submit, never fixed in the tool. It must exist already. Naming it only in the script does nothing.
 - One run per job. Processes of one job share it. An array, or several seeds, need one run each.
 - First run `probe whoami`. If it fails, submit the plain way with `PROBE_MODE=disabled` and say so in one line.
@@ -87,10 +87,10 @@ When jobs start through a team tool (a submit command, a queue, a shared start s
 - Use the run's own key, from `probe exec --job-token` (a command that submits and returns, like `sbatch`, gets one without asking). It works until 30 days after the run's last sign of life, at most 365 days. A job that comes back later gets a new one: `probe run resume RUN --checkpoint none --print`.
 - That key stops working once the run is finished and everything is sent. Send files and numbers before `probe.finish()`, never from a timer or a script started later. An upload started before `finish()` may complete.
 - Never copy your Probe sign-in (`config.json`) to another machine or a secret. Every job would record as the researcher.
-- Only a job that opens runs of its own (a sweep controller, an array, a queue nobody is signed in to) needs an SDK key. The researcher runs this in their own terminal: `probe token create --name JOB --project SLUG --ttl 30d` (the job's length plus some room).
-  - Keep the key in the platform's secret store, with the `PROBE_PROJECT` and `PROBE_BASE_URL` lines it prints.
+- Only a job that opens runs of its own (a sweep controller, an array, a queue nobody is signed in to) needs an SDK key. The researcher runs this in their own terminal: `probe token create --name JOB --project SLUG --ttl 30d` (the job's length plus room).
+  - Keep the key in the platform's secret store, with every other line it prints.
   - The job calls `probe.init()` with no project.
-  - The key writes to that project only and reads what the researcher can read. It lasts 90 days unless you say otherwise, at most 365. It can't create an experiment.
+  - The key writes to that project only and reads what the researcher can. It lasts 90 days by default, at most 365. It can't create experiments.
   - `probe exec` under an SDK key gives the job that same key.
 - SDK key ran out mid-job? `probe token extend ID --ttl 30d` brings it back and queued numbers go out. If the job already ended, you or the researcher run `probe outbox retry --all --run RUN` on its machine. The Probe daemon can't.
 - Recording from the launcher after the job ends loses its curves, its logs and what it read. Say so before you offer it.
@@ -104,7 +104,7 @@ A process started outside `probe exec` can lose which chat it belongs to. A run 
 
 ## Which commit the job runs
 
-A copy without git (an image, an upload, an rsync) doesn't know its commit. Name it, after the push, with `git rev-parse HEAD`:
+A copy without git (an image, an upload, an rsync) doesn't know its commit. After the push, name it with `git rev-parse HEAD`:
 
 | Where | How |
 |---|---|

@@ -19,8 +19,9 @@ from dataclasses import dataclass
 from datetime import UTC
 from email.utils import parsedate_to_datetime
 from enum import StrEnum
+from pathlib import Path
 
-from tap import __version__
+from tap import __version__, server_ca
 
 DEFAULT_TIMEOUT_SECONDS = 30.0
 BACKOFF_BASE_SECONDS = 1.0
@@ -91,19 +92,28 @@ _CONTEXTS: dict = {}
 
 
 def tls_context() -> ssl.SSLContext:
-    """TLS trust from this environment's SSL_CERT_FILE / SSL_CERT_DIR (cached by
-    them): a recorder hosted by the Probe service has its session's environment
+    """TLS trust from this environment's SSL_CERT_FILE / SSL_CERT_DIR, else the public CAs and
+    the one saved for the person's own server (`tap.server_ca`), cached by them: a recorder hosted by the Probe service has its session's environment
     in `os.environ` only (per thread), never in the C environment OpenSSL reads.
     A context per call also builds the proxy handler from that environment."""
-    key = (os.environ.get("SSL_CERT_FILE") or None, os.environ.get("SSL_CERT_DIR") or None)
+    from tap.machine_slot import is_our_address
+
+    cas = server_ca.choose_server_cas(server_ca.load_saved_servers(os.environ, Path.home), os.environ, is_our_address)
+    key = (os.environ.get("SSL_CERT_FILE") or None, os.environ.get("SSL_CERT_DIR") or None, cas)
     context = _CONTEXTS.get(key)
     if context is None:
-        try:
-            context = ssl.create_default_context(cafile=key[0], capath=key[1])
-        except (OSError, ssl.SSLError, ValueError):
-            context = ssl.create_default_context()
+        context = _make_context(*key)
         _CONTEXTS[key] = context
     return context
+
+
+def _make_context(cafile: str | None, capath: str | None, cas: server_ca.ServerCas) -> ssl.SSLContext:
+    if cafile or capath:  # they name every CA, as in `probe.foundation.tls`
+        try:
+            return ssl.create_default_context(cafile=cafile, capath=capath)
+        except (OSError, ssl.SSLError, ValueError):
+            pass
+    return server_ca.make_trust(ssl.create_default_context, cas)
 
 
 class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
@@ -118,7 +128,11 @@ class _RefuseRedirect(urllib.request.HTTPRedirectHandler):
 
 def open_request(req: urllib.request.Request, *, timeout: float, context: ssl.SSLContext | None = None):
     """`urlopen(req, timeout=, context=)` that never follows a redirect: every tap request with a key goes
-    through here. A new opener per call, as `urlopen(context=...)` builds (its proxies from this environment)."""
+    through here, and none leaves with a self-hosted server's key for one of our addresses. A new opener per call, as `urlopen(context=...)` builds (its proxies from this environment)."""
+    from tap.machine_slot import can_send_key
+
+    if not can_send_key((req.get_header("Authorization") or "").removeprefix("Bearer "), req.full_url):
+        raise urllib.error.URLError("this key is a self-hosted Probe server's: not sent to Probe's own server")
     handlers: list = [_RefuseRedirect()]
     if context is not None:
         handlers.append(urllib.request.HTTPSHandler(context=context))

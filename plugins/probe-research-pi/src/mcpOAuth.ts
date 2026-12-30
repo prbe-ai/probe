@@ -53,6 +53,8 @@ import { dirname } from "node:path";
 import type { OAuthClientInformationFull, OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 
+import { isOurAddress } from "./core/machineSlot.js";
+import { HOSTED_MCP_URLS } from "./core/mcpServer.js";
 import { mcpOAuthStateFile, type PathEnv } from "./core/paths.js";
 
 /**
@@ -110,6 +112,12 @@ export function loadSavedLogin(env: PathEnv, storage: OAuthStorageDeps): { hasTo
   return { hasTokens: Boolean(state.tokens), serverUrl: typeof state.serverUrl === "string" ? state.serverUrl : undefined };
 }
 
+/** May a login saved for `savedUrl` (absent: one of ours, made before the address was saved) be used at `url`? Never
+ * one of ours at a self-hosted server, nor the other way. */
+export function isLoginFor(savedUrl: string | undefined, url: URL | undefined): boolean {
+  return !url || isOurAddress(savedUrl ?? HOSTED_MCP_URLS[0]) === isOurAddress(url.toString());
+}
+
 export interface ProbeOAuthClientProviderDeps {
   storage: OAuthStorageDeps;
   env: PathEnv;
@@ -156,21 +164,29 @@ export class ProbeOAuthClientProvider implements OAuthClientProvider {
   }
 
   clientInformation(): OAuthClientInformationMixed | undefined {
-    return readState(this.path, this.deps.storage).clientInformation;
+    return this.readOwnState().clientInformation;
   }
 
   saveClientInformation(clientInformation: OAuthClientInformationFull): void {
-    const state = readState(this.path, this.deps.storage);
+    const state = this.readOwnState();
     state.clientInformation = clientInformation;
+    // A self-hosted server's registration says whose it is at once; one of ours says so with its tokens, as before.
+    if (this.deps.serverUrl && !isOurAddress(this.deps.serverUrl.toString())) state.serverUrl = this.deps.serverUrl.toString();
     writeState(this.path, state, this.deps.storage);
   }
 
   tokens(): OAuthTokens | undefined {
-    return readState(this.path, this.deps.storage).tokens;
+    return this.readOwnState().tokens;
+  }
+
+  /** The saved login when it is this connection's; {} for one made on the other side of ours and a self-hosted server. */
+  private readOwnState(): StoredOAuthState {
+    const state = readState(this.path, this.deps.storage);
+    return isLoginFor(state.serverUrl, this.deps.serverUrl) ? state : {};
   }
 
   saveTokens(tokens: OAuthTokens): void {
-    const state = readState(this.path, this.deps.storage);
+    const state = this.readOwnState();
     state.tokens = tokens;
     if (this.deps.serverUrl) state.serverUrl = this.deps.serverUrl.toString();
     writeState(this.path, state, this.deps.storage);

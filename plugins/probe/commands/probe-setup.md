@@ -4,10 +4,10 @@ description: Set up Probe on this computer from this chat - sign in, connect the
 
 # Set up Probe
 
-Fetch https://platform.prbe.ai/install.md and follow it. It signs the person in (one
-browser approval), installs the CLI, sets Probe up in this computer's coding agents and
-offers to bring in past work. On a computer already set up it opens the menu instead:
-repair, switch Full / Runs only, settings, account, past work, update, uninstall.
+Fetch https://platform.prbe.ai/install.md (your team's own Probe server: `/install.md` on its
+dashboard) and follow it. It signs the person in (one browser approval), installs the CLI, sets
+Probe up in this computer's coding agents and offers to bring in past work. Already
+set up, it opens the menu: repair, settings, account, past work, update, uninstall.
 
 Run every command yourself, in this chat, and spell it `npx -y probe-research@latest …` (`probe`
 may not be on PATH yet). Never hand the person a command to type: they answer your
@@ -49,7 +49,7 @@ npx -y probe-research@latest sign-in --wait --json        # headers helper reads
 
 Use it when the MCP has to be wired by hand:
 
-- **Hosted HTTP:** add to the MCP config (`~/.claude.json` or a project
+- **HTTP:** add to the MCP config (`~/.claude.json` or a project
   `.mcp.json`):
   `{"mcpServers": {"probe": {"type": "http",
   "url": "https://mcp.prbe.ai/mcp",

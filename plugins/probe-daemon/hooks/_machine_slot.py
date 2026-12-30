@@ -1,4 +1,4 @@
-"""Which keys in a Probe config this computer may read (F1 D22, D30): the reader rules and the shared-home test.
+"""Which keys in a Probe config this computer may read (F1 D22, D30), and which server each may go to.
 
 STDLIB ONLY and no `probe` imports: the tap, the hooks, pi and the launcher copy this file (PR4, parity tests).
 Rules and the honest limit: DESIGN.md in this folder.
@@ -6,12 +6,14 @@ Rules and the honest limit: DESIGN.md in this folder.
 
 from __future__ import annotations
 
+import base64
 import enum
 import hashlib
 import json
 import os
 import re
 import stat
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -27,6 +29,22 @@ PERSON_MCP_TOKEN_KEY = "mcp_token_person"
 #: Probe's own server under every name (`settings.hosted.HOSTED_API_URLS`, restated: no `probe` imports here). The
 #: first is a context's server when it names none.
 HOSTED_SERVERS = ("https://api.prbe.ai", "https://api.research.prbe.ai", "https://api.platform.prbe.ai")
+#: How a key minted by a self-hosted server ends, after its hex. "-" ends the word every secret scrubber matches, so
+#: each still hides the whole secret (DESIGN.md, "A key goes home").
+SELF_HOSTED_TAG = "-selfhosted"
+_RUN_TOKEN_PREFIX = "probe_run_"
+#: Every context field that holds a key a request can carry.
+KEY_FIELDS = (TOKEN_KEY, MCP_TOKEN_KEY, "service_token", "ingest_token", "companion_token")
+#: What each self-hosted server said it is, beside the machine id (`sdk/settings/deployment`, which writes it).
+DEPLOYMENTS_FILENAME = "deployments.json"
+#: The document's `operator` for one (`contracts/probe_contracts/deployment` `Operator`).
+SELF_HOSTED_OPERATOR = "self_hosted"
+#: 16 servers' answers, 64 KiB at most each.
+_MAX_DEPLOYMENTS_BYTES = 2 * 1024 * 1024
+#: Our domains: a self-hosted key goes to no host of theirs.
+_OUR_DOMAINS = ("prbe.ai", "useprobe.ai")
+#: The dots a sender reads as "." (UTS #46): `api。prbe。ai` is sent to `api.prbe.ai`.
+_UNICODE_DOTS = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
 #: What a slot holds: the key and the records tied to that one key. Everything else in a context is shared.
 SLOT_FIELDS = (
     TOKEN_KEY,
@@ -144,6 +162,70 @@ def is_same_server(first: str | None, second: str | None) -> bool:
     return first == second or (first in HOSTED_SERVERS and second in HOSTED_SERVERS)
 
 
+def is_our_address(url: object) -> bool:
+    """Is `url` on one of our own hosts, whatever its scheme, port, path or spelling? Only ever refuses a key; to
+    send one, `settings.hosted.is_hosted_api` is the strict test."""
+    from urllib.parse import urlsplit
+
+    if not isinstance(url, str) or not url.strip():
+        return False
+    text = url.strip()
+    try:
+        host = urlsplit(text if "://" in text else "//" + text).hostname or ""
+    except ValueError:
+        return False
+    host = unicodedata.normalize("NFKC", host).translate(_UNICODE_DOTS).lower().rstrip(".")
+    return any(host == domain or host.endswith("." + domain) for domain in _OUR_DOMAINS)
+
+
+def is_self_hosted_key(key: object) -> bool:
+    """Did a self-hosted server mint `key`: by its tag, or for a run's own key by the server it names (`iss`)?"""
+    if not isinstance(key, str):
+        return False
+    key = key.strip()
+    if key.startswith(_RUN_TOKEN_PREFIX):
+        issuer = _get_run_token_issuer(key)
+        return "://" in issuer and not is_our_address(issuer)
+    return key.endswith(SELF_HOSTED_TAG)
+
+
+def is_known_self_hosted(server: object) -> bool:
+    """Did `server` say it is self-hosted when a command last asked it? No request. False for ours, for a proxy before
+    ours, and for one never asked."""
+    if not isinstance(server, str) or not server.strip() or is_our_address(server):
+        return False
+    try:
+        path = _load_device_identity().get_device_file(Path.home()).parent / DEPLOYMENTS_FILENAME
+        servers = _read_device_file(path, _MAX_DEPLOYMENTS_BYTES).get("servers")
+        document = servers[normalize_server(server)]["document"]
+        return document["operator"] == SELF_HOSTED_OPERATOR
+    except (OSError, RuntimeError, ImportError, KeyError, TypeError):
+        return False
+
+
+def can_send_key(key: object, server: object, context: Mapping | None = None) -> bool:
+    """May `key` go to `server`? Only a self-hosted key to one of our addresses may not: one that says so itself, or
+    one saved in `context` for a server that said it is self-hosted. A hosted key goes wherever the person typed, and
+    one saved beside a proxy's address still goes to ours."""
+    if not isinstance(key, str) or not key.strip() or not is_our_address(server):
+        return True
+    if is_self_hosted_key(key):
+        return False
+    home = (context or {}).get(BASE_URL_KEY)
+    if not isinstance(home, str) or not home.strip() or is_our_address(home):
+        return True
+    saved = [value.strip() for value in map((context or {}).get, KEY_FIELDS) if isinstance(value, str)]
+    return key.strip() not in saved or not is_known_self_hosted(home)
+
+
+def drop_foreign_keys(context: Mapping, server: object = None) -> dict:
+    """The context without the keys that may not go to `server` (default: its own address, ours when it names none)."""
+    home = context.get(BASE_URL_KEY)
+    server = server or (home if isinstance(home, str) and home.strip() else HOSTED_SERVERS[0])
+    return {key: value for key, value in context.items()
+            if key not in KEY_FIELDS or can_send_key(value, server, context)}
+
+
 def has_other_machine_key(context: Mapping, device_id: str | None) -> bool:
     """Does the context hold a key this computer does not read (another computer's slot or top-level key)?"""
     machines = context.get(MACHINES_KEY)
@@ -173,6 +255,19 @@ def is_shared_home(device_file: Path, device_id: str | None) -> bool:
     return False
 
 
+def _get_run_token_issuer(token: str) -> str:
+    """The server a run's own key says it is from (its `iss`), "" when it says none. Read, never trusted to grant."""
+    parts = token[len(_RUN_TOKEN_PREFIX):].split(".")
+    if len(parts) != 3:
+        return ""
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (ValueError, RecursionError):
+        return ""
+    issuer = claims.get("iss") if isinstance(claims, dict) else None
+    return issuer if isinstance(issuer, str) else ""
+
+
 def _get_fingerprint(token: str) -> str:
     return hashlib.sha256(token.strip().encode("utf-8")).hexdigest()[:_FINGERPRINT_HEX_LEN]
 
@@ -199,7 +294,25 @@ def _list_device_files(device_file: Path) -> list[Path]:
     return found
 
 
-def _read_device_file(path: Path) -> dict:
+def _load_device_identity():
+    """`device_identity.py` beside this file: `_device_identity.py`, loaded by explicit path, beside the hooks' copy."""
+    try:
+        from . import device_identity
+    except ImportError:
+        import importlib.util
+        import sys
+
+        name = "_probe_hooks._device_identity"
+        if name in sys.modules:
+            return sys.modules[name]
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name("_device_identity.py"))
+        device_identity = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(device_identity)
+        sys.modules[name] = device_identity
+    return device_identity
+
+
+def _read_device_file(path: Path, max_bytes: int = _MAX_DEVICE_FILE_BYTES) -> dict:
     """One device file as a dict, `{}` for anything else: no symlinks, regular files only, bounded read."""
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
@@ -208,7 +321,7 @@ def _read_device_file(path: Path) -> dict:
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             return {}
-        raw = os.read(fd, _MAX_DEVICE_FILE_BYTES)
+        raw = os.read(fd, max_bytes)
     except OSError:
         return {}
     finally:

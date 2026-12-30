@@ -6,7 +6,12 @@
  * and the Python rule on one fixture table.
  */
 
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { getDeviceFile } from "./deviceIdentity.js";
 import { getTokenFingerprint, MACHINE_TOKEN_KIND, TOKEN_KIND_KEY, TOKEN_SHA256_KEY } from "./machineKey.js";
+import type { PathEnv } from "./paths.js";
 
 /** Context key: `{<device_instance_id>: {<SLOT_FIELDS>}}`, one key slot per computer on a shared home. */
 export const MACHINES_KEY = "machines";
@@ -24,6 +29,20 @@ export const SLOT_FIELDS = [
   "machine_key_restart",
   "identity",
 ] as const;
+
+/** How a self-hosted server's key ends, and a run's own key starts (`machine_slot.SELF_HOSTED_TAG`). */
+export const SELF_HOSTED_TAG = "-selfhosted";
+const RUN_TOKEN_PREFIX = "probe_run_";
+/** Every context field that holds a key a request can carry. */
+export const KEY_FIELDS = [TOKEN_KEY, "mcp_token", "service_token", "ingest_token", "companion_token"] as const;
+/** Our domains: a self-hosted key goes to no host of theirs. */
+export const OUR_DOMAINS = ["prbe.ai", "useprobe.ai"] as const;
+/** What each self-hosted server said it is, beside the machine id (`sdk/settings/deployment`, which writes it). */
+export const DEPLOYMENTS_FILENAME = "deployments.json";
+/** The document's `operator` for one (`contracts/probe_contracts/deployment` `Operator`). */
+const SELF_HOSTED_OPERATOR = "self_hosted";
+/** The API a context that names none uses. */
+const HOSTED_SERVER = "https://api.prbe.ai";
 
 /** Where this computer's key sits in one context. */
 export const KeyPlace = {
@@ -98,4 +117,89 @@ export function hasOtherMachineKey(context: Context, deviceId: string | null): b
  * computer reads the context as it is and no machine id need be read. */
 export function hasMachineSlots(context: Context): boolean {
   return MACHINES_KEY in context || TOKEN_DEVICE_KEY in context;
+}
+
+/** Is `url` on one of our own hosts, whatever its scheme, port, path or spelling? Only ever refuses a key. */
+export function isOurAddress(url: unknown): boolean {
+  if (typeof url !== "string" || !url.trim()) return false;
+  const text = url.trim();
+  try {
+    const host = new URL(text.includes("://") ? text : `http://${text}`).hostname.toLowerCase().replace(/\.+$/, "");
+    return OUR_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  } catch {
+    return false;
+  }
+}
+
+/** The server a run's own key says it is from (its `iss`), "" when it says none. */
+function getRunTokenIssuer(token: string): string {
+  const parts = token.slice(RUN_TOKEN_PREFIX.length).split(".");
+  if (parts.length !== 3) return "";
+  try {
+    const claims: unknown = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
+    return isObject(claims) && typeof claims.iss === "string" ? claims.iss : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Did a self-hosted server mint `key`: by its tag, or for a run's own key by the server it names? */
+export function isSelfHostedKey(key: unknown): boolean {
+  if (typeof key !== "string") return false;
+  const text = key.trim();
+  if (!text.startsWith(RUN_TOKEN_PREFIX)) return text.endsWith(SELF_HOSTED_TAG);
+  const issuer = getRunTokenIssuer(text);
+  return issuer.includes("://") && !isOurAddress(issuer);
+}
+
+/** One spelling per server: `machine_slot.normalize_server` (scheme and host lower case, no trailing slash). */
+export function getServerKey(url: string): string {
+  const parts = /^([A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*)(.*)$/.exec(url.trim().replace(/\/+$/, ""));
+  if (!parts) return url.trim();
+  const root = parts[1].toLowerCase();
+  return (root.startsWith("https:") ? root.replace(/:443$/, "") : root) + parts[2];
+}
+
+/** What the server at `url` last said of itself, as the CLI saved it (`GET /v1/deployment`); `{}` when never asked. */
+export function loadServerDocument(env: PathEnv, url: string): Context {
+  try {
+    const data: unknown = JSON.parse(readFileSync(join(dirname(getDeviceFile(env)), DEPLOYMENTS_FILENAME), "utf-8"));
+    const servers = isObject(data) && isObject(data.servers) ? data.servers : {};
+    const entry = servers[getServerKey(url)];
+    return isObject(entry) && isObject(entry.document) ? entry.document : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Did `server` say it is self-hosted when a command last asked it? No request. False for ours, for a proxy before
+ * ours, and for one never asked. */
+export function isKnownSelfHosted(server: unknown, env: PathEnv): boolean {
+  if (typeof server !== "string" || !server.trim() || isOurAddress(server)) return false;
+  return loadServerDocument(env, server).operator === SELF_HOSTED_OPERATOR;
+}
+
+/** May `key` go to `server`? Only a self-hosted key to one of our addresses may not: one that says so itself, or one
+ * saved in `context` for a server that said it is self-hosted. A hosted key goes wherever the person typed, and one
+ * saved beside a proxy's address still goes to ours. */
+export function canSendKey(key: unknown, server: unknown, context: Context | null = null,
+  env: PathEnv = process.env): boolean {
+  if (typeof key !== "string" || !key.trim() || !isOurAddress(server)) return true;
+  if (isSelfHostedKey(key)) return false;
+  const home = context?.base_url;
+  if (typeof home !== "string" || !home.trim() || isOurAddress(home)) return true;
+  const isSaved = KEY_FIELDS.some((field) => {
+    const saved = context?.[field];
+    return typeof saved === "string" && saved.trim() === key.trim();
+  });
+  return !isSaved || !isKnownSelfHosted(home, env);
+}
+
+/** The context without the keys that may not go to `server` (default: its own address, ours when it names none). */
+export function dropForeignKeys(context: Context, server?: string, env: PathEnv = process.env): Context {
+  const home = context.base_url;
+  const target = server || (typeof home === "string" && home.trim() ? home : HOSTED_SERVER);
+  const kept = { ...context };
+  for (const field of KEY_FIELDS) if (field in kept && !canSendKey(kept[field], target, context, env)) delete kept[field];
+  return kept;
 }
