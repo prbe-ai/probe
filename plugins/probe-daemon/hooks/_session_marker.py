@@ -8015,14 +8015,15 @@ def _skill_body(text: str) -> str:
     return text.strip()
 
 
-def inline_skills_text(root: "str | Path") -> str:
+def inline_skills_text(root: "str | Path", render: "Callable[[Path], str] | None" = None) -> str:
     """The skills in INLINE_SKILL_FILES under `root`, as the daemon's loader
     joins them (`bite.skills_text`); "" when none can be read."""
     out = []
     for name in INLINE_SKILL_FILES:
         try:
-            text = (Path(root) / name).read_text(encoding="utf-8")
-        except OSError:
+            path = Path(root) / name
+            text = render(path.parent) if render else path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
             continue
         out.append(f"# Skill: {name.split('/', 1)[0]}\n\n{_skill_body(text)}")
     return "\n\n".join(out)
@@ -8045,12 +8046,28 @@ def split_parts(text: str, limit: int = INLINE_SKILLS_PART_CHARS) -> "list[str]"
     return parts
 
 
-def next_inline_skills_part(session_id: str, root: "str | Path") -> "str | None":
+def _get_recording_since(session_id: str, is_agent_profile: bool) -> "float | int | None":
+    """A real recording stretch only. Agent-profile on has a state file but no inline marker."""
+    if not valid_session_id(session_id) or is_read_only_seat() or session_state(session_id) != STATE_FULL:
+        return None
+    marker = _open_marker(session_id, STATE_FULL)
+    if marker is not None:
+        return marker["since"]
+    if is_agent_profile and session_profile(session_id) != RECORDER_DAEMON:
+        try:
+            return state_path(session_id).stat().st_mtime_ns
+        except OSError:
+            pass
+    return None
+
+
+def next_inline_skills_part(session_id: str, root: "str | Path", *, is_agent_profile: bool = False,
+                            render: "Callable[[Path], str] | None" = None) -> "str | None":
     """The next part of the skills for a full inline session (`is_inline`, not
     read-only), wrapped in INLINE_SKILLS_PART, and marked sent; None when every
     part went or there is none."""
-    marker = _open_marker(session_id)
-    if marker is None or marker.get("mode", STATE_FULL) != STATE_FULL:
+    since = _get_recording_since(session_id, is_agent_profile)
+    if since is None:
         return None
     path = _inline_skills_path(session_id)
     # Locked: parallel tool calls each run this hook, and both reading part 2
@@ -8060,18 +8077,22 @@ def next_inline_skills_part(session_id: str, root: "str | Path") -> "str | None"
             sent = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             sent = {}
-        if not (isinstance(sent, dict) and sent.get("since") == marker["since"]):
+        if not (isinstance(sent, dict) and sent.get("since") == since):
             sent = {}
         index, total = sent.get("next"), sent.get("of")
         index = index if isinstance(index, int) and not isinstance(index, bool) and index >= 0 else 0
         if isinstance(total, int) and index >= total:
             return None  # all sent: the skill files are not read again
-        parts = split_parts(inline_skills_text(root))
+        parts = split_parts(inline_skills_text(root, render))
         if index >= len(parts):
             return None
-        if not _publish_atomically(path, json.dumps({"since": marker["since"], "next": index + 1,
+        if not _publish_atomically(path, json.dumps({"since": since, "next": index + 1,
                                                      "of": len(parts)}) + "\n"):
             return None
+    return format_inline_skills_part(parts, index)
+
+
+def format_inline_skills_part(parts: "list[str]", index: int) -> str:
     more = ", the rest comes with your next steps" if index + 1 < len(parts) else ""
     return INLINE_SKILLS_PART.format(n=index + 1, of=len(parts), more=more, text=parts[index].strip("\n"))
 

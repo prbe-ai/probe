@@ -1311,6 +1311,10 @@ def _final(obj: dict) -> NoReturn:
         if context:
             obj["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": "\n\n".join(context)}
         _emit(obj)
+    if os.environ.get(SESSION_SOURCE_ENV) in (COMPACT_SOURCE, RESUME_SOURCE) and os.environ.get(HOOK_EVENT_ENV) != PRECOMPACT:
+        sid = os.environ.get(SESSION_ID_ENV) or ""
+        if _session_marker.valid_session_id(sid):
+            _session_marker.forget_inline_shown(sid)
     said = [c for c in (_start_context(), _manual_reminder(), *notices.agent_lines, *lowered_agent, _old_probe_line(),
                         _directive_line()) if c]
     for ctx in (*said, _owed_rules(said)):

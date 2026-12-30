@@ -15,15 +15,15 @@ For code that opens no run of its own, `probe exec` opens one. Skip `run start`.
 
 ## Kanban
 
-Act unprompted unless declined. Check at project start, switch or resume. One thread per question (`threads.md`).
+Act unprompted unless declined. First: `probe thread list --project P`. Reuse matches (`threads.md`).
 
-- File even in passing: `problem` for reproducible weaknesses regardless of cause, `idea` for concrete proposed changes, `question` for other unexplained results. Unassigned unless asked. Link affected runs: `--link run:RUN`.
-- Skip routine steps and reruns, setup trouble, decisions, speculation and questions answered on the spot. `--description`: next step. No invented steps.
-- Open for later. Investigation starts or resumes? Move now: `probe thread set THREAD --status in_progress --version N`.
-- Log each try, even failures without runs: `probe thread attempt THREAD --text 'ACTION AND RESULT'`. Discuss in comments.
-- Stay active while anyone or any job continues. Deferral isn't a pause. Explicit pause only: `probe thread comment` the next step, then return to Open.
-- Resolve only with an answer. Null results count. Job completion and disputed results don't. Reopen overturned answers, explain why.
-- Recheck at handoff/wrap-up. Skip repeats.
+- Even in passing: `probe thread add --project P --kind KIND --title 'TITLE' --description 'NEXT STEP'`. Assign only if asked. `probe run list --project P`. Link affected runs: `--link run:RUN`.
+- Repeatable weakness? Always `problem`, even if unexplained. Concrete proposal: `idea`. Other unknown: `question`. Skip routine steps and reruns, setup, decisions, guesses and immediate answers.
+- Starting or resuming? `probe thread set THREAD --status in_progress --version N`.
+- Log each try, even failures without runs: `probe thread attempt THREAD --text 'ACTION AND RESULT'`. Comment to discuss.
+- Stay active while work or jobs continue. Explicit pause only: `probe thread comment` the next step, then return to Open.
+- Resolve only with an answer: `probe thread resolve THREAD --result 'ANSWER' --version N`. Proven causes and nulls count. Job completion and disputes don't. Reopen overturned answers and explain.
+- Recheck at handoff. No invented follow-ups.
 
 ## Every write
 
