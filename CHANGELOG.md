@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1046.0
+
+- **With a read-only seat, `probe doctor`, `probe status` and the setup menu say that nothing is recorded.** They said
+  "capturing", or that transcripts were "on". They now say "not recording: your seat is read-only", and `probe status`
+  names the seat. A chat that has its own transcript key is still recorded, and still says so.
+
 ## 0.1045.0
 
 - **`probe trial drain` finishes a killed Harbor job whose run reached Probe later.** A job that started before its run was in Probe
