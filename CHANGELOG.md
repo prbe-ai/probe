@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1053.0
+
+- **An ask about saved chats comes back sooner, from all of each chat.** When the daemon's reader hands a helper a task that names saved chats by id, each chat is read whole, in parallel pieces, instead of a page at a time. The answer says what was read ("read whole: 3 chats, 14 pieces; anything else the task named was NOT looked up"). A task that names another id, costs more than one helper may spend, or finds nothing this way runs the helper as before.
+- **`probe ask` spends less time looking things up.** Lookups in one command that don't depend on each other now run at once (at most 8), a
+  simple loop over ids (`for r in a b c; do probe run get $r; done`) runs instead of being refused, and so do several `probe daemon task`
+  blocks in one command. A `grep -o` with a long repeat (`.\{0,1800\}`) on a very long line takes a second or two instead of timing out, unless that could change its answer.
+- **Switching Probe off stops a running `probe daemon task` at once.** It looks nothing more up, and nothing more it found goes to the model.
+- **Resolving a thread leaves its text alone unless you supply it.** Use `probe thread resolve THREAD --version N --result ANSWER --context TEXT` to include context. Attempts stay in Activity.
+
 ## 0.1052.0
 
 - **Searching a chat or a file takes several words at once.** `grep` with `a|b|c` (entity view `transcript` or `content`) found only
