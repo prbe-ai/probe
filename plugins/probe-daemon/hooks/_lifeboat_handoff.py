@@ -116,6 +116,9 @@ LEASE_BREAK_S, can be overtaken; two Macs (no boot id) with one pid and start se
 An older copy (HANDOFF_VERSION 7 or below) never reads the lease: it takes the flock alone, as before.
 Since HANDOFF_VERSION 9 "since this boot began" is read from the kernel's boot clock (`CLOCK_BOOTTIME`),
 not `/proc/uptime`, which Sysbox and LXCFS containers fill with their own, shorter uptime. Files are as in v8.
+Since HANDOFF_VERSION 10 a self-hosted server can say "run exactly this" (`cli.pinned`, beside `operator: self_hosted`): the pinned release replaces any
+other, an older one too (`is_wanted`), and a computer on such a server never asks PyPI what is newest. `state.json`'s
+`last_manifest` also says where its answer was read (`source`).
 
 Versions: releases are plain X.Y.Z[.N]; anything else is never newer, and a
 generation folder's name (`0.2.0+g2`) is no release: an env's version is read
@@ -153,7 +156,7 @@ try:
 except ImportError:  # Windows: no side-by-side installs there (`installs.usable`)
     fcntl = None  # type: ignore[assignment]
 
-HANDOFF_VERSION = 9
+HANDOFF_VERSION = 10
 
 DIST = "probe-research"
 #: The compiled CLI `[all]` pins (`probe-research-cli==X`, the split release 0.370.0 on).
@@ -208,6 +211,8 @@ REBUILDS_NAME = "rebuilds.json"
 REBUILD_HOLD_S = 24 * 3600
 DEFAULT_BASE_URL = "https://api.research.prbe.ai"
 MANIFEST_PATH = "/v1/client-version"
+#: The manifest's `operator` on a customer's own server: only that one's `cli.pinned` counts.
+SELF_HOSTED = "self_hosted"
 PYPI_URL = "https://pypi.org/pypi/probe-research/json"
 
 #: Every network read: the manifest, PyPI.
@@ -316,7 +321,7 @@ class Result:
     BUSY = "busy"  # another live updater holds the install lock
     NO_TARGET = "no_target"  # neither the manifest nor PyPI answered
     UNKNOWN_ACTIVE = "unknown_active"  # the active version could not be read
-    CURRENT = "current"  # the newest release is not newer than the active one
+    CURRENT = "current"  # the active one is the release to run (`is_wanted`)
     REJECTED = "rejected"  # the newest release was switched back from < 24 h ago
     INSTALL_FAILED = "install_failed"
     #: Installed, but its import check could not run (a timeout, a kill): kept, tried next time.
@@ -330,6 +335,14 @@ class Result:
     HELD = "held"
     #: A rescue's only release is older than ADOPT_SINCE: it could take no update over.
     TOO_OLD = "too_old"
+
+
+class Source:
+    """Where `latest_release` read its answer."""
+
+    MANIFEST = "manifest"
+    PINNED = "pinned"  # the server's people run exactly this one
+    PYPI = "pypi"
 
 
 class Act:
@@ -411,6 +424,20 @@ def newer(candidate: object, base: object) -> bool:
     """Is `candidate` a release strictly newer than `base`? Either one not a plain release: no."""
     a, b = release(candidate), release(base)
     return bool(a and b and a > b)
+
+
+def is_wanted(target: object, active: object, source: str | None = None) -> bool:
+    """Is `target` to replace `active`: a newer release, or, `PINNED`, any other one that can take an update over?"""
+    if source != Source.PINNED:
+        return newer(target, active)
+    return bool(release(target) and release(active)) and release(target) != release(active) and takes_over(target)
+
+
+def find_target(record: dict, latest: object, active: object, source: str | None = None) -> str | None:
+    """What an update installs: `latest` when it is wanted, or a newer release this machine already holds part of."""
+    if not is_wanted(latest, active, source):
+        return None
+    return latest if source == Source.PINNED else find_kept_target(record, latest, active) or latest
 
 
 def generation_of(name: object) -> tuple[str, int] | None:
@@ -761,10 +788,10 @@ def rejected_recently(record: dict, version: str, at: float | None = None) -> bo
 
 
 def rescue_version(latest: object, active: object, record: dict, at: float | None = None,
-                   held: object = (), absent=None, newest=None) -> str | None:
+                   held: object = (), absent=None, newest=None, source: str | None = None) -> str | None:
     """What a broken active env is rebuilt as: the newest release when it is
-    newer than the active one (or the active one's version cannot be read),
-    else the active version. Passed over: a version rejected < 24 h ago, one
+    newer than the active one (or the active one's version cannot be read; a
+    `PINNED` one always), else the active version. Passed over: a version rejected < 24 h ago, one
     `held` (a fresh rebuild of it did not start: `held_rebuilds`), and one
     that cannot take an update over (older than ADOPT_SINCE: its exec could
     not adopt). None: no release to rebuild (`no_rebuild` says why).
@@ -773,7 +800,7 @@ def rescue_version(latest: object, active: object, record: dict, at: float | Non
     keeps the newest 30), passed over too; when the active version is, `newest()`
     (the index's releases, newest first) gives the newest release not passed over and
     not newer than `latest` (one on the index the manifest has not rolled out yet)."""
-    picks = _rescue_picks(latest, active)
+    picks = _rescue_picks(latest, active, source)
     for pick in picks:
         if not takes_over(pick) or pick in held or rejected_recently(record, pick, at):
             continue
@@ -798,22 +825,23 @@ def fetch_index_releases(env: dict) -> list:
     return sorted(found, key=release, reverse=True)
 
 
-def _rescue_picks(latest: object, active: object) -> list:
+def _rescue_picks(latest: object, active: object, source: str | None = None) -> list:
     picks = []
-    if release(latest) and (release(active) is None or newer(latest, active)):
+    if release(latest) and (release(active) is None or is_wanted(latest, active, source)):
         picks.append(latest)
     if release(active):
         picks.append(active)
     return picks
 
 
-def no_rebuild(latest: object, active: object, record: dict, held: dict, at: float | None = None) -> dict:
+def no_rebuild(latest: object, active: object, record: dict, held: dict, at: float | None = None,
+               source: str | None = None) -> dict:
     """Why `rescue_version` found nothing, as `{"result", "detail"}`, each
     release it passed over named with its own reason: no release at all
     (`no_target`); one held after a rebuild that did not start (`held`, until
     when); one rejected < 24 h ago (`rejected`); one older than ADOPT_SINCE
     (`too_old`). The first of these that applies is the result."""
-    picks = _rescue_picks(latest, active)
+    picks = _rescue_picks(latest, active, source)
     if not picks:
         return {"result": Result.NO_TARGET, "detail": "no release to rebuild it as"}
     found = []
@@ -977,20 +1005,25 @@ def fetch_json(url: str, env: dict, *, timeout: float = HTTP_TIMEOUT_S) -> dict 
     return None
 
 
-def latest_release(base_url: str | None, env: dict) -> tuple[str | None, str]:
-    """`(newest CLI release, where it was read)`: the manifest's `cli.latest`,
-    else PyPI's `info.version`; `(None, "")` when neither answered with a release."""
+def latest_release(base_url: str | None, env: dict, *, is_self_hosted: bool = False) -> tuple[str | None, str]:
+    """`(the CLI release to run, its Source)`: the manifest's `cli.pinned` when it says it is a self-hosted server's, else its
+    `cli.latest`, else PyPI's `info.version`; `(None, "")` when neither answered with a release. PyPI is never asked for a self-hosted server's
+    people: its newest is not theirs."""
     base = (base_url or DEFAULT_BASE_URL).rstrip("/")
     manifest = fetch_json(base + MANIFEST_PATH, env)
     cli = manifest.get("cli") if isinstance(manifest, dict) else None
-    latest = cli.get("latest") if isinstance(cli, dict) else None
-    if release(latest):
-        return latest, "manifest"
+    cli = cli if isinstance(cli, dict) else {}
+    if manifest and manifest.get("operator") == SELF_HOSTED and release(cli.get("pinned")):
+        return cli["pinned"], Source.PINNED
+    if release(cli.get("latest")):
+        return cli["latest"], Source.MANIFEST
+    if is_self_hosted:
+        return None, ""
     pypi = fetch_json(os.environ.get(PYPI_URL_ENV) or PYPI_URL, env)
     info = pypi.get("info") if isinstance(pypi, dict) else None
     latest = info.get("version") if isinstance(info, dict) else None
     if release(latest):
-        return latest, "pypi"
+        return latest, Source.PYPI
     return None, ""
 
 
@@ -1976,6 +2009,11 @@ def _child_env(cfg: dict) -> dict:
     return env
 
 
+def _is_self_hosted(record: dict) -> bool:
+    """Did this computer's server say it is a customer's own (env.json, `lifeboat.write_env`)?"""
+    return record.get("is_self_hosted") is True
+
+
 def _install_inputs(cfg: dict, given: dict | None) -> dict:
     """extras, `--with` packages, the Python request, the fallback Python and
     uv: the caller's, else env.json's (one an older release wrote has no
@@ -2239,7 +2277,7 @@ def stage1(
         if why:
             return {"result": Result.UNINSTALLING, "detail": why}
         active = layout.active_version() or current
-        latest, source = latest_release(base_url or cfg.get("base_url"), env)
+        latest, source = latest_release(base_url or cfg.get("base_url"), env, is_self_hosted=_is_self_hosted(cfg))
         answer = {"latest": latest, "active": active, "source": source}
         handing = _Handing(layout, cfg, env, install_inputs, fd, trigger, active, argv, before_exec, acted, answer)
         if rescue:
@@ -2248,11 +2286,11 @@ def stage1(
             return {"result": Result.NO_TARGET, **answer}
         if not release(active):
             return {"result": Result.UNKNOWN_ACTIVE, **answer}
-        if not newer(latest, active):
+        target = find_target(layout.record(), latest, active, source)
+        if target is None:
             return {"result": Result.CURRENT, **answer}
         if rejected_recently(layout.record(), latest):
             return {"result": Result.REJECTED, **answer}
-        target = find_kept_target(layout.record(), latest, active) or latest
         if target != latest:
             answer["kept_target"] = target
             _log(f"going on with {target}, part-way fetched, before {latest}")
@@ -2364,12 +2402,12 @@ def _rescue(h: _Handing) -> dict:
     if not broken:
         return {"result": Result.HEALTHY, **answer}
     latest, active = answer["latest"], h.active
-    record, held = layout.record(), held_rebuilds()
-    version = rescue_version(latest, active, record, held=held,
+    record, held, source = layout.record(), held_rebuilds(), answer.get("source")
+    version = rescue_version(latest, active, record, held=held, source=source,
                              absent=lambda pick: fetch_release_json(DIST, pick, h.env)[1],
                              newest=lambda: fetch_index_releases(h.env))
     if version is None:
-        return {**answer, **no_rebuild(latest, active, record, held)}
+        return {**answer, **no_rebuild(latest, active, record, held, source=source)}
     folder = _rebuild_folder(layout, version)
     answer["folder"] = folder
     h.came_from, h.rescue = layout.broken_label(active), True
@@ -2570,7 +2608,7 @@ def lifeboat(trigger: str) -> int:
     env.json, not a write of its own clocks, not an ask. Cheap first: env.json,
     state.json and the tool link. It acts only for a managed CLI with
     automatic updates on:
-      (a) behind (newest > active, not rejected) for BEHIND_ACT_S by its own
+      (a) behind (`is_wanted`, not rejected) for BEHIND_ACT_S by its own
           clock -> stage 1, detached, trigger `lifeboat`;
       (b) keeper runs, behind, the service silent (no `service.hello`
           answer): ASK first. The service exits when no session needs it, so
@@ -2610,16 +2648,16 @@ def lifeboat(trigger: str) -> int:
     layout = Layout(Path(cfg["tools"]) if isinstance(cfg.get("tools"), str) else _tool_dir(env))
     active = layout.active_version()
     last = state.get("last_manifest") if isinstance(state.get("last_manifest"), dict) else None
-    latest = last.get("latest") if last else None
+    latest, source = (last.get("latest"), last.get("source")) if last else (None, None)
     if not last or not isinstance(last.get("at"), (int, float)) or at - last["at"] >= MANIFEST_EVERY_S \
             or at < last["at"]:
         # Tried at most hourly, answered or not: an offline machine must not
         # spend two network timeouts every keeper minute.
-        fetched, _source = latest_release(cfg.get("base_url"), env)
-        latest = fetched or latest
-        state["last_manifest"] = {"latest": latest, "at": at}
+        fetched, fetched_from = latest_release(cfg.get("base_url"), env, is_self_hosted=_is_self_hosted(cfg))
+        latest, source = (fetched, fetched_from) if fetched else (latest, source)
+        state["last_manifest"] = {"latest": latest, "source": source, "at": at}
     known = release(latest) is not None and release(active) is not None
-    behind = known and newer(latest, active) and not rejected_recently(layout.record(), latest, at)
+    behind = known and is_wanted(latest, active, source) and not rejected_recently(layout.record(), latest, at)
     mono_now = get_awake_clock()
     awake = count_awake_since(state.get("last_run"), at, mono_now)
     state["last_run"] = {"at": at, "mono": mono_now}
@@ -2690,7 +2728,7 @@ def lifeboat(trigger: str) -> int:
                     facts = {"service_down_s": int(at - state["service_down_since"])}
             elif act is None and not behind:
                 # (d): no version comparison sees a broken env at the latest.
-                rebuild = rescue_version(latest, active, layout.record(), at, held=held_rebuilds(at))
+                rebuild = rescue_version(latest, active, layout.record(), at, held=held_rebuilds(at), source=source)
                 if rebuild is not None and not _acted_lately(last_act, at, rebuild):
                     ask, broken = _broken_env(state, layout, at, rebuild)
                     if broken:

@@ -204,18 +204,19 @@ def is_known_self_hosted(server: object) -> bool:
 
 
 def can_send_key(key: object, server: object, context: Mapping | None = None) -> bool:
-    """May `key` go to `server`? Only a self-hosted key to one of our addresses may not: one that says so itself, or
-    one saved in `context` for a server that said it is self-hosted. A hosted key goes wherever the person typed, and
-    one saved beside a proxy's address still goes to ours."""
-    if not isinstance(key, str) or not key.strip() or not is_our_address(server):
+    """May `key` go to `server`? Not a self-hosted key to one of our addresses: one that says so itself, or one saved in
+    `context` for a server that said it is self-hosted. Nor a hosted key saved in `context` to a server that said so. A
+    hosted key goes to any other address the person typed, and one saved beside a proxy's address still goes to ours."""
+    if not isinstance(key, str) or not key.strip():
         return True
+    is_ours = is_our_address(server)
     if is_self_hosted_key(key):
-        return False
-    home = (context or {}).get(BASE_URL_KEY)
-    if not isinstance(home, str) or not home.strip() or is_our_address(home):
-        return True
+        return not is_ours
     saved = [value.strip() for value in map((context or {}).get, KEY_FIELDS) if isinstance(value, str)]
-    return key.strip() not in saved or not is_known_self_hosted(home)
+    if key.strip() not in saved:
+        return True
+    is_home_self_hosted = is_known_self_hosted((context or {}).get(BASE_URL_KEY))
+    return not is_home_self_hosted if is_ours else is_home_self_hosted or not is_known_self_hosted(server)
 
 
 def drop_foreign_keys(context: Mapping, server: object = None) -> dict:

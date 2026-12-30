@@ -1485,9 +1485,9 @@ def _picked_up(manifest: dict, local: dict) -> "tuple[bool, str]":
         if harness.can(capabilities.CAPABILITY_SCOPED_INSTALLS) and not _user_scope_installs():
             return False, agent
         tap = local.get("tap")
-        latest = (manifest.get("tap") or {}).get("latest") if isinstance(manifest.get("tap"), dict) else None
+        latest = version_policy.get_target(manifest, "tap")
         if tap:
-            target = latest if latest and _remote_gt_local(str(tap), str(latest)) else tap
+            target = latest if latest and _remote_gt_local(str(tap), latest) else tap
             if _remote_gt_local(str(target), HANDBACK_TAP):
                 return False, agent
         return not _has_stuck_watchers(harness.capture.watcher_prefix), agent
@@ -1579,7 +1579,9 @@ def _get_command_line(pid: int) -> str:
 
 
 def _remote_gt_local(local: str, remote: str) -> bool:
-    """True iff remote is strictly newer than local."""
+    """True iff remote is strictly newer than local, or the pinned version (`PinnedVersion`) and not local."""
+    if isinstance(remote, version_policy.PinnedVersion):
+        return _remote_gt_local(local, str(remote)) or _remote_gt_local(str(remote), str(local))
     try:
         from packaging.version import Version  # type: ignore
 
@@ -1945,7 +1947,7 @@ def main() -> None:
     # in different tiers for different components -- a current CLI beside a plugin
     # that predates a breaking change is the ordinary case, not an edge one.
     #
-    #   nudges       cur < latest        something newer exists
+    #   nudges       cur < latest        something newer exists (or `cur` is not the pinned version)
     #   needs_update cur < recommended   something newer exists AND we know what
     #                                    breaks without it (the server flag)
     #   below_min    cur < min           past the floor the server supports
@@ -1964,7 +1966,7 @@ def main() -> None:
         info = manifest.get(key)
         if not isinstance(info, dict):  # a malformed field disables only that key
             continue
-        latest, minv, cur = info.get("latest"), info.get("min"), local.get(key)
+        latest, minv, cur = version_policy.get_target(manifest, key), info.get("min"), local.get(key)
         rec = info.get("recommended")
         if not cur or not latest:
             continue

@@ -403,6 +403,31 @@ def cache_is_fresh(fetched_at: float, ok: bool, now: float | None = None) -> boo
 # ---------------------------------------------------------------------------
 
 
+#: What `/v1/client-version` calls itself on a customer's own server (the contract's `deployment.Operator`).
+SELF_HOSTED = "self_hosted"
+
+
+class PinnedVersion(str):
+    """The version a self-hosted server's people run exactly, also when it is older than theirs. A plain string to
+    every reader; the comparisons (`plugin_update.is_newer`, the hook's `_remote_gt_local`) take any other version as
+    one to move from."""
+
+    __slots__ = ()
+
+
+def get_target(manifest: object, kind: str) -> str | None:
+    """The version of `kind` (`cli`, `plugin`, `tap`) to be on: the manifest's `latest`, or its `pinned` when the server
+    says it is self-hosted. From any other server a pin counts for nothing: one in our own list by mistake would take every
+    computer to it, and no later release could take it back."""
+    entry = manifest.get(kind) if isinstance(manifest, dict) else None
+    if not isinstance(entry, dict):
+        return None
+    pinned, latest = entry.get("pinned"), entry.get("latest")
+    if manifest.get("operator") == SELF_HOSTED and isinstance(pinned, str) and pinned:
+        return PinnedVersion(pinned)
+    return latest if isinstance(latest, str) and latest else None
+
+
 def valid_base(candidate: object) -> str | None:
     """Accept only an http(s) origin; reject file://, ftp://, etc."""
     if isinstance(candidate, str) and (

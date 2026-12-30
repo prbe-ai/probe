@@ -179,20 +179,21 @@ export function isKnownSelfHosted(server: unknown, env: PathEnv): boolean {
   return loadServerDocument(env, server).operator === SELF_HOSTED_OPERATOR;
 }
 
-/** May `key` go to `server`? Only a self-hosted key to one of our addresses may not: one that says so itself, or one
- * saved in `context` for a server that said it is self-hosted. A hosted key goes wherever the person typed, and one
- * saved beside a proxy's address still goes to ours. */
+/** May `key` go to `server`? Not a self-hosted key to one of our addresses: one that says so itself, or one saved in
+ * `context` for a server that said it is self-hosted. Nor a hosted key saved in `context` to a server that said so. A
+ * hosted key goes to any other address the person typed, and one saved beside a proxy's address still goes to ours. */
 export function canSendKey(key: unknown, server: unknown, context: Context | null = null,
   env: PathEnv = process.env): boolean {
-  if (typeof key !== "string" || !key.trim() || !isOurAddress(server)) return true;
-  if (isSelfHostedKey(key)) return false;
-  const home = context?.base_url;
-  if (typeof home !== "string" || !home.trim() || isOurAddress(home)) return true;
+  if (typeof key !== "string" || !key.trim()) return true;
+  const isOurs = isOurAddress(server);
+  if (isSelfHostedKey(key)) return !isOurs;
   const isSaved = KEY_FIELDS.some((field) => {
     const saved = context?.[field];
     return typeof saved === "string" && saved.trim() === key.trim();
   });
-  return !isSaved || !isKnownSelfHosted(home, env);
+  if (!isSaved) return true;
+  const isHomeSelfHosted = isKnownSelfHosted(context?.base_url, env);
+  return isOurs ? !isHomeSelfHosted : isHomeSelfHosted || !isKnownSelfHosted(server, env);
 }
 
 /** The context without the keys that may not go to `server` (default: its own address, ours when it names none). */
