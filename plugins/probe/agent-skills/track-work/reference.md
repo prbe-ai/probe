@@ -202,7 +202,7 @@ Use the surface the run was opened with.
 |---|---|---|
 | metrics | `run.log({"loss": l}, step=i)` | `probe log` |
 | per-device / per-actor | `run.log_hw({"gpu_temp": 88}, device=3)` | `probe log`, with the dimension |
-| nested structure | `with run.span("trial", ...) as s:`, `run.step(i)` | `probe span add` |
+| nested structure | `with run.timeline_event("trial", ...) as s:`, `run.step(i)` | `probe timeline add` |
 | outputs | `run.log_artifact("ckpt", path=...)` | `probe artifact add` |
 | external ids | `run.link(wandb_run_id="abc")` | `probe run outside-ids` |
 | a run FROM a run | `run.child(relation="retry")` | `probe exec` with the parent and relation |
@@ -215,13 +215,13 @@ metric kind; `step=None` puts the point on the wall-clock axis. `run.log()`
 takes any type: numbers plot; strings, dicts, lists and None are stored on the
 step and read back under `view="trajectory"`.
 
-Use the `with` form of `run.span`: both timestamps off one clock, it nests
+Use `with run.timeline_event(...)`: both timestamps off one clock, it nests
 what opens inside it, and it closes `failed` if the body raises.
-Metric or span, and timing parts of a run: `instrument-code/grades.md`.
+Metric or event, and timing parts of a run: `instrument-code/grades.md`.
 
 ### Delivery - what queues
 
-`probe log`, `probe span add` and a run's `probe artifact add` queue into a
+`probe log`, `probe timeline add` and a run's `probe artifact add` queue into a
 durable local outbox and return at once; a project or experiment upload blocks
 unless it is over 64 MiB or you ask for async.
 
@@ -259,7 +259,7 @@ Relaunch, rewind and fork: `instrument-code/relaunch.md`.
 - Numbers: changes over steps -> metric (`step=`); fixed setting -> the run's
   config; one headline number -> one-point metric plus the run summary; per-item
   detail -> artifact, never a metric without labels and its own key (below); a
-  timed part -> span (`run.span`, `probe span add`).
+  timed part -> Timeline event (`run.timeline_event`, `probe timeline add`).
 
 ### Artifact commands
 
@@ -287,7 +287,7 @@ Up to 5 GiB, upload the file. Over 5 GiB, record a pointer instead:
 - bytes already in a bucket: the object uri, resolvable by anyone with the
   bucket. Use a bucket for a box that will be destroyed.
 
-Kind, step, span and meta apply to a run's artifacts only. Code is always
+Kind, step, event and meta apply to a run's artifacts only. Code is always
 stored, never pointed at (kind `code`, or the snapshot's diff).
 Uploads are content-addressed: bytes already held are never re-sent. From the
 SDK, `run.log_artifact(name, path=…, reference=True)` records where the bytes

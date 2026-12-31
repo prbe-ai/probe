@@ -22,7 +22,7 @@ RESEARCH ARC  ·  bird-sql-agentic-rl / grpo-kl-sweep                     4 of 8
  curate data  SFT baseline question   snapshot     RL — GRPO    close run    eval         publish
  12,481 rows  exec-acc 65  kl .02 v .04 verified     step 4,120                no eval/*
 ────────────────────────────────────────────────────────────────────────────────────
- ▶ GRPO · tunneling-sambar-254 · step 4,120 · reward + kl_div · 312 rollout spans
+ ▶ GRPO · tunneling-sambar-254 · step 4,120 · reward + kl_div · 312 rollout events
  NEXT  probe.log_artifact("ckpt", path="ckpt-4000.pt") in the training loop
 ```
 
@@ -51,7 +51,7 @@ At most four, usually two. Include only what could change the next step.
 - logging: `series` is not empty
 - in-run phase: its `span_types` or `series` prefix has entries
 - outputs: `artifact_total` above 0
-- eval: an `eval/*` series or an eval span
+- eval: an `eval/*` series or an evaluation event
 - publish: the experiment has a version
 
 Draw the stages of the researcher's own plan too, but only the ones above get a `✓`. One turns out wrong? Say so and draw again.

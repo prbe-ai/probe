@@ -108,15 +108,15 @@ Without the header each write waits for the store (10-20 s on prod) and `probe c
 
 ## AGENT CALLS ARE ROLLOUTS
 
-- One agent call (one trace) is one rollout (a span of type `rollout`). Send the whole call in one request once its root span has
+- One agent call (one trace) is one rollout (an event of type `rollout`). Send the whole call in one request once its root span has
   ended; most calls fit in one.
 - Over a limit (Trace limits below) the answer is `413`: split the call, parents first. The first
   request holds the root (a request whose root is neither in it nor already stored is `422`), and a
   Mastra `model_step` travels with its `model_chunk` children (reasoning sent apart from its step is
   dropped).
-- Resending a call is safe: span ids come from (run, trace, span), so it rewrites the same rows.
-- `source`: `mastra` for Mastra's exported spans as they are; `generic` for spans you shape
-  yourself (the `generic` span table below): one `rollout` per trace with no parent, its `turn`s,
+- Resending a call is safe: event ids come from (run, trace, event), so it rewrites the same rows.
+- `source`: `mastra` for Mastra's exported spans as they are; `generic` for events you shape
+  yourself (the `generic` event table below): one `rollout` per trace with no parent, its `turn`s,
   each turn's `tool_call`s. A turn's `attributes`: `source` (`user` or `agent`), `message`,
   `reasoning`, `prompt_tokens`, `completion_tokens`, `trajectory_index` (its order from 0, the
   user's prompt first); a tool call's: `function_name`, `arguments`, `result`.
@@ -179,8 +179,8 @@ export class ProbeExporter extends BaseExporter {
   }
 
   private async post(units: AnyExportedSpan[][]): Promise<void> {
-    const body = { source: "mastra", source_version: this.mastraVersion, spans: units.flat() };
-    const status = await this.probe.send("POST", `/v1/runs/${this.runId}/traces`, body);
+    const body = { source: "mastra", source_version: this.mastraVersion, timeline_events: units.flat() };
+    const status = await this.probe.send("POST", `/v1/runs/${this.runId}/timeline/import`, body);
     if (status === 413 && units.length > 1) { // too many bytes: halve, the parent half first
       const half = Math.ceil(units.length / 2);
       await this.post(units.slice(0, half));
@@ -384,7 +384,7 @@ Answer `201`, of which you need:
 | `inserted` | integer | yes |  |
 | `deduped` | integer | no | default `0` |
 
-### `POST /v1/runs/{run_ref}/traces`: record agent calls, one rollout each
+### `POST /v1/runs/{run_ref}/timeline/import`: record agent calls, one rollout each
 
 Body:
 
@@ -392,14 +392,14 @@ Body:
 |---|---|---|---|
 | `source` | `mastra` \| `generic` | yes |  |
 | `source_version` | string | no | max length 64 |
-| `spans` | array of object | yes |  |
+| `timeline_events` | array of object | yes |  |
 
 Answer `200`, of which you need:
 
 | field | type | required | limits |
 |---|---|---|---|
 | `upserted` | integer | yes |  |
-| `trial_ids` | array of string (uuid) | yes |  |
+| `rollout_event_ids` | array of string (uuid) | yes |  |
 
 ### `PATCH /v1/runs/{run_ref}`: finish the run
 
@@ -420,16 +420,16 @@ Answer `200`, of which you need:
 ### Trace limits
 
 - Header: `Probe-Client: <language>/1` (protocol version 1).
-- At most 1,000 spans and 4 MiB of body per request; past either the answer is `413`.
+- At most 1,000 events and 4 MiB of body per request; past either the answer is `413`.
 
-### A `generic` span
+### A `generic` event
 
 | field | type | required | limits |
 |---|---|---|---|
 | `trace_id` | string | yes | min length 1; max length 128 |
-| `span_id` | string | yes | min length 1; max length 128 |
-| `parent_span_id` | string | no | max length 128 |
-| `span_type` | `rollout` \| `turn` \| `tool_call` | yes |  |
+| `timeline_event_id` | string | yes | min length 1; max length 128 |
+| `parent_event_id` | string | no | max length 128 |
+| `event_type` | `rollout` \| `turn` \| `tool_call` | yes |  |
 | `name` | string | no | max length 512 |
 | `status` | `running` \| `completed` \| `failed` | no | default `"completed"` |
 | `started_at` | string (date-time) | no |  |

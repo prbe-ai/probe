@@ -25,7 +25,7 @@ SCOPE is a project or experiment slug, or `id:RUN_ID`.
 
 ## The data
 
-A pane reads only what its runs hold: metrics, spans and attached files. Attach each result file by name: `probe.log_artifact("eval/results.jsonl", path=...)`. Run already ended? `probe artifact add RUN PATH`, or `probe ask --writer --wait 'REQUEST'` where the daemon records. Never secrets, env, config, key or log files, or data not shared with the team.
+A pane reads only what its runs hold: metrics, events and attached files. Attach each result file by name: `probe.log_artifact("eval/results.jsonl", path=...)`. Run already ended? `probe artifact add RUN PATH`, or `probe ask --writer --wait 'REQUEST'` where the daemon records. Never secrets, env, config, key or log files, or data not shared with the team.
 
 ```json
 {"runs": "scope",
@@ -35,7 +35,7 @@ A pane reads only what its runs hold: metrics, spans and attached files. Attach 
   {"id": "after", "source": "files", "prefix": "eval/", "name": "*.png"}]}
 ```
 
-- Real names: `probe metrics list RUN`, `probe span list RUN`
+- Real names: `probe metrics list RUN`, `probe timeline list RUN`
 - Before you write code, see that the rows come back: `probe pane data SCOPE --recipe recipe.json`. No rows? Don't push.
 - Never average rows into a score.
 

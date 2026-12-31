@@ -59,14 +59,14 @@ with probe.Client() as client:
 Most training runs need none.
 
 ```python
-with probe.span("rollout", name=task.id, external_key=task.id) as span:
+with probe.timeline_event("rollout", name=task.id, external_key=task.id) as event:
     out = solve(task)
-    span.attributes.update(score=out.score, unfinished_reason=out.reason)
+    event.attributes.update(score=out.score, unfinished_reason=out.reason)
 ```
 
-- Use `with`. Can't? Record the span after the work, with its real times.
+- Use `with`. Can't? Record the event after the work, with its real times.
 - `"rollout"` is one attempt at a task. Give it a real name and fill in `attributes`.
-- From a shell: `probe span add RUN --type rollout --name 'TASK' --status completed --attr score=0.8` prints the span's id; `probe artifact add RUN PATH --span ID` links a file to it.
+- From a shell: `probe timeline add RUN --type rollout --name 'TASK' --status completed --attr score=0.8` prints the event's id; `probe artifact add RUN PATH --timeline-event-id ID` links a file to it.
 
 ## Say what a crash was working on
 

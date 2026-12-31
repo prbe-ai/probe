@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1070.0
+
+- **An older Probe is updated before an install that carries your answer about product feedback.** `npx probe-research` 0.79.0 knows `--agent-feedback on|off` and hands such an install to a CLI that has it, where an older one would stop on an unknown option.
+- **On a Linux where only an earlier Probe release runs (Alpine), a No to product feedback is never lost.** That release has no such setting, so the install stops and says what to set first, instead of going on without your answer.
+- **Size limits say MiB where they are counted in MiB.** The 1 MiB limit on a saved code file, the 64 MiB upload limit and
+  the 8 MiB limit on a transcript line were written as MB. No limit changed.
+
 ## 0.1069.0
 
 - **Share product feedback is now your choice.** Installing Probe asks once whether to share product feedback with the

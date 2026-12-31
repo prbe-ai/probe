@@ -16,22 +16,22 @@ A score per group that no run has logged yet is still a built-in chart, never a 
 
 ## Put the data on the runs
 
-Per-task results work best as one rollout span per task, scores in `attributes`, output files
+Per-task results work best as one rollout event per task, scores in `attributes`, output files
 linked to it:
 
 ```python
-with probe.span("rollout", name=task.id, external_key=task.id) as span:
+with probe.timeline_event("rollout", name=task.id, external_key=task.id) as event:
     out = solve(task)
-    span.attributes.update(score=out.score, unfinished_reason=out.reason)  # None when it finished
-    probe.log_artifact(f"eval/{task.id}/after.png", path=out.image, span_id=span)
+    event.attributes.update(score=out.score, unfinished_reason=out.reason)  # None when it finished
+    probe.log_artifact(f"eval/{task.id}/after.png", path=out.image, timeline_event_id=event)
 ```
 
 A run that writes Word files also saves a PDF of each, so a pane can show the exact look
-(`soffice --headless --convert-to pdf --outdir out/ out/after.docx`), and logs both to the span.
+(`soffice --headless --convert-to pdf --outdir out/ out/after.docx`), and logs both to the event.
 
 A sample is `failed` only when an exception escapes the `with` block; `unfinished_reason` alone
 leaves it `completed`, so count why tasks did not finish by that attribute, not by status. From a
-shell, `probe span add` prints the span id; `probe artifact add` can attach a file to that span.
+shell, `probe timeline add` prints the event ID; `probe artifact add` can attach a file to that event.
 
 ## Recipe sources and their rows
 
@@ -40,35 +40,35 @@ shell, `probe span add` prints the span id; `probe artifact add` can attach a fi
  "data": [
   {"id": "variants", "source": "runs", "config": ["lr", "model"]},
   {"id": "tasks", "source": "samples", "fields": ["attributes.score"], "counts": ["attributes.unfinished_reason"]},
-  {"id": "after", "source": "files", "prefix": "eval/", "name": "*.png", "span": "rollout"},
+  {"id": "after", "source": "files", "prefix": "eval/", "name": "*.png", "event_type": "rollout"},
   {"id": "results", "source": "files", "name": "*.jsonl"}]}
 ```
 
 `runs` is `"scope"` or a list of run ids. `"runs": "scope"` is the runs in view: an experiment's, a project's newest 50, or the runs someone
 picked to compare. A pane about one run goes on that run (`id:<run-id>`) and reads it alone.
-`files` filters by `prefix`, `name` glob, `span` type and `kind` (an artifact kind such as
+`files` filters by `prefix`, `name` glob, `event_type` and `kind` (an artifact kind such as
 `evaluation`; there is no `image` kind, so match images by `name`, `*.png`). Each source's rows:
 
 - `runs`: `id`, `name`, `status`, `silence_reason` (set: quiet, not failed),
   `experiment_id`, `created_at`, `locked`, `config{}` (null for a locked run, or one past the size cap, named in
   `cut`), `scalars{"<key>": {last, min, max, step}}` (absent: never logged).
 - `series`: `run_id`, `key`, `points` as `[step, value]` pairs. Read with `PROBE.series(id)`.
-- `samples`: `id` (the span id), `run_id`, `name`, `external_key`, `status`, `step`, `started_at`,
+- `samples`: `id` (the event ID), `run_id`, `name`, `external_key`, `status`, `step`, `started_at`,
   `ended_at`, `fields{"attributes.score": 0.8}`. A null or missing attribute is left out of
   `fields`.
-- `files`: `id`, `run_id`, `name`, `kind`, `content_type`, `size_bytes`, `span_id`, `step`,
-  `created_at`; a file belongs to the sample whose `id` is its `span_id`.
+- `files`: `id`, `run_id`, `name`, `kind`, `content_type`, `size_bytes`, `timeline_event_id`, `step`,
+  `created_at`; a file belongs to the sample whose `id` is its `timeline_event_id`.
 
 `probe pane data` gives each entry's `state` (`ok`, `partial`, `too_large`), `rows_total` and first
 rows, and a line's first and last points (`points_total`), long values cut. A samples entry adds
 `totals`: per run, `total` and `counts{"status" or field: {values: [{value, count}], other}}` over
-ALL its rollout spans, exact even when rows are cut. Spans without the field count under
+ALL its rollout events, exact even when rows are cut. Events without the field count under
 `value: null`: drop that bucket when counting reasons. A pane shows rows, files and `totals` as they
 are; it never averages `samples` rows into a per-run or per-group score.
 
 `unmatched` names the keys no readable run has, and a samples entry's `unseen_fields` the fields
-not in the rows read: a typo, or not logged yet (`state` stays `ok`). `probe span list` on a few
-rollout spans shows their `attributes` (not the RL samples command). A `partial` entry still draws
+not in the rows read: a typo, or not logged yet (`state` stays `ok`). `probe timeline list` on a few
+rollout events shows their `attributes` (not the RL samples command). A `partial` entry still draws
 what it has; say it was cut.
 
 ## Eval rows, steps, media and ranked runs

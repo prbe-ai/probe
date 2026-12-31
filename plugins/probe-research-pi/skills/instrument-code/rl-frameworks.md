@@ -114,7 +114,7 @@ python -m probe.connectors.miles.launch train_async.py <your Miles args> --save 
   ```
 
 - **Compute timeline** (upstream): `--use-miles-dashboard --dump-details /work/dump` also records phases per
-  rank as spans, SGLang engine series (queue, running requests, KV cache) with an `engine` dimension, and
+  rank as events, SGLang engine series (queue, running requests, KV cache) with an `engine` dimension, and
   the GPU map in the run's config.
 - **Harbor inside Miles** (Miles' `examples/swe-agent-harbor-docker`). Miles' agent function returns no trial, so
   each sample and its Harbor trial land as two unrelated records. Pass Probe's in its place:
@@ -272,8 +272,8 @@ probe trial add $RUN jobs/<job> --step $N            # a job already run: no mod
 Harbor writes each trial to a folder (`result.json`, `agent/trajectory.json`, the checker's logs). Your agent needs no code.
 
 - A whole job: `--plugin probe` while it runs, or `probe trial add` on the job folder after (above).
-- One trial folder: `probe trial add $RUN jobs/<job>/<trial> --step $N` records a `rollout` span, its
-  reward, its files and a list of them (the manifest). A trajectory Probe knows (ATIF v1.x) is split into turn and tool-call spans. Any other is
+- One trial folder: `probe trial add $RUN jobs/<job>/<trial> --step $N` records a `rollout` event, its
+  reward, its files and a list of them (the manifest). A trajectory Probe knows (ATIF v1.x) is split into turn and tool-call events. Any other is
   kept as is; `probe trial expand RUN MANIFEST_ID` splits it later, `probe trial expand RUN --all` every trial of the run.
 - With Miles, the trainer writes one export file per trial, and nothing uploads until one of these reads it. Each trial is
   known by its attempt's `TrialResult.id` (MILES); a retry updates the same rollout.
