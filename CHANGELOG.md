@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1080.0
+
+- **Set a gallery pin for one run.** `Client.set_inherited_pane_pin(run, pane_id, is_pinned=False)` hides an inherited pane from the run’s Overview for the team. Pass `True` to put it back.
+
 ## 0.1079.0
 
 - No user-facing changes.
