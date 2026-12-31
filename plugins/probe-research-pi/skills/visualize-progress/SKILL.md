@@ -49,7 +49,7 @@ At most four, usually two. Include only what could change the next step.
 - inputs captured: `0 unavailable`
 - run open: status `running`. close: `completed`, `failed`, `crashed` or `canceled`
 - logging: `series` is not empty
-- in-run phase: its `span_types` or `series` prefix has entries
+- in-run phase: its `event_types` or `series` prefix has entries
 - outputs: `artifact_total` above 0
 - eval: an `eval/*` series or an evaluation event
 - publish: the experiment has a version

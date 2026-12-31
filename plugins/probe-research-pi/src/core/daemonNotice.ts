@@ -35,7 +35,7 @@ export const DAEMON_CONTEXT =
   "project, which the daemon sets: `probe session project show` prints it; pass `project=` or " +
   "`--project` for another, and before it is set pass one, or `probe project create <slug> --kind <kind> --group <topic> --name \"...\"` if " +
   "none fits), " +
-  "the run's own data (metrics, spans, trials, files the run " +
+  "the run's own data (metrics, timeline events, samples, files the run " +
   "itself attaches), the panes you write (`write-pane`), the views you pin or unpin (`probe pin`), " +
   "hiding or muting a run and undoing it (`probe run set <run> --hidden`, `--no-hidden`, " +
   "`--no-email-alerts`, `--email-alerts`), hiding an experiment and its runs or showing them again " +

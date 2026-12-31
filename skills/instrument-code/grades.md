@@ -45,7 +45,7 @@ with probe.Client() as client:
 | A value per sample | A label (`labels=`), never part of the name or a dimension. Log the average under its own name too: labels draw no curve |
 | An eval output (text, audio, image) | A sample, above |
 | An RL attempt | A sample: `rl-frameworks.md` |
-| Work inside work (trial, turns, checker) | Spans, below |
+| Work inside work (trial, turns, checker) | Timeline events, below |
 
 ## Charts shown first
 
@@ -54,7 +54,7 @@ with probe.Client() as client:
 - `rl` train reward is the trainer's average raw score per step, never a normalized or adjusted one.
 - Give each a plain title, 4 words at most: `run.set_chart("eval/loss", title="Evaluation loss")`
 
-## Spans: timing parts of a run
+## Timeline events
 
 Most training runs need none.
 
