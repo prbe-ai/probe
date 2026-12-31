@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1072.0
+
+- **`probe outbox drain` names the key a waiting write needs.** It said to run it "with the same credential", without saying
+  which: now `PROBE_INGEST_TOKEN=<its ingest key> probe outbox drain`, or whichever keys the job had. For writes queued for a
+  server of your own, it and `probe outbox status` name the server too (`PROBE_BASE_URL=https://...`): without it that command
+  sent nothing. An ingest key from an earlier sign-in is called that, no longer the job's.
+- **`probe subscription add`, `remove` and `list` replace `probe alerts follow`, `unfollow` and `list`.** The old words still
+  run. They set what this chat is told of, and `--thread 'PROJECT#12'` adds threads to runs, projects, experiments and machines.
+- **The first write on a thread says that the chat is now subscribed to it**, and how to stop. With `--json` it is the
+  field `is_chat_subscribed`.
+- **Each message from a thread says how to stop them**, also in a chat that a Probe daemon records or that only reads.
+- SDK: `client.subscribe`, `unsubscribe` and `list_subscriptions` replace `follow_alerts`, `stop_following_alerts` and
+  `list_followed_alerts`. The old names warn, and go in the next release.
+
 ## 0.1071.0
 
 - **Update before recording Timeline events.** Run `probe update` or `python -m pip install -U probe-research` and restart the process. Change `probe span` to `probe timeline`, `span()` to `timeline_event()`, `--span` to `--timeline-event-id` and `--max-spans` to `--max-events`.
