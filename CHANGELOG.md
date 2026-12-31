@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1075.0
+
+- **A W&B import an earlier version left half done finishes the way it was begun.** Its temperature, VRAM, RAM and disk use
+  stay minute averages throughout. They could end up part averages, part highest values.
+- **`--directed` is now `--manual`.** Add it when the task requires the command, or the person asked for it. Help,
+  refusals and notes say `--manual`, and `probe --help` says what it means; the skills follow once this release is out.
+  It does not set who controls the mode: that is `probe session control manual`. `--directed` still works on every
+  command, and a plugin newer than the CLI on the computer names `--directed`, which that CLI takes. A program that
+  `probe exec`, `probe run resume` or `probe client check` launches keeps a `--manual` of its own, with or without a `--`.
+- **One rule for what an agent may run in each Probe mode.** The refusal in the chat and the CLI's own now decide the same way, by the kind of command and the mode, never by who set the mode.
+  - Runs (`probe exec`, `probe run start`, `probe log`, `probe run end` and the rest) work in every mode, `off` and `read` included. In `off`, starting a run already worked, but logging to it and ending it were refused.
+  - Commands about Probe itself (`probe whoami`, `status`, `doctor`, `docs`, `update`, `--help`) work in every mode.
+  - In `on`, your agent looks things up itself. A change to the team's record is still the Probe daemon's: when the task requires one, the agent adds `--manual` and Probe stays on.
+  - Deletes, and `probe workspace create`, `rename`, `icon` and `generation`, no longer work in `off` or `read`.
+- **Fewer commands refused by mistake.** `probe session state inline; <command>; probe session state off` on one line now runs. So do `probe $c`, `probe whoami 2>&1 | sed 's/<x>//'` and a bare `probe experiment`, when the mode allows them.
+- **Shorter refusals.** Each says what stopped the command and the one next step.
+- **`inline` ends by itself.** When your agent takes `inline` on its own, the chat goes back to the mode it was in at your next message. When you ask for `inline`, it stays.
+
 ## 0.1074.0
 
 - **`search` shows as many full results as fit, then names the rest.** A page that could not hold everything gave the one-line names their room first, so five cards could shrink to three with twelve names under them. Cards now come first and `more_results` gets the room left; `results_available` still counts everything found.
