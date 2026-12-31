@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1066.0
+
+- **`probe paper delete` and `probe thread delete` ask a person first.** At a terminal they name what goes and wait for
+  a yes; `--yes` skips the question, and `--json` there needs it. An agent, or a script that reads the result, sees
+  no change.
+- **`probe status` no longer seems to contradict itself.** "New chats" says which state they start in, and "Chat
+  transcripts" says whether chats are saved.
+- **`probe metrics table` shows a machine's numbers when a page has no others.** It printed no table.
+- **`probe outbox` commands say a refused write once** at a terminal, not twice.
+- **`probe import status` prints whole job ids**, the ones `probe import resume` and `probe import cancel` take.
+- **A pane you save from a terminal says a person made it**, not an agent.
+- **`probe outbox status` gives the right next step when Probe refused a job's own key.** It said `probe login`, which
+  sends none of that job's writes; it names the command that takes the job's key. Its JSON says `is_job_key_refused`.
+
 ## 0.1065.0
 
 - **The daemon's `git` commands work cleanly on macOS 27.** Apple's `/usr/bin/git` there writes a cache file even when
