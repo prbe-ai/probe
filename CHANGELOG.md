@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1076.0
+
+- **The skills say `--manual` instead of `--directed`.** Same flag, same commands.
+
 ## 0.1075.0
 
 - **A W&B import an earlier version left half done finishes the way it was begun.** Its temperature, VRAM, RAM and disk use
