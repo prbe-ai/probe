@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1069.0
+
+- **Share product feedback is now your choice.** Installing Probe asks once whether to share product feedback with the
+  Probe team (no user data): your agent's notes about problems with Probe, and Probe's crash reports. Yes is recommended.
+  Change it any time in `probe wizard` > Settings, or with `probe wizard --agent-feedback on|off`. Off refuses
+  `probe feedback send` and an agent's `probe doctor --send`, stops automatic crash and error reports, and drops notes
+  and agents' debug logs not sent yet. `probe status --json` says which one this computer has (`agent_feedback`).
+  Computers already set up keep sending until you change it.
+- **You are told each time.** Every note or crash report that is sent shows one line, such as `[Probe] sent product
+  feedback: run list is slow on big projects`: at the end of the turn in Claude Code, Codex and pi, else in the agent's
+  reply, at the next session start or at your next `probe` command. It never stops the work.
+- **Agents never put user data in feedback.** Probe's rules now say so, and each note comes with a short summary
+  (`probe feedback send "<text>" --summary "<5-10 words>"`) that stays on your computer.
+- **Your login name stays out of crash reports** in folder names too, such as `/tmp/pytest-of-<login>`.
+- **A search for projects also lists the chats that match.** Limited to projects or to a workspace, `search` left chats out without saying so, and what a project was made for is usually said in a chat. The five best now come in `chats`, apart from the results.
+- **A chat's card says it is not the chat.** It lists what was filed under the chat, so a chat that created five projects could show none, and agents stopped there. It now points to the conversation.
+- **A pane you push from your own terminal says you made it, also when you pipe or redirect the command.** `probe pane push
+  ... | jq`, `> file`, `&` and `$(...)` said "an agent" made it. What a script or a coding agent pipes still doesn't.
+- **A job that uses `PROBE_INGEST_TOKEN` is told to use `PROBE_INGEST_TOKEN`.** When its writes waited for its own key, every
+  message named `PROBE_TOKEN`, or said to sign in, and neither sent them. A job with both keys is now told to set both, also
+  by the command a run's close prints. `probe outbox status --json` lists them for each refused key in `job_key_variables`,
+  and `probe outbox drain` names the variable to check.
+- **Research plans can say what each step does.** Write a `Type:` line next to `Stage:` or let the planning agent choose it from the completion rule. `probe plan save FILE` and `probe plan show` support stage types. Older plans still work.
+- **Hooks no longer wait seconds on a Probe service whose memory was swapped out.** On a machine short of memory,
+  Python's full garbage collection could stop the whole service for about 3 seconds while it read its objects back
+  from disk. What the service loads at its start is now left out of those collections. If the service ever stands
+  still for a second or more, its log says for how long and what took the time.
+- **An update's restart is no longer read as a service that stopped answering.** About one restart in six sent hooks
+  around the service for several seconds after the new one was already running. Hooks now go around it only if it is
+  still silent at the moment they are switched.
+
 ## 0.1068.0
 
 - **An update that lands while Probe's hook process is starting is no longer missed.** That process noted its files'
