@@ -453,8 +453,20 @@ def config_path() -> str:
     )
 
 
+def _load_waiting_server(context: dict) -> str | None:
+    """With no key here, the self-hosted server the last sign-in was for (`machine_slot.load_waiting_server`)."""
+    try:
+        try:
+            import _machine_slot as slots  # the hooks' copy, beside theirs of this file
+        except ImportError:
+            from probe.foundation.machine_slot import machine_slot as slots
+        return None if slots.has_any_key(context, os.environ) else valid_base(slots.load_waiting_server(has_account=False))
+    except Exception:  # noqa: BLE001 -- as every read here: the default then
+        return None
+
+
 def base_url() -> str:
-    """`PROBE_BASE_URL`, then the CLI config, then the hosted API.
+    """`PROBE_BASE_URL`, then the CLI config, then (no key here) the server the last sign-in was for, then the hosted API.
 
     Reads BOTH `PROBE_CONFIG_PATH` and `XDG_CONFIG_HOME` (via `config_path`).
     Every reader now agrees on that order -- `sdk.config.config_path` was the
@@ -464,21 +476,19 @@ def base_url() -> str:
     found = valid_base(os.environ.get("PROBE_BASE_URL"))
     if found:
         return found
-    config = config_path()
+    config, active = config_path(), {}
     try:
         with open(config) as handle:
             data = json.load(handle)
         contexts = data.get("contexts")
-        if isinstance(contexts, dict):  # v2 named contexts
-            active = contexts.get(data.get("current_context") or "default") or {}
-            found = valid_base(active.get("base_url"))
-        else:  # flat v1
-            found = valid_base(data.get("base_url"))
+        # v2 named contexts, else flat v1
+        active = (contexts.get(data.get("current_context") or "default") or {}) if isinstance(contexts, dict) else data
+        found = valid_base(active.get("base_url"))
         if found:
             return found
     except Exception:
         pass
-    return DEFAULT_BASE
+    return _load_waiting_server(active) or DEFAULT_BASE
 
 
 def fetch(

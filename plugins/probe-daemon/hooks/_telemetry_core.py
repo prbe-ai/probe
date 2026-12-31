@@ -152,9 +152,23 @@ def effective_token(cfg: dict) -> str | None:
 
 def get_telemetry_base_url(config: dict) -> str:
     """The server `hosted_base_url` judges telemetry by: `effective_base_url`, except that a config which is there and
-    cannot be read (`read_cli_config`) may name anyone's server, so it reads as not ours. A missing one is a fresh
-    install of ours."""
-    return UNREADABLE_CONFIG if config.get(UNREADABLE_CONFIG) else effective_base_url(config)
+    cannot be read (`read_cli_config`) may name anyone's server, so it reads as not ours; and that a sign-in waiting for
+    a self-hosted server already names it, whatever is saved. A missing config is a fresh install of ours."""
+    if config.get(UNREADABLE_CONFIG):
+        return UNREADABLE_CONFIG
+    return (None if os.environ.get("PROBE_BASE_URL") else load_waiting_server(config)) or effective_base_url(config)
+
+
+def load_waiting_server(config: dict) -> str | None:
+    """`machine_slot.load_waiting_server`: from the copy beside the hooks, else the CLI's."""
+    try:
+        slots = _load_hooks_sibling("_machine_slot")
+        if slots is None:
+            from probe.foundation.machine_slot import machine_slot as slots
+        has_account = bool(config.get("base_url")) or slots.has_any_key(config, os.environ)
+        return slots.load_waiting_server(has_account=has_account)
+    except Exception:  # noqa: BLE001 - as every read here
+        return None
 
 
 # ---------------------------------------------------------------------------
