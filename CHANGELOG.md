@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1074.0
+
+- **`search` shows as many full results as fit, then names the rest.** A page that could not hold everything gave the one-line names their room first, so five cards could shrink to three with twelve names under them. Cards now come first and `more_results` gets the room left; `results_available` still counts everything found.
+- **`transcript` shows what other agents wrote.** A sub-agent's report and a message from another session are no longer folded away with the commands.
+- **Saving a product feedback answer on its own names every older Probe on the computer that ignores it.** With two copies installed, a new one and one from before the setting (0.1068.0 or older), the answer was saved and nothing said that the older copy goes on sending. Launcher 0.81.0 names that copy, its version and how to update it. On a self-hosted server whose CLI is from before the setting, the answer now stops with that reason instead of "No such option".
+- **Hardware readings have names and units.** `probe compute history` and `probe compute run` say "GPU temperature" and
+  "88 °C" beside the key, instead of a key and a bare number; `probe compute node` says "Utilization", "°C" and "VRAM".
+  `--json` is unchanged.
+- **W&B imports keep a minute's highest temperature, VRAM, RAM and disk use** instead of its average, and bring in GPU
+  clock, memory clock, how busy GPU memory is and RAM in use under Probe's names. Runs imported before stay as they are:
+  importing again finds them complete and writes nothing.
+- **A Probe linked into an environment (`pip install -e`) runs on that environment's own Python also when PYTHONPATH names the same folder.** Probe took it for one that Python could not find, made a second small environment for it, and in a job marked it as standing in for the computer's Probe.
+- **`npx -y probe-research@latest repair` (and `install`) now moves a computer off an earlier pip install.** It said "Probe is complete on this machine" while the old pip or pipx copy went on running Probe there. Probe's own install takes over, `repair` names the copy it replaced, and the `probe` command pip put in your user folder becomes Probe's own. pip's package, the SDK, stays.
+- **`npx -y probe-research@latest uninstall` over a pip install no longer deletes another computer's Probe service folder** on a home folder they share, and leaves no service of its own running.
+- **After such a move the Probe service restarts from the new install** as soon as nothing runs, also when both are the same version, or the pip copy is the newer one. The computer's own start-up files name the new install from then on, so the old copy no longer comes back.
+- **`repair` and `install` say when the old service could not be replaced yet**, and why, instead of "is not running" or nothing.
+- **A `pip install --user` Probe on a home folder several computers share** runs on each of them, also when their Python or packages differ, and `uninstall` on one leaves the others' alone.
+- **A job's own packages no longer change the ones Probe runs on** where Probe already works without them.
+- **`probe update` names Debian's and Ubuntu's rule only when that is why pip refused.** Any other pip failure showed the same advice.
+- **The CLI uses the same words as the app.** A run shows its Duration, Description and Config, a dataset its Location and its versions as `v3`, a GPU job its Owner, a metric its Last value, Min and Max, a paper its Authors. `--json` is unchanged.
+
 ## 0.1073.0
 
 - **An agent setting Probe up on a new computer gets the list of coding agents to offer.** With no Probe installed, `npx probe-research status --json` left `agents` out, so an agent following auth.md or useprobe.ai/agents.md had to guess. Launcher 0.80.0 answers it, with the ones found on the computer marked, still without a download.
