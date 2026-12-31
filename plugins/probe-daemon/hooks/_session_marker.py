@@ -933,11 +933,36 @@ def _get_session_id(file_name: str) -> str:
     return file_name.rsplit(".", 1)[0]
 
 
+def _is_worker_running(session_id: str) -> bool:
+    """Does a daemon worker hold this chat's lock (`mailbox.worker_alive`'s rule, whatever the switch reads)?
+    A free lock is taken for an instant and let go. False where that can't be told."""
+    stem = "".join(c for c in session_id if c.isalnum() or c in "-_") or "session"  # `workers.safe_sid`
+    path = sessions_dir().parent / "daemon" / (stem + ".lock")
+    locks = _fcntl()
+    if locks is None or not path.exists():
+        return False
+    try:
+        with open(path, "a", encoding="utf-8") as handle:
+            try:
+                locks.flock(handle.fileno(), locks.LOCK_EX | locks.LOCK_NB)
+            except OSError:
+                return True
+            locks.flock(handle.fileno(), locks.LOCK_UN)
+    except OSError:
+        pass
+    return False
+
+
 def _is_session_live(session_id: str, cutoff: float) -> bool:
-    """Does this session still live: its marker, daemon lease or scope written
-    since `cutoff`? A live daemon renews its lease every few minutes; a file
+    """Does this session still live: its marker, daemon lease, scope or worker stamp
+    written since `cutoff`, or a daemon worker running for it now? Only a worker that
+    records renews its lease: at `read only (daemon)` it let go of it when the switch
+    moved, so its lock is the sign, and the stamp while the service restarts it. A file
     that does not read is no sign of life."""
-    for path in (marker_path(session_id), lease_path(session_id), scope_path(session_id)):
+    if _is_worker_running(session_id):
+        return True
+    for path in (marker_path(session_id), lease_path(session_id), scope_path(session_id),
+                 get_worker_stamp_path(session_id)):
         try:
             if path.stat().st_mtime >= cutoff:
                 return True
