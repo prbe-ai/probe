@@ -1346,7 +1346,8 @@ def _lowered_notices() -> "tuple[list[str], list[str]]":
     """What the agent turned down on this computer (fixes-1107b PR B): the person's line once per
     lowering still in effect (where a person sees one, `server_notices.is_person_watching`), and the
     agent's missed-chats offer once a stretch has ended (not with Probe `off` here: its agent does
-    no Probe work; nor in a `claude -p` run: the offer waits for a chat that does). None on PreCompact."""
+    no Probe work; nor in a `claude -p` run: the offer waits for a chat that does). None on PreCompact.
+    With them, what was sent to the Probe team and no chat told (`_sent_notices`)."""
     if os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT:
         return [], []
     person: list = []
@@ -1363,9 +1364,23 @@ def _lowered_notices() -> "tuple[list[str], list[str]]":
                     since=_to_day(min(o["from"] for o in offers)), until=_to_day(max(o["to"] for o in offers)),
                     why="; ".join(dict.fromkeys(MISSED_WHY.get(o["scope"], "recording was off") for o in offers)),
                 )]
+        sent_person, sent_agent = _sent_notices()
+        person, agent = [*person, *sent_person], [*agent, *sent_agent]
     except Exception:  # noqa: BLE001 -- a session start never fails on a notice
         pass
     return person, agent
+
+
+def _sent_notices() -> "tuple[list[str], list[str]]":
+    """The line for product feedback and crash reports that no chat told (agent-feedback-setting D20): the person's,
+    or, where the harness shows no person-only line, for the agent to pass on (not with Probe `off` here). A
+    `claude -p` run takes none: nobody reads it."""
+    if server_notices.is_person_watching():
+        return _session_marker.take_left_sent_lines(), []
+    if os.environ.get(server_notices.ATTENDED_ENV) == "0" or _probe_state() == _session_marker.STATE_OFF:
+        return [], []
+    lines = _session_marker.take_left_sent_lines()
+    return [], ([_session_marker.SAY_SENT_LINES.format(lines="\n".join(lines))] if lines else [])
 
 
 def _to_day(at: float) -> str:

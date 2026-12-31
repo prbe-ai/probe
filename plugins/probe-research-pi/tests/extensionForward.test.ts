@@ -379,6 +379,23 @@ describe("every turn goes to the service", () => {
     expect(forwarded(fake).filter((e) => e === "agent_before_settle")).toHaveLength(1);
   });
 
+  it("shows the person the lines a turn's end and a late session start give (agent-feedback-setting D20)", async () => {
+    const SENT = "[Probe] sent product feedback: run list is slow";
+    let isUp = false;
+    await serve((request) => {
+      const say = (text: string) => ({ result: answer({ actions: [{ kind: "notify", text }] }) });
+      if (eventOf(request) === "agent_before_settle") return say(SENT);
+      if (eventOf(request) === "session_start") return isUp ? say("from the session start") : { error: { code: -32000, message: "" } };
+      return { result: answer({ actions: [] }) };
+    });
+    const { on, ctx } = await start();
+    isUp = true;
+    await on("before_agent_start")({ prompt: "hi", systemPrompt: "BASE", systemPromptOptions: {} }, ctx);
+    expect(ctx.notices).toContain("from the session start");
+    expect(await on("agent_before_settle")({ outcome: "completed" }, ctx)).toBeUndefined();
+    expect(ctx.notices.filter((n: string) => n === SENT)).toHaveLength(1);
+  });
+
   it("says the researcher's state line the service gives back after a compaction, and nothing without one", async () => {
     const LINE = "Probe is on here (set by the researcher with /probe).";
     let line: string | null = LINE;

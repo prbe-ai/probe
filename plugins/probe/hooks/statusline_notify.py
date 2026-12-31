@@ -19,11 +19,12 @@ never for a run starting or finishing, which in a normal session is a few lines.
     on (inline) | BIRD SFT Fine Tuning | session transcript not recorded: halted; fix: see probe doctor
 
 OPT-IN, exactly like the segment. The wizard's status-line step under Codex sets the
-flag this reads; nothing here runs for anyone who did not ask for it.
+flag this reads; nobody else gets that notice.
 
-ONE LINE IS ALWAYS ON (fixes-1107b PR B): what the agent changed from this chat that
-records less (or moved this chat's switch at all), told to the person once, where the
-harness shows a person-only line (Claude Code, Codex, pi; `lowered_lines`).
+TWO LINES ARE ALWAYS ON, where the harness shows a person-only line (Claude Code, Codex, pi),
+each told once: what the agent changed from this chat that records less, or its move of this
+chat's switch (fixes-1107b PR B; `lowered_lines`), and the product feedback and crash reports
+this chat sent the Probe team (agent-feedback-setting D20; `take_sent_lines`).
 
 CONTRACT:
   * THIS HOOK PRINTS, unlike its sibling `statusline_refresh.py`, and printing is
@@ -131,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         if not marker.valid_session_id(session_id):
             return 0
         if is_person_watching():
-            lines = lowered_lines(marker, session_id)
+            lines = [*lowered_lines(marker, session_id), *marker.take_sent_lines(session_id)]
         if not disabled() and marker.notify_enabled():
             signal = marker.tracking_signal(session_id)
             if signal is not None:

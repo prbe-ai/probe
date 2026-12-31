@@ -1392,6 +1392,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
       // Its record-keeping was queued at the session start already: this asks only for the context.
       const late = await forwarder.send(ForwardedEvent.SessionStart, ctx, { reason: "startup" }, false);
       if (wasAccepted(late)) forwarder.keepContext(sessionId, answeredEffects(late));
+      showNotices(ctx, answeredEffects(late));  // its lines are marked told: shown here or never
     }
     await askHeldQuestions(ctx, sessionId, true);
     const wasInline = sessionIsInline(sessionId);
@@ -1611,7 +1612,9 @@ export function prepareExtension(env: ImplEnv): Candidate {
   const onAgentBeforeSettle: EventHandler = async (event, ctx) => {
     if (event?.outcome !== ActivityOutcome.Completed || probeIsOff(s)) return;
     const forwarded = await forwarder.send(ForwardedEvent.AgentBeforeSettle, ctx, { outcome: event.outcome });
-    const text = answeredEffects(forwarded)?.continueText;
+    const effects = answeredEffects(forwarded);
+    showNotices(ctx, effects);  // the turn's end lines (`statusline_notify.py`), marked told as it gave them
+    const text = effects?.continueText;
     return text ? { entries: [{ type: "custom_message", customType: "probe-owed", content: text, display: true }], continue: true } : undefined;
   };
 
