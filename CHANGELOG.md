@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.1067.0
+
+- **Thread links open Kanban.** The CLI accepts the new Kanban links and older board links.
+- **Your agent sees everything a search found, and reads chats as conversations.** Results past `top_k`, or
+  whose full card does not fit, now come as one line each (`more_results`: kind, name, id and the matching line) instead of only a count. A past
+  chat opens as what people and the agent said, with each stretch of commands folded to one line such as
+  `[14 commands, lines 340-391]`; `include_commands` shows them, `grep` still searches every line, and line numbers
+  do not change. Search, the MCP's instructions and the daemon's reader now tell agents to open a chat that matches
+  and read it before answering.
+- **`search` returns agent chats as `session` results.** Each carries the id that opens it, its name, owner, last
+  activity and the line where the match starts, and says so when only a command matched. Chats whose name matches are
+  included too.
+- **`PROBE_READER_PREFETCH` is gone.** It made `probe ask` wait for a search on the question's own words before it started; off by default, and slower when it was tested (+4.7 s at the median).
+- **A chat left open for a month at read only keeps its Probe setting.** Starting another chat could delete the setting of
+  a chat whose Probe daemon was still running, and the daemon then stopped. The setting now stays as long as the daemon runs.
+- **An install on a self-hosted server contacts only that server.** Until the browser approval was saved, the install asked
+  Probe's own API for the newest version and could send it usage events, and Codex called Probe's own MCP when its plugin was
+  added.
+- **A sign-in to a self-hosted server that expired or was denied is started again at that server,** with your company's
+  certificates. The command it gave led to Probe's own.
+- **A Probe key given without a server never goes to a self-hosted one that a sign-in waits for.**
+- **Moving a computer from Probe to a self-hosted server moves Codex first.** Codex called Probe's own MCP once more, with the
+  old key.
+- **Setting up two agents at once on a self-hosted server no longer fails to read its plugins.**
+
 ## 0.1066.0
 
 - **`probe paper delete` and `probe thread delete` ask a person first.** At a terminal they name what goes and wait for
