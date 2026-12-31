@@ -295,7 +295,7 @@ def runtime_python() -> "str | None":
     candidates = []
     python = _runtime().get("python")
     if isinstance(python, str):
-        candidates.append(python)
+        candidates.append(_sibling("_service_paths").find_this_machines_python(python))
     candidates.append(str(_sibling("_service_paths").fallback_python()))
     for candidate in candidates:
         if (os.path.isabs(candidate) and os.path.isfile(candidate) and os.access(candidate, os.X_OK)

@@ -474,6 +474,11 @@ def _claim_key(path: Path) -> bool:
 COPIES_DIRNAME = "copies"
 
 
+#: Set for a command another copy's service runs that acts on the machine's Probe (`cli_shim/command_env.py`): that
+#: service's own root. SERVICE_ROOT_ENV is unset then, so everything the command reads or starts is the machine's.
+HOST_ROOT_ENV = "PROBE_HOST_SERVICE_ROOT"
+
+
 def is_copy_root() -> bool:
     """Is this the service (or a client) of another copy than the machine's install: a
     checkout's or a project venv's `probe`, which runs a service of its own under
@@ -544,6 +549,11 @@ def root_dir() -> Path:
     if named and os.path.isabs(named):
         return Path(named)
     return state_dir() / SERVICE_DIRNAME
+
+
+def get_machine_root() -> Path:
+    """`root_dir()`; from another copy's own (`<machine root>/copies/<key>`, D13), the machine's."""
+    return root_dir().parent.parent if is_copy_root() and not _root_override else root_dir()
 
 
 def service_dir() -> Path:
@@ -742,13 +752,41 @@ OWN_PYTHON_MARK = "made-by-probe.json"
 PIP_ASIDE_FILLER = "~-.=%0123456789"
 
 
+def read_own_python_mark(env: Path) -> dict:
+    """`{}` for a folder with no OWN_PYTHON_MARK, or none that can be read."""
+    try:
+        mark = json.loads((env / OWN_PYTHON_MARK).read_text(encoding="utf-8"))
+        return mark if isinstance(mark, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def find_this_machines_python(python: str) -> str:
+    """On a home machines share, runtime.json may name the small environment (OWN_PYTHON_MARK) another one made for a
+    `probe`: the last this machine made for that very `probe`, else for the same user folder's under its own Python
+    release. Else `python` itself."""
+    env = Path(os.path.dirname(os.path.dirname(python)))
+    mark = read_own_python_mark(env)
+    if mark.get("machine") in (None, machine_key()):
+        return python
+    ours = [(other / "bin" / "python", theirs) for other in env.parent.glob("*")
+            if (theirs := read_own_python_mark(other)).get("machine") == machine_key() and (other / "bin" / "python").exists()]
+    for names in (("package_dir", "user_base", "release"), ("user_base",) if mark.get("user_base") else ()):
+        same = [found for found, theirs in ours if names and all(theirs.get(name) == mark.get(name) for name in names)]
+        if same:
+            return str(max(same, key=lambda found: found.lstat().st_mtime))
+    return python
+
+
 def has_its_probe(python: str) -> bool:
-    """False for a small environment (OWN_PYTHON_MARK) whose `probe` was uninstalled: its Python still runs."""
+    """False for a small environment (OWN_PYTHON_MARK) whose `probe` was uninstalled: its Python still runs. Or whose
+    folder is another person's by now (`/tmp/packages`, deleted and made again)."""
     try:
         with open(os.path.join(os.path.dirname(os.path.dirname(python)), OWN_PYTHON_MARK), encoding="utf-8") as handle:
-            package_dir = json.load(handle)["package_dir"]
+            mark = json.load(handle)
+        package_dir = mark["package_dir"]
         os.stat(os.path.join(package_dir, "probe", "__init__.py"))
-        return True
+        return mark.get("owner") in (None, os.stat(package_dir).st_uid)
     except FileNotFoundError as exc:
         if os.path.basename(exc.filename) == OWN_PYTHON_MARK:
             return True  # any other Python
