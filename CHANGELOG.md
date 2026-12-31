@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1064.0
+
+- **The agent guides count file sizes the way Probe does.** `track-work` and `launch.md` said MB and GB for limits
+  Probe counts in MiB and GiB. They now say 1 MiB, 64 MiB and 5 GiB. No limit changed.
+- **A run that went quiet no longer reads "failed" in four more places.** `probe run events`, `probe run commands`, the last line of `probe run logs --follow`, and lists narrowed with `--fields name,status` now say "No data", "Stopped" or "Preempted", as the run's own page does. In JSON, each event that carries a status has `status_label` beside it, and `run commands` has `run_status_label`. The hosted tools' event list has it too.
+- **An earlier end keeps its word after the run comes back.** `probe run events` still says a run was preempted that time, once it runs again.
+
 ## 0.1063.0
 
 - **The CLI says a status in the dashboard's words.** `probe run list`, `probe experiment list` and the commands that print
