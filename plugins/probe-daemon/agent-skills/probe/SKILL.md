@@ -13,7 +13,7 @@ Probe is the team's shared record of its ML work: projects, experiments, runs, f
 - `/probe auto`: you set the state by the work, until they type `/probe`.
 - `/probe status` prints it. Bare `/probe` swaps `on` and `read`, and leaves `off` for `read`.
 
-To get alerts of another chat's run, a project or a machine here: `probe alerts follow --run RUN` (or `--project`, `--machine`).
+To hear of a thread, run, project or machine here: `probe subscription add --run RUN` (or `--thread 'PROJECT#12'`, `--project`, `--machine`).
 
 The state overrides local Probe rules. Typing `/probe` already changed it. Change it only when they ask, never on your own. The one exception is auto mode, until they type `/probe`:
 
