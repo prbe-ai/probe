@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1073.0
+
+- **An agent setting Probe up on a new computer gets the list of coding agents to offer.** With no Probe installed, `npx probe-research status --json` left `agents` out, so an agent following auth.md or useprobe.ai/agents.md had to guess. Launcher 0.80.0 answers it, with the ones found on the computer marked, still without a download.
+- **A product feedback answer saved on its own is never lost without a word.** On a Linux where only an earlier Probe release runs (Alpine), `wizard --agent-feedback off` stopped on an unknown option; it now says that release has no such setting and how to turn sending off. Where the installed Probe is older than the setting, it says the answer takes effect once Probe is updated. On Windows it says Probe runs on macOS and Linux.
+- **`pip install --user` works.** Every `probe` command failed with "the Probe service is not running and did not start" when pip had put Probe in your user folder, which pip also does by itself when it may not write to the system's. The same goes for a `pip install --target` folder on PYTHONPATH, and for packages Probe needs that a cluster's `module load` provides.
+- **`probe update` and `probe daemon install` update a `pip install --user` Probe where it is.** For a `--target` or `--prefix` one they name its folder and say to run that `pip install` again with `--upgrade`; `--target` was taken for a source checkout ("update with git").
+- **A script that uses the Probe SDK no longer waits for a service that can't start** when an earlier Probe recorded such an install, or when that install has since been removed.
+- **Where pip refuses to change your user folder** (Debian 12, Ubuntu 23.04 and newer), `probe update` and `probe daemon install` name the two commands that work instead of pip's error alone.
+- **Two copies of Probe that share one Python each run their own code**, a checkout on PYTHONPATH beside an installed Probe too.
+- **Agents are told to use `probe subscription add`.** The plugins' `probe` skill named the older `probe alerts follow` until
+  the CLI with the new words was out.
+
 ## 0.1072.0
 
 - **`probe outbox drain` names the key a waiting write needs.** It said to run it "with the same credential", without saying
