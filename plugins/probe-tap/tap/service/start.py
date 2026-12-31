@@ -298,7 +298,7 @@ def runtime_python() -> str | None:
         pass
     candidates.append(str(paths.fallback_python()))
     for candidate in candidates:
-        if os.path.isabs(candidate) and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        if _is_runnable(candidate):
             return candidate
     return None
 
@@ -326,11 +326,11 @@ def get_cli_python() -> str | None:
 
 
 def _is_runnable(path: str) -> bool:
-    return os.path.isabs(path) and os.path.isfile(path) and os.access(path, os.X_OK)
+    return os.path.isabs(path) and os.path.isfile(path) and os.access(path, os.X_OK) and paths.has_its_probe(path)
 
 
-def write_runtime(python: str, cli_version: str) -> bool:
-    """Record the CLI's interpreter for every client (the CLI calls this at start).
+def write_runtime(python: str, cli_version: str, **notes: bool) -> bool:
+    """Record the CLI's interpreter for every client (the CLI calls this at start), with what else is known of it.
 
     Cheap when nothing changed: one small read. True when the file was written.
     """
@@ -340,7 +340,7 @@ def write_runtime(python: str, cli_version: str) -> bool:
     # interpreter, and resolving it would lose the venv.
     # The machine it was written on: on a home several machines share, another one's CLI is not
     # this machine's install (`get_cli_python`).
-    wanted = {"python": os.path.abspath(python), "cli_version": cli_version, "machine": paths.install_key()}
+    wanted = {"python": os.path.abspath(python), "cli_version": cli_version, "machine": paths.install_key(), **notes}
     target = paths.runtime_path()
     try:
         if json.loads(target.read_text(encoding="utf-8")) == wanted:

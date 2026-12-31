@@ -30,6 +30,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import hashlib
+import json
 import os
 import socket
 import stat
@@ -732,6 +733,32 @@ def uninstall_plan_path() -> Path:
 
 def fallback_python() -> Path:
     return home().joinpath(*UV_TOOL_PYTHON)
+
+
+#: Beside the `bin` of a small environment that `foundation/own_python` made for a `probe` that `-I` hides: JSON,
+#: whose `package_dir` is the folder that `probe` is in.
+OWN_PYTHON_MARK = "made-by-probe.json"
+#: What pip puts for a folder's first letters when it moves it aside.
+PIP_ASIDE_FILLER = "~-.=%0123456789"
+
+
+def has_its_probe(python: str) -> bool:
+    """False for a small environment (OWN_PYTHON_MARK) whose `probe` was uninstalled: its Python still runs."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.dirname(python)), OWN_PYTHON_MARK), encoding="utf-8") as handle:
+            package_dir = json.load(handle)["package_dir"]
+        os.stat(os.path.join(package_dir, "probe", "__init__.py"))
+        return True
+    except FileNotFoundError as exc:
+        if os.path.basename(exc.filename) == OWN_PYTHON_MARK:
+            return True  # any other Python
+    except (OSError, ValueError, KeyError, TypeError):
+        return True  # not this process's to read
+    try:  # a pip replacing it now has it aside (`~robe`)
+        return any(name[:1] == "~" and len(name) == len("probe") and "probe".endswith(name.lstrip(PIP_ASIDE_FILLER))
+                   for name in os.listdir(package_dir))
+    except OSError:
+        return False
 
 
 def _socket_in(folder: Path) -> Path:

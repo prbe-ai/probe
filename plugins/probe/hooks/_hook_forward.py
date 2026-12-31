@@ -298,7 +298,8 @@ def runtime_python() -> "str | None":
         candidates.append(python)
     candidates.append(str(_sibling("_service_paths").fallback_python()))
     for candidate in candidates:
-        if os.path.isabs(candidate) and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+        if (os.path.isabs(candidate) and os.path.isfile(candidate) and os.access(candidate, os.X_OK)
+                and _sibling("_service_paths").has_its_probe(candidate)):
             return candidate
     return None
 
