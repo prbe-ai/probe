@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1065.0
+
+- **The daemon's `git` commands work cleanly on macOS 27.** Apple's `/usr/bin/git` there writes a cache file even when
+  told not to, so inside the daemon's sandbox every command printed two "couldn't create cache file" errors ahead of
+  its output. The cache now goes in the command's own scratch folder.
+- **`probe daemon install` on Python 3.10 says what to do.** Where the daemon's libraries cannot install, it names the Python they need and the commands that get daemon mode, not only a screen of package errors. Under uv, which moves to Python 3.13 by itself, a finished install no longer ends in a crash.
+- **`probe daemon install` right after an `npx` install or repair no longer runs forever.** It called itself again and again while Probe's service still ran from the installer's temporary copy.
+
 ## 0.1064.0
 
 - **The agent guides count file sizes the way Probe does.** `track-work` and `launch.md` said MB and GB for limits
