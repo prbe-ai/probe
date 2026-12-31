@@ -345,6 +345,7 @@ def _read(pending: Pending) -> bool:
 
 
 def serve(sock_path: str, service_pid: int) -> int:
+    stamps = _mtimes()  # before it loads them: a copy that changes while this host starts ends it too
     sys.path[0] = HERE
     for name in PRELOAD:
         try:
@@ -377,7 +378,6 @@ def serve(sock_path: str, service_pid: int) -> int:
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
-    stamps = _mtimes()
     pendings: list = []
     last = time.monotonic()
     try:
