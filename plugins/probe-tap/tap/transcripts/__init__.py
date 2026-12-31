@@ -14,6 +14,7 @@ byte-identical, at `tap/transcripts/` by `make sync-tap-core`:
     sanitizers/        one sanitizer per coding agent (claude_code, codex, pi, kimi_code)
     transcripts.py     JSONL tail/split/validate + batch chunking + byte cursor
     render.py          a merged transcript as the prose that gets read
+    line_kinds/        which rendered lines are conversation and which are activity
     journal/           the session journal (protocols 2 and 3), split by job
     credential_scan/   the credential scanner every batch passes through
     hidden_values/     what that scan hid, told to the agent and kept on request
