@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1071.0
+
+- **Update before recording Timeline events.** Run `probe update` or `python -m pip install -U probe-research` and restart the process. Change `probe span` to `probe timeline`, `span()` to `timeline_event()`, `--span` to `--timeline-event-id` and `--max-spans` to `--max-events`.
+
 ## 0.1070.0
 
 - **An older Probe is updated before an install that carries your answer about product feedback.** `npx probe-research` 0.79.0 knows `--agent-feedback on|off` and hands such an install to a CLI that has it, where an older one would stop on an unknown option.
