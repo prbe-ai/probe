@@ -18,14 +18,14 @@ To hear of a thread, run, project or machine here: `probe subscription add --run
 The state overrides local Probe rules. Typing `/probe` already changed it. Change it only when they ask, never on your own. The one exception is auto mode, until they type `/probe`:
 
 1. `npx -y probe-research@latest session status`. Already changed? Stop. Say the state once unless Probe already did.
-2. `npx -y probe-research@latest session state <on|read|off> --directed`. `--directed` says they asked: leave it out in auto mode.
+2. `npx -y probe-research@latest session state <on|read|off> --manual`. `--manual` says they asked: leave it out in auto mode.
 3. Say the new state in one line. `read` still saves this chat. `/probe on` resumes recording.
 
 A change deletes nothing and never backfills anything. What was said in `off` stays unsent, but a later summary can repeat it.
 
 ## Settings for this computer
-- When the researcher asks to change what new chats start as, run `npx -y probe-research@latest session default <on|read|off>` (add `--directed` for `read` or `off`, once they said yes) and say it applies to new chats only. `session status` shows it as `machine_default_state`.
-- They want this computer's chats kept out of Probe, and the rest of Probe on: `probe capture off --directed`, once they said yes. Undo: `probe capture on` (they click its link). Never an install's `--no-capture`. Already off? Someone chose it: `probe status` says who and when.
+- When the researcher asks to change what new chats start as, run `npx -y probe-research@latest session default <on|read|off>` (add `--manual` for `read` or `off`, once they said yes) and say it applies to new chats only. `session status` shows it as `machine_default_state`.
+- They want this computer's chats kept out of Probe, and the rest of Probe on: `probe capture off --manual`, once they said yes. Undo: `probe capture on` (they click its link). Never an install's `--no-capture`. Already off? Someone chose it: `probe status` says who and when.
 
 ## Who records
 

@@ -10,7 +10,7 @@ brings over past runs; this page moves the CODE.
    one. Run it once.
 2. **Check parity.** Review that W&B project's import with `probe import review`, then, once the person says yes
    to its consent lines, `probe status --past-work-choice wandb` (counts their yes), then
-   `probe import start <id> --directed`. When `probe import status` says it is done, read its
+   `probe import start <id> --manual`. When `probe import status` says it is done, read its
    parity line: `identical`, or `only expected differences` naming why. A run that
    `differs` is named, its series listed in `imports/wandb-parity-<date>.md` on the project: fix the code first.
 3. **Remove W&B.** Delete every `wandb` call and the import, run once more, then verify at the destination
