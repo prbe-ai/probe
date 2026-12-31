@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1077.0
+
+- **Searching inside a chat or a file no longer cuts a table.** A match near a table used to show three lines around it, so an agent could get the header with none of the rows. The table's rows now come with the match, once, up to 3,000 bytes; a longer table says which lines it runs over.
+- **`probe run get` and `probe run check` say when a run has no hardware readings because its job ran an old Probe.** A job that joined a run with Probe SDK 0.939.0 or older sent none, and nothing said so. One line now names the version it ran and the one to update to, 0.940.0 or later; when the SDK is also far behind this CLI, the same line says both. With `--fields`, nothing extra is printed. `--json` has `hardware_gap`.
+- **Agents see a run's `system` metrics as its own.** The run view an agent reads left them out as machine readings; only metrics logged as `hardware` are left out now.
+
 ## 0.1076.0
 
 - **The skills say `--manual` instead of `--directed`.** Same flag, same commands.
