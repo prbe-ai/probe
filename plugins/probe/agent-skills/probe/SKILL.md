@@ -5,7 +5,7 @@ description: Probe records a team's ML work (projects, experiments, runs, files,
 
 # Probe
 
-Probe is the team's shared record of its ML work: projects, experiments, runs, files and agent sessions. Training code logs its own runs (`instrument-code`). People see the work in the dashboard. More: `probe docs 'QUESTION'` (not in `off`).
+Probe is the team's shared record of its ML work: projects, experiments, runs, files and agent sessions. Training code logs its own runs (`instrument-code`). People see the work in the dashboard. More: `probe docs 'QUESTION'`.
 
 - `/probe on`: record and search.
 - `/probe read`: Keep searching, write nothing. They ask for something Probe would record? Say once that `/probe on` would record it.

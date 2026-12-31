@@ -1454,87 +1454,10 @@ def get_seat_agent_line(session_id: str) -> "str | None":
 
 
 # ---------------------------------------------------------------------------
-# WHICH `probe` COMMANDS WRITE. One list, read by the plugin's guard hook and by
-# the CLI's own write gate (`probe.cli.write_gate`), so the two can never
-# disagree about what a command IS. Moved here from `tracking_guard.py`, which
-# re-exports the names.
+# WHAT A `probe` COMMAND IS, AND WHICH PROBE MODE LETS AN AGENT RUN IT. Each command's group comes from its row in
+# `shared/command_rules/commands.py`; the one rule (`check_command`) is asked by the plugin's guard hook, the CLI's
+# write gate (`cli/lifecycle/write_gate.py`) and the MCP bridge, so the three can never disagree.
 # ---------------------------------------------------------------------------
-
-#: Top-level probe commands that record research content whatever follows them.
-#: `outbox drain` is deliberately no write: draining an outbox delivers writes recorded
-#: BEFORE the researcher flipped the switch, and honouring the pre-off record is
-#: what "off deletes nothing" means.
-TOP_LEVEL_WRITES = frozenset(
-    {"log", "exec", "backfill", "import"}
-)
-
-#: Command groups whose verbs write research content unless the verb is a read.
-#: `session` is deliberately absent (it is the switch itself -- refusing
-#: `probe session track` would wall the researcher out of the un-mute), and so
-#: are the read groups and the machine-plumbing groups (context, token, mcp,
-#: workspace, shared, outbox, daemon).
-WRITE_GROUPS = frozenset(
-    {
-        "project",
-        "experiment",
-        "run",
-        "artifact",
-        "notes",
-        "timeline",
-        # `lineage add` and `lineage remove` change a link; `lineage show` reads.
-        "lineage",
-        # Decisions (decisions PR2): `add` records, `list` reads, `remove` removes.
-        "decision",
-        # Research threads: `list` and `get` read.
-        "thread",
-        # Plan stages: `save`, `update`, `cite` and `uncite` record; `show` reads.
-        "plan",
-        "trial",
-        # Saved formulas over a run's metrics: `metrics` itself only reads (`READ_GROUPS`).
-        "metrics view",
-        "paper",
-        "wandb",
-        # The data catalog (data-catalog C5): `source add`, `dataset add|use`
-        # and `checkpoint use` record; `list`, `show` and `download` read.
-        # `eval register` records an eval version as `source add` does (D3).
-        "source",
-        "eval",
-        "dataset",
-        "checkpoint",
-        # A project's or experiment's summary and its Metrics-center visuals,
-        # kept by the recorder (writer-owns-summary): `summary push` and
-        # `visuals set` record; `summary checkout` and `visuals options` read.
-        "summary",
-        "visuals",
-        # The live example (agent-prompt install D18): `example start|conclude` record,
-        # `status` reads, `keep` and `delete` end it. The agent runs them in every recorder mode.
-        "example",
-        # Panes (run compare + panes T11): `pane push` records; `data`, `get` and `list` read;
-        # `rm` removes.
-        "pane",
-        # Chart layouts (team flag chart_layouts): `chart set` and `chart layout` record.
-        "chart",
-        # `code save` records a run's code, `code attach|confirm|detach` change a project's repositories; `list` reads.
-        "code",
-        # Pins (pinned views D11): `list` reads; `add` records, `rm` removes, both the agent's own
-        # (DAEMON_AGENT_WRITES). Here, not in TOP_LEVEL_WRITES, which would make `list` a write too.
-        "pin",
-    }
-)
-
-#: Every subgroup inside a write group, and `metrics view` and `session project`. Its OWN verb decides,
-#: so `metrics view list` reads while `metrics view create` writes; read two words
-#: deep, every `metrics view` command looked like one read. Keys in the tables
-#: below name the three words (`wandb key set`); a bare subgroup key never matches.
-SUBGROUPS = frozenset(
-    {"metrics view", "project reference", "run group", "run input", "wandb key", "session project"}
-)
-
-#: Commands that only read unless given one of these flags: bare
-#: `project contributors` lists who is credited, `--add`/`--remove` change it.
-#: An argument the shell has not expanded yet (the guard hook reads the command
-#: TEXT) could be one of them, so it counts as a write too.
-READ_UNLESS_FLAGS = {"project contributors": frozenset({"--add", "--remove"})}
 
 #: Characters that mark a word the shell still expands (`$F`, `$(...)`, `--{add,x}`).
 #: Glob characters count only in an option's NAME (`--a[d]d`): a literal `[::1]`
@@ -1543,110 +1466,8 @@ READ_UNLESS_FLAGS = {"project contributors": frozenset({"--add", "--remove"})}
 _SHELL_EXPANSION_CHARS = frozenset("$`{")
 _GLOB_CHARS = frozenset("*?[")
 
-#: Verbs inside a write group that only read. Unknown verbs count as writes --
-#: the group already said "research content".
-READ_VERBS = frozenset(
-    {
-        "show",
-        "list",
-        "get",
-        "status",
-        "versions",
-        "cat",
-        "diff",
-        "search",
-        "events",
-        # `run bundle`: a run, its series and its files in one read.
-        "bundle",
-        "edits",
-        "commands",
-        "coordinates",
-        "download",
-        "help",
-        # `probe notes team` PRINTS the team note.
-        "team",
-        "check",
-        "reproduce",
-        # `probe run config` prints a run's effective config (`--file` the kept file).
-        "config",
-        # `probe notes checkout` pulls a note into a local file; the edit lands
-        # later through `push`. `audit-advisory` prints the note-size nudge the
-        # `note_audit` hook shows.
-        "checkout",
-        "audit-advisory",
-        # `probe checkpoint best` prints the best save by a named metric.
-        "best",
-        # `probe run count` prints how many runs a listing's filters match.
-        "count",
-        # Print what is already recorded: `artifact tree|pin-impact`,
-        # `experiment|paper edges`, `metrics view data|preview`
-        # (a preview evaluates a spec without saving it).
-        "tree",
-        "pin-impact",
-        "edges",
-        "data",
-        "preview",
-        # `run inputs|upstream`: what a run read and built on (lineage plan L5).
-        "inputs",
-        "upstream",
-        # `run compare`: what differs between runs.
-        "compare",
-        # `experiment|project lineage`: the entity's own links in and out.
-        "lineage",
-        # `experiment inherited`: what a fork reads live from its source.
-        "inherited",
-        # `project branches`, `experiment branch`: the lines of work.
-        "branches",
-        "branch",
-        # `paper citations|graph`: the citation links the server read from
-        # bibliographies (citation graph, Track C).
-        "citations",
-        "graph",
-        # `paper find`: the research literature (the MCP's `find_papers`), an
-        # outside index; it adds nothing to the team's records.
-        "find",
-        # `visuals options`: what a summary's tables and charts may name.
-        "options",
-        # `project suggest`: the projects a run may be filed in (agent-prompt install D22).
-        "suggest",
-        # `run logs`: what a run printed (run logs as a first-class feature).
-        "logs",
-        # `code restore`: a run's code back, as `artifact download` does a file.
-        "restore",
-    }
-)
-
-#: Verbs inside a write group that REMOVE research rather than record it. Never
-#: refused: cleanup must stay possible in every state.
+#: Verbs that take something away.
 REMOVAL_VERBS = frozenset({"delete", "remove", "rm", "prune", "purge"})
-
-#: ...except these, which are writes: an unpin changes what the whole team sees, so `read` and
-#: `off` refuse it as they refuse `pin add` (pinned views D12). A thread's delete erases teammates' words.
-REMOVAL_WRITES = frozenset({"pin remove", "thread delete"})
-
-#: "group verb" pairs (three words under a `SUBGROUPS` entry) inside a write
-#: group that are machine plumbing, not a
-#: record of the work, so no state refuses them. `notes sync` is the team note's
-#: own sync, which hooks run in the background and which the switch has never
-#: governed (see `version_check._spawn_session_maintenance`); `project use` only sets the
-#: local default project. `wandb discover` scans a local folder and `wandb key
-#: set|status` and `wandb login` store or check a local credential, and `wandb find` lists where W&B runs and keys
-#: are here (never a key): none of them talks to Probe.
-#: `wandb key request|receive` (the W&B key drop, fixes-1107b T5) hand that local credential over from
-#: the person's browser: they write no record of the work either.
-#: `example keep` ends the live example's hold on this chat (its pins) and marks it
-#: kept: cleanup, like its delete, so it stays possible in every state.
-#: `import folders|review|status|question` read this computer's chats, folders and import jobs and save a
-#: local review; nothing reaches the team's records until `import start|resume`, writes the
-#: person asks for (`--manual` in a daemon chat; refused in a `read` or `off` one, D51).
-#: `import cancel` stops a local import the person asked to stop (fixes-1107b T6b): what came in stays.
-#: `code show|commits` read one run's or project's saved code: no state ever refused them.
-UNGATED_COMMANDS = frozenset(
-    {"code commits", "code show",
-     "notes sync", "project use", "wandb discover", "wandb find", "wandb key set", "wandb key status", "wandb login",
-     "wandb key request", "wandb key receive", "example keep", "import folders", "import review", "import status",
-     "import question", "import cancel", "import key request", "import key receive"}
-)
 
 #: A write whose flag also makes another command's write, so it is classified as that one and every
 #: rule for it applies: `pane push --pin` pins the pane it saves, so it is `pin add` (pinned views
@@ -1765,34 +1586,169 @@ def is_help_flag(word: str, args: "list[str]") -> bool:
         return True
     return word in HELP_FLAGS and not _may_pass_options_on(args)
 
-#: Groups whose whole job is READING research content. Refused only under `off`.
-#: `docs` reads Probe's own docs, not the team's record: a read so that `off`
-#: refuses it as it refuses `paper find`.
-READ_GROUPS = frozenset(
-    {"metrics", "shared", "docs", "samples", "episodes", "watch"}
-)
-
-#: Commands inside a `READ_GROUPS` group that record rather than print:
-#: `metrics backfill` stores a derived curve,
-#: `samples export` writes a file and can register it as a dataset, `episodes cancel|retry`
-#: ask a running rollout's producer to stop or rerun it, `episodes tail` asks it to send its turns (a watch
-#: the server stores, renewed while it runs), `samples proxy` records a run's rollouts.
-#: Read as reads, `read` let them through.
-READ_GROUP_WRITES = frozenset(
-    {"metrics backfill", "samples export", "samples proxy", "episodes cancel", "episodes retry", "episodes tail"}
-)
-
-#: ...and the ones that remove: cleanup, never refused, as `REMOVAL_VERBS` is in
-#: a write group. Read as reads, `off` refused them.
-READ_GROUP_REMOVALS = frozenset({"metrics delete", "shared delete"})
-
-#: Commands of a plumbing group (not in WRITE_GROUPS) that record research
-#: content: `workspace set` picks the workspace's best experiment, `session project
-#: set|clear` where the session's runs go (the daemon's: not in DAEMON_AGENT_WRITES).
-PLUMBING_GROUP_WRITES = frozenset({"workspace set", "session project set", "session project clear"})
-
 # BEGIN COMMAND_TABLE (generated by `make sync-command-table`; edit the rows in shared/command_rules/commands.py)
 _COMMAND_SETS = {
+    "run": frozenset({
+        "code save",
+        "exec",
+        "log",
+        "run child", "run end", "run fork", "run resume", "run start", "run token",
+        "samples proxy",
+        "timeline add",
+        "trial add", "trial drain", "trial expand", "trial export", "trial reconcile", "trial stage", "trial watch",
+    }),
+    "about": frozenset({
+        "access-group list",
+        "agent-rules refresh",
+        "approvals",
+        "ask",
+        "capture off", "capture on",
+        "capy disconnect", "capy sync",
+        "cli search",
+        "client check",
+        "compute clusters", "compute connect", "compute disable", "compute enable", "compute enroll-token list",
+        "compute history", "compute idle", "compute job save", "compute job show", "compute job stop", "compute node",
+        "compute nodes", "compute queue", "compute queue login", "compute queue logout", "compute reply",
+        "compute run", "compute usage",
+        "context list", "context show",
+        "daemon status",
+        "docs",
+        "doctor",
+        "draft edit",
+        "example delete", "example keep", "example status",
+        "feedback flush", "feedback install", "feedback send",
+        "file preview",
+        "import cancel", "import check", "import find", "import folders", "import key receive", "import key request",
+        "import question", "import review", "import status",
+        "install",
+        "login",
+        "logout",
+        "mcp status",
+        "notes sync",
+        "outbox drain", "outbox retry", "outbox status", "outbox watch",
+        "repair",
+        "service check-now", "service start", "service status", "service stop",
+        "session answer", "session control", "session default", "session env", "session keep-secrets", "session owed",
+        "session project show", "session send", "session state", "session status", "session toggle", "session track",
+        "session untrack",
+        "setup",
+        "status",
+        "statusline show", "statusline status",
+        "subscription add", "subscription list", "subscription remove",
+        "sync",
+        "token list",
+        "uninstall",
+        "update",
+        "wandb discover", "wandb find", "wandb key receive", "wandb key request", "wandb key set", "wandb key status",
+        "wandb login",
+        "whoami",
+        "wizard",
+        "workspace get", "workspace limit", "workspace list", "workspace use", "workspace writers show",
+    }),
+    "lookup": frozenset({
+        "artifact download", "artifact list", "artifact pin-impact", "artifact tree", "artifact versions",
+        "checkpoint best", "checkpoint list",
+        "code commits", "code list", "code restore", "code show",
+        "daemon log", "daemon session", "daemon task",
+        "dataset download", "dataset list", "dataset show",
+        "decision list",
+        "episodes commands", "episodes list", "episodes live", "episodes show", "episodes weights",
+        "experiment branch", "experiment edges", "experiment get", "experiment inherited", "experiment lineage",
+        "experiment list", "experiment reproduce", "experiment versions",
+        "lineage show",
+        "mcp call", "mcp tools",
+        "metrics export", "metrics grouped", "metrics latest", "metrics list", "metrics plot", "metrics points",
+        "metrics table", "metrics view data", "metrics view list", "metrics view preview", "metrics view show",
+        "notes audit-advisory", "notes checkout", "notes find", "notes list", "notes show", "notes status",
+        "notes team", "notes versions",
+        "pane data", "pane get", "pane list", "pane versions",
+        "paper citations", "paper edges", "paper find", "paper graph", "paper list", "paper show",
+        "pin list",
+        "plan list", "plan show",
+        "project branches", "project contributors", "project get", "project lineage", "project list",
+        "project suggest",
+        "run bundle", "run check", "run commands", "run compare", "run config", "run coordinates", "run count",
+        "run edits", "run events", "run get", "run group get", "run group list", "run inputs", "run list", "run logs",
+        "run reproduce", "run upstream",
+        "samples capture", "samples compare", "samples dataset-scores", "samples export", "samples failures",
+        "samples hardware", "samples list", "samples logs", "samples points", "samples show", "samples stats",
+        "samples task", "samples task-history", "samples tasks", "samples tokens", "samples verdict",
+        "session export",
+        "shared download", "shared list",
+        "source list", "source show",
+        "summary checkout",
+        "thread get", "thread list",
+        "timeline get", "timeline list",
+        "visuals options",
+        "watch",
+    }),
+    "write": frozenset({
+        "artifact add", "artifact move", "artifact version-add",
+        "backfill",
+        "chart layout", "chart set",
+        "checkpoint use",
+        "code attach", "code confirm", "code detach",
+        "dataset add", "dataset use",
+        "decision add",
+        "episodes cancel", "episodes retry", "episodes tail",
+        "eval register",
+        "example conclude", "example start",
+        "experiment create", "experiment fork", "experiment freeze", "experiment move", "experiment set",
+        "lineage add",
+        "metrics backfill", "metrics view create", "metrics view update",
+        "notes append", "notes create", "notes edit", "notes push", "notes rename", "notes revert", "notes write",
+        "pane push", "pane revert",
+        "paper add", "paper tag", "paper update",
+        "pin add", "pin remove",
+        "plan cite", "plan save", "plan uncite", "plan update",
+        "project create", "project move", "project reference add", "project set", "project tag",
+        "run allow-file", "run edit", "run expect", "run group create", "run group set", "run move",
+        "run outside-ids", "run revert", "run send", "run set", "run tag",
+        "session project clear", "session project set",
+        "source add",
+        "summary append", "summary edit", "summary push",
+        "thread add", "thread comment", "thread delete", "thread link", "thread resolve", "thread set",
+        "thread unlink",
+        "visuals set",
+        "workspace create", "workspace generation", "workspace icon", "workspace rename", "workspace set",
+    }),
+    "removal": frozenset({
+        "artifact delete",
+        "decision delete",
+        "experiment delete",
+        "lineage remove",
+        "metrics delete", "metrics view delete",
+        "notes delete",
+        "pane delete",
+        "paper delete",
+        "project delete", "project reference remove",
+        "run delete",
+        "shared delete",
+    }),
+    "keys": frozenset({
+        "compute disconnect", "compute enroll-token create", "compute enroll-token revoke",
+        "context delete", "context use",
+        "daemon install",
+        "mcp env", "mcp headers", "mcp token set", "mcp token unset",
+        "outbox adopt", "outbox discard", "outbox pause", "outbox rename", "outbox resume",
+        "project use",
+        "session undelete",
+        "snapshot-prune-refs",
+        "statusline install", "statusline uninstall",
+        "team-key create", "team-key list",
+        "token create", "token extend", "token revoke",
+    }),
+    "bulk": frozenset({
+        "artifact gc-uploads",
+        "import resume", "import start", "import wandb",
+        "session delete",
+        "workspace delete",
+    }),
+    "never": frozenset({
+        "daemon authorize", "daemon override", "daemon worker",
+        "deny",
+        "session initialize",
+    }),
     "agent_writes": frozenset({
         "chart layout", "chart set",
         "code save",
@@ -1813,75 +1769,64 @@ _COMMAND_SETS = {
         "episodes cancel", "episodes retry", "episodes tail",
         "run allow-file", "run expect", "run send",
     }),
-    "agent_allowed": frozenset({
-        "access-group list",
-        "agent-rules refresh",
-        "approvals",
-        "artifact download",
-        "ask",
-        "capy disconnect", "capy sync",
-        "cli search",
-        "client check",
-        "code restore",
-        "compute clusters", "compute history", "compute idle", "compute job save", "compute job show",
-        "compute job stop", "compute node", "compute nodes", "compute queue", "compute reply", "compute run",
-        "compute usage",
-        "context list", "context show",
-        "daemon status",
-        "dataset download",
-        "docs",
-        "draft edit",
-        "feedback flush", "feedback install", "feedback send",
-        "file preview",
-        "mcp status",
-        "notes sync",
-        "outbox drain", "outbox retry", "outbox status", "outbox watch",
-        "paper find",
-        "pin add", "pin list", "pin remove",
-        "run check", "run expect",
-        "service check-now",
-        "session answer", "session env", "session keep-secrets", "session owed", "session project show",
-        "session send", "session status",
-        "statusline show", "statusline status",
-        "subscription add", "subscription list", "subscription remove",
-        "sync",
-        "token list",
-        "workspace create", "workspace generation", "workspace get", "workspace icon", "workspace limit",
-        "workspace list", "workspace rename", "workspace use", "workspace writers show",
-    }),
-    "one_run_reads": frozenset({
-        "artifact tree", "artifact versions",
-        "checkpoint best",
-        "code show",
+    "own_lookups": frozenset({
+        "artifact download", "artifact list", "artifact tree", "artifact versions",
+        "checkpoint best", "checkpoint list",
+        "code list", "code restore", "code show",
+        "dataset download", "dataset list",
         "episodes commands", "episodes list", "episodes live", "episodes show", "episodes weights",
+        "experiment get", "experiment list",
         "metrics export", "metrics grouped", "metrics list", "metrics plot", "metrics points", "metrics table",
-        "run bundle", "run commands", "run compare", "run config", "run edits", "run events", "run get", "run inputs",
-        "run logs", "run reproduce", "run upstream",
+        "metrics view list", "metrics view show",
+        "notes list", "notes show", "notes versions",
+        "pane data", "pane get", "pane list", "pane versions",
+        "paper find", "paper show",
+        "pin list",
+        "plan list", "plan show",
+        "project contributors", "project get", "project list", "project suggest",
+        "run bundle", "run check", "run commands", "run compare", "run config", "run count", "run edits",
+        "run events", "run get", "run group get", "run group list", "run inputs", "run list", "run logs",
+        "run reproduce", "run upstream",
         "samples capture", "samples compare", "samples dataset-scores", "samples failures", "samples hardware",
         "samples list", "samples logs", "samples points", "samples show", "samples stats", "samples task",
         "samples task-history", "samples tasks", "samples tokens", "samples verdict",
-        "timeline get", "timeline list",
-    }),
-    "pane_reads": frozenset({
-        "pane data", "pane get", "pane list", "pane versions",
-    }),
-    "table_reads": frozenset({
-        "artifact list",
-        "checkpoint list",
-        "code list",
-        "dataset list",
-        "experiment get", "experiment list",
-        "metrics view list", "metrics view show",
-        "notes list", "notes show", "notes versions",
-        "paper show",
-        "plan list", "plan show",
-        "project contributors", "project get", "project list", "project suggest",
-        "run count", "run group get", "run group list", "run list",
         "source list", "source show",
         "thread get", "thread list",
+        "timeline get", "timeline list",
     }),
 }
 # END COMMAND_TABLE
+
+# A command's group, as `commands.py` names it.
+GROUP_RUN = "run"
+GROUP_ABOUT = "about"
+GROUP_LOOKUP = "lookup"
+GROUP_WRITE = "write"
+GROUP_REMOVAL = "removal"
+GROUP_KEYS = "keys"
+GROUP_BULK = "bulk"
+GROUP_NEVER = "never"
+_COMMAND_GROUPS = {
+    command: group
+    for group in (GROUP_RUN, GROUP_ABOUT, GROUP_LOOKUP, GROUP_WRITE, GROUP_REMOVAL, GROUP_KEYS, GROUP_BULK, GROUP_NEVER)
+    for command in _COMMAND_SETS[group]
+}
+
+#: Commands a flag moves to another group. Bare `project contributors` lists who is credited; `samples export` writes a
+#: file here, and with the flag a team dataset too; `workspace use --clear` leaves every create with no workspace, and
+#: `workspace limit` with a flag, or a workspace (`_SETS_BY_ARGUMENT`), sets what Probe reads on this computer. A word
+#: the shell has not filled in yet could be the flag, so it counts (`_flag_writes`).
+GROUPS_BY_FLAG = {
+    "project contributors": (frozenset({"--add", "--remove"}), GROUP_WRITE),
+    "samples export": (frozenset({"--register-dataset"}), GROUP_WRITE),
+    "workspace use": (frozenset({"--clear"}), GROUP_KEYS),
+    "workspace limit": (frozenset({"--team", "--team-items"}), GROUP_KEYS),
+}
+#: The command whose argument (a workspace) sets it: bare, it only shows.
+_SETS_BY_ARGUMENT = "workspace limit"
+
+#: The lookups an agent makes all the time beside the daemon: `OWN_LOOKUP_NOTE` does not follow them.
+OWN_LOOKUPS = _COMMAND_SETS["own_lookups"]
 
 # BEGIN OLD_NAMES (generated by `make sync-old-names`; edit the rows in shared/command_rules/old_names/old_names.py)
 _OLD_NAMES = {
@@ -1994,8 +1939,8 @@ _REMOVED_NAMES = {
 #: daemon never authors -- and the project a run needs when none fits (daemon v2,
 #: D2 / S11; every run has a project since floating runs retired). The
 #: experiment and sweep group a run belongs in, and renaming or moving projects
-#: and runs, stay the DAEMON's. Keys are "group verb" (three
-#: words under a `SUBGROUPS` entry), or the bare top-level command.
+#: and runs, stay the DAEMON's. Keys are the command's own
+#: words, as the command table has them (`COMMANDS`).
 #: `probe session status` prints this list as `daemon.agent_writes`, and
 #: `DAEMON_CONTEXT` below says the same thing in words.
 #: `run token` mints, extends or revokes the one-run token a remote job records
@@ -2012,7 +1957,7 @@ _REMOVED_NAMES = {
 DAEMON_AGENT_WRITES = _COMMAND_SETS["agent_writes"] | {KEPT_ARTIFACT_ADD} | FLAG_ONLY_KEYS
 
 #: The agent's writes (`DAEMON_AGENT_WRITES`) that name a run: inside a run (`PROBE_RUN_ID`) they are
-#: its own work only on that run (`write_gate._refuse_records`). `episodes cancel|retry|tail RUN ROLLOUT` ask a
+#: its own work only on that run (`write_gate._refuse_in_run`). `episodes cancel|retry|tail RUN ROLLOUT` ask a
 #: producer of RUN, so inside r1 a rollout of r2 is gated like any write.
 AGENT_WRITES_NAMING_A_RUN = _COMMAND_SETS["agent_writes_on_one_run"] | frozenset(
     key for key in FLAG_ONLY_KEYS if key.startswith("run set ")
@@ -2026,15 +1971,6 @@ AGENT_WRITES_NAMING_A_RUN = _COMMAND_SETS["agent_writes_on_one_run"] | frozenset
 #: admits it only anchored to the run (no `--project`, `--experiment`,
 #: `--workspace`, `--shared` or `--from-manifest`).
 DAEMON_RUN_WRITES = frozenset({"artifact add"})
-
-#: What a refusal tells the agent about `MANUAL_FLAG` (the gate lets a marked write through
-#: the `daemon` state; the daemon sees it in the transcript and does not repeat it): the `daemon` state's
-#: (`DENY_REASON_DAEMON`) and the daemon profile's, for a write
-#: (`DAEMON_PROFILE_DENY_WRITE`) or a `DAEMON_PROFILE_DIRECTED` workspace change.
-DIRECTED_RETRY = "If the researcher asked for exactly this, run it again with `--manual`."
-#: ...and the daemon-profile agent's other way to a write (Richard's approved
-#: text, 2026-10-13): a request to the daemon's writer (`probe ask --writer`).
-WRITER_RETRY = 'Otherwise ask the daemon\'s writer: `probe ask --writer "<request>"`.'
 
 
 def carries_directed(args: "list[str]") -> bool:
@@ -2050,8 +1986,8 @@ def carries_directed(args: "list[str]") -> bool:
 def command_words(args: "list[str]") -> "list[str]":
     """The (at most three) words click dispatches on, from the args after `probe`.
 
-    The classifier treats the third as a command word only under a `SUBGROUPS`
-    entry; anywhere else it is the command's first argument, and is ignored.
+    The third is a command word only where the command table has a command of
+    three; anywhere else it is the command's first argument, and is ignored.
     Mirrors click's own resolution closely enough for a gate: options are
     skipped, and so is the VALUE of a root option that takes one; a `--` before
     the command words is skipped too (click still dispatches the command after
@@ -2175,48 +2111,43 @@ def _mark_bare_id(rest: "list[str]", value_options: "list[str]") -> "list[str]":
     return rest
 
 
-def classify_probe_args(args: "list[str]") -> "tuple[str | None, str]":
-    """`(kind, matched)` for the args after `probe`; kind is write/read/None.
-
-    `matched` is `probe <head>` or `probe <head> <verb>`, the words a refusal
-    names; under a `SUBGROUPS` entry `<head>` is the subgroup's two words. The
-    ONE classifier: the CLI's write gate and the plugin's guard hook both call it.
-    """
+def find_command_group(args: "list[str]") -> "tuple[str, str | None]":
+    """`(name, group)` of the command the args after `probe` run: its words as the table has them, and what the modes
+    judge it by. A flag that makes it more than its row says counts (`WRITES_ALSO`, `FLAG_ONLY_WRITES`,
+    `GROUPS_BY_FLAG`). `(words, None)` for one the table does not have: a group alone, a word the shell still fills in,
+    no such command, or one newer than this copy."""
     words = command_words(args)
-    if not words:
+    for size in (3, 2, 1):
+        name = " ".join(words[:size])
+        if len(words) < size or name not in _COMMAND_GROUPS:
+            continue
+        if name in WRITES_ALSO and _names_flag(args, WRITES_ALSO[name][0]):
+            return (WRITES_ALSO[name][1], GROUP_WRITE)
+        if name in FLAG_ONLY_WRITES:
+            flag = _get_only_flag(args, name)
+            return (name + " " + flag if flag else name, GROUP_WRITE)
+        flags, by_flag = GROUPS_BY_FLAG.get(name, (frozenset(), None))
+        if _flag_writes(args, flags) or (name == _SETS_BY_ARGUMENT and len(words) > size):
+            return (name, by_flag)
+        return (name, _COMMAND_GROUPS[name])
+    size = 3 if len(words) == 3 and _is_group(" ".join(words[:2])) else 2 if words and _is_group(words[0]) else 1
+    return (" ".join(words[:size]), None)
+
+
+def classify_probe_args(args: "list[str]") -> "tuple[str | None, str]":
+    """`(kind, matched)` for the args after `probe`: "write" (it records something), "read" (it looks the team's
+    record up) or None (Probe itself, or something taken away), and `probe <command>`. What the summary, note and
+    logbook bookkeeping asks; whether a chat may run it is `check_command`'s. A word a known group does not have is a
+    write: the command may be newer than this copy."""
+    name, group = find_command_group(args)
+    if not name:
         return (None, "")
-    group = head = words[0]
-    verb = words[1] if len(words) > 1 else ""
-    if head + " " + verb in SUBGROUPS:
-        head, verb = head + " " + verb, words[2] if len(words) > 2 else ""
-    command = head + " " + verb
-    if command in UNGATED_COMMANDS:
-        return (None, "probe " + command)
-    if head in TOP_LEVEL_WRITES:
-        return ("write", "probe " + head)
-    if command in READ_GROUP_WRITES or command in PLUMBING_GROUP_WRITES:
-        return ("write", "probe " + command)
-    if command in READ_GROUP_REMOVALS:
-        return (None, "probe " + head)
-    if head in READ_GROUPS:
-        return ("read", "probe " + head)
-    if command in WRITES_ALSO and _names_flag(args, WRITES_ALSO[command][0]):
-        return ("write", "probe " + WRITES_ALSO[command][1])
-    if command in REMOVAL_WRITES:
-        return ("write", "probe " + command)
-    if command in READ_UNLESS_FLAGS:
-        writes = _flag_writes(args, READ_UNLESS_FLAGS[command])
-        return ("write" if writes else "read", "probe " + command)
-    if command in FLAG_ONLY_WRITES:
-        flag = _get_only_flag(args, command)
-        if flag is not None:
-            return ("write", "probe " + command + " " + flag)
-    if group in WRITE_GROUPS or head in WRITE_GROUPS:
-        if verb in READ_VERBS:
-            return ("read", "probe " + command)
-        if verb and verb not in REMOVAL_VERBS:
-            return ("write", "probe " + command)
-    return (None, "probe " + head)
+    if group is None:
+        return ("write" if " " in name and not _is_group(name) else None, "probe " + name)
+    if group == GROUP_LOOKUP:
+        return ("read", "probe " + name)
+    is_write = group in (GROUP_RUN, GROUP_WRITE) or (group == GROUP_BULK and name.split()[-1] not in REMOVAL_VERBS)
+    return ("write" if is_write else None, "probe " + name)
 
 
 def _get_only_flag(args: "list[str]", command: str) -> "str | None":
@@ -2256,157 +2187,6 @@ def daemon_allows_agent(matched: str) -> bool:
     return key in DAEMON_AGENT_WRITES
 
 
-#: THE DAEMON PROFILE (daemon reads): the machine installed the lean
-#: `probe-research-daemon` plugin, so the daemon records AND reads, and the main
-#: agent's `probe` is `ask`, `exec`, its runs' own data and its panes
-#: (`DAEMON_AGENT_WRITES`), reads of one run (`DAEMON_PROFILE_RUN_READS`), of
-#: one scope's panes (`DAEMON_PROFILE_PANE_READS`) or of the team's tables
-#: (`DAEMON_PROFILE_TABLE_READS`), `session status` and Probe's
-#: own upkeep (`DAEMON_PROFILE_ALLOWED`). The guard in that
-#: plugin refuses every other `probe` command, reads included, with
-#: `DAEMON_PROFILE_DENY` (the approved text, pinned by `test_daemon_profile.py`:
-#: `agent/tests/fixtures/daemon_prompts/reads/agent-facing/guard-refusal.NEW.md`), except a write
-#: the researcher asked for (`--manual`), which runs as in the `daemon` state.
-#: `probe --version` needs no entry (no command words); `probe version` is the
-#: experiment-versions group, a write. While the researcher has Probe inline
-#: (`is_inline`) the guard refuses only `RESEARCHER_SWITCH`.
-#: `paper find` reads the research literature, an outside index, not the team's
-#: records, so the agent runs it itself (Richard 2026-10-12: "just the tools
-#: where it makes sense for the agent to call it directly"). `docs` searches
-#: Probe's own docs, an outside source too and not the team's records: the same
-#: rule, and the only way this profile reaches them (it has no MCP). `feedback send`
-#: saves feedback for the Probe team and sends it, with no question
-#: (`probe.shared.feedback.feedback`). `feedback install` sends the install's note,
-#: once, from the agent installing Probe (its text may hold `$` or braces, which
-#: upkeep refuses). `approvals` lists the
-#: questions the daemon holds for the researcher: in an agent's shell the CLI
-#: only lists them and answers nothing (`daemon_cli.approvals_cmd`). Never
-#: `deny`: a no is the researcher's.
-#: The rest, none a listing of the team's work: what Probe's own messages send
-#: the agent to -- `outbox status` (the banner on every command, a `run end`
-#: that could not close), `run check` (the SDK's capture warning), `sync` (an
-#: offline run's "deliver it with `probe sync`"), `artifact download`
-#: (`instrument-code`: a checkpoint back, bytes `probe ask` cannot hand over),
-#: `dataset download` and `code restore` (a stored dataset, a run's code: both
-#: only into a new or empty folder, which the commands themselves hold an agent to) --
-#: and this machine's diagnostics: `daemon status` (is the daemon `probe ask`
-#: waits on alive), `whoami` and `context list` (which team the runs land in).
-#: And this machine's delivery (`service check-now`, `outbox drain|retry|watch`,
-#: `token list`), local files (`draft edit`, `file preview`), and
-#: team-note and managed-block upkeep. A daemon-profile agent could not run `probe update
-#: --check` (2026-10-21) while nothing it ran touched the team's records.
-#: A list, not "whatever the classifier calls neither read nor write": a word
-#: the guard cannot read (`probe $G delete r1`) or a command added later stays
-#: refused, and every such command's row says `is_agent_allowed` True or False
-#: (`test_command_table.py`), so a new one fails a test instead of going stale here.
-#: The daemon's, though the classifier says neither: what moves the key, account,
-#: server or folder the daemon records with (`login` -- `PROBE_BASE_URL` in the
-#: environment moves the server, out of the guard's sight -- `logout`, `context
-#: use|delete`, `project use`, `token revoke`, `session
-#: initialize`), the team's permissions, printed
-#: secrets (`mcp headers|env`, `token create`), the researcher's agent settings
-#: (`statusline install|uninstall`), and the daemon's own ledger and install.
-#: Nobody's but the researcher's, in their own terminal: what drops, renames, moves or holds queued writes
-#: (`outbox adopt|discard|pause|rename|resume`); the daemon is refused them too (`command_rules.MACHINE`).
-#: `session send` messages one of the researcher's own sessions (an orchestrator
-#: steering its workers, G7): the server takes it only for a session of the same
-#: person and labels it as from an agent session, never as the researcher.
-#: `session answer` is the agent's answer to a Probe compute message sent to this session (accept, decline,
-#: done): the server takes it only for a message of the caller's own session.
-#: `session keep-secrets` has this chat's uploader save parts of its own copy as typed (agent feedback D39).
-#: `session owed` reads the session's own owed ledger (notes parity N3); the
-#: plugin's end-of-turn hook runs it, and the agent may too. `session project show`
-#: prints where this session's runs go, as `session status` does; `session env` prints the session itself. `cli search`
-#: searches this CLI's own commands, on this computer.
-#: Probe's own upkeep the person asks for (install, update, uninstall, imports,
-#: the example, W&B, the new-chat default, the service) is `PROBE_UPKEEP`, read
-#: with its flags, not here by name (fixes-1107b T2).
-#: `pin add|list|rm` pin a view, read the pins and unpin (pinned views D11, run flags D13):
-#: the daemon's writer never pins, so they are the agent's (DAEMON_AGENT_WRITES).
-#: `client check` runs the agent's own client against a stand-in on this computer: nothing reaches Probe.
-#: `compute nodes|node|clusters` read the team's GPU machines and who is on each GPU (probe-node).
-#: `workspace create|use|icon|rename|generation` and a bare `workspace limit` (shows it): workspaces are the
-#: person's own setup, which the daemon never manages.
-DAEMON_PROFILE_ALLOWED = _COMMAND_SETS["agent_allowed"]
-
-#: Workspace changes the main agent runs in the daemon profile only with `--manual` (the
-#: person asked): `delete` (an empty workspace). Still plumbing, so `off` and `read` keep running them.
-DAEMON_PROFILE_DIRECTED = frozenset({"workspace delete"})
-#: ...and admitted ones these flags make such a change: `use --clear` leaves creates with no
-#: workspace (`workspace_required` on a team with several, the daemon's filing too), and `limit`
-#: with `--team`, `--team-items` or a workspace sets or clears what Probe reads on this computer.
-DAEMON_PROFILE_DIRECTED_FLAGS = {
-    "workspace use": frozenset({"--clear"}),
-    "workspace limit": frozenset({"--team", "--team-items"}),
-}
-#: The admitted command whose argument (a workspace) sets it: bare, it only shows.
-_SETS_BY_ARGUMENT = "workspace limit"
-
-#: Reads of ONE run, named by its id: the agent looks at the runs it launched
-#: (is the loss falling, did the checkpoint land) without waiting on `probe ask`
-#: (Richard 2026-10-21: the agent should see its own runs). Any run id passes --
-#: the hook cannot tell this session's runs from a teammate's, and the ids an
-#: agent holds are the ones `probe exec` printed or the daemon handed it.
-#: The team's tables are `DAEMON_PROFILE_TABLE_READS`; searches across the team's
-#: work (`metrics latest`, `lineage show`, `code commits`) stay the daemon's,
-#: through `probe ask`.
-#: A run's samples and best checkpoint are its own (`instrument-code` checks the
-#: capture of a run before its long launch); `samples export` writes, so it stays out.
-DAEMON_PROFILE_RUN_READS = _COMMAND_SETS["one_run_reads"]
-
-#: Reads of the panes the agent writes (`write-pane`), in the one project or
-#: experiment the agent names: what a recipe resolves to over that scope's runs,
-#: checked before a push (`pane data`), and a pane read back (`pane get`, `pane
-#: list`). A pane cannot be written without them (R10), so they are admitted
-#: though `pane data` reads a scope's runs as the pane will; searches and
-#: listings across the team's work stay the daemon's.
-#: A pane's history (`pane versions`): its versions, read before a revert.
-DAEMON_PROFILE_PANE_READS = _COMMAND_SETS["pane_reads"]
-
-#: The team's tables, one page at a time: runs with their latest metrics (`run list
-#: --latest-metrics loss`, `--project <slug>` for one project), how many, experiments,
-#: projects, a project or experiment, and one entity's notes. Each is a plain listing
-#: the server answers the same way every time, not a search. A lookup like these
-#: through `probe ask` took 40 s at the median (Bucket, 2026-11-16); read directly it
-#: takes about a second. Searches stay the daemon's (`notes find`, `metrics latest`).
-#: And plain lookups by id, scoped to one project, experiment or run, or paged
-#: (round 3, 2026-11-17; `paper show`, 2026-12-23):
-#: `--query` on `dataset|source list` filters by text, not a search; `project contributors`
-#: reads unless `--add`/`--remove` (`READ_UNLESS_FLAGS`).
-#: Kept the daemon's for reading a whole inventory or graph, or hiding pages:
-#: `decision list`, `metrics latest`, `experiment versions`, `project
-#: branches`, `dataset show`, `paper list`, `shared list`, `metrics view data`.
-DAEMON_PROFILE_TABLE_READS = _COMMAND_SETS["table_reads"]
-
-#: ...but never every page at once: `run list --all` walks every page and holds every
-#: run in memory; one page is at most 200 rows. (`project list --all` is one page
-#: across workspaces, so it stays admitted.) The refusal names the flag
-#: (`DAEMON_PROFILE_EVERY_PAGE_DENY`).
-DAEMON_PROFILE_TABLE_UNBOUNDED = {"run list": frozenset({"--all"})}
-
-#: ...but not where a flag writes what it read: `run reproduce --materialize`
-#: restores the run's captured tree over the files already in its folder, and
-#: `--export` writes a file, as `run logs --output` does. A word the shell still
-#: expands may be either. `pane get --out` is admitted (agent-friendly B3): it writes
-#: the agent's own pane as the two files `pane push` takes, as `| jq -r .html > f` would.
-DAEMON_PROFILE_READ_WRITES = {
-    "run reproduce": frozenset({"--materialize", "--export"}),
-    "run logs": frozenset({"--output"}),
-}
-
-#: `probe wizard` (and its old name `setup`) also holds the researcher's own
-#: settings -- who records, capture, the new-session default, imports,
-#: uninstall, and signing in and out, which set the account, server and key the
-#: daemon records with -- so the daemon profile runs it plainly only: for one of
-#: these actions, with no flag but `DAEMON_PROFILE_PLAIN_FLAGS`, nothing
-#: positional and no root option. `probe install` (the guided install) is kept
-#: outright.
-DAEMON_PROFILE_WIZARD_ACTIONS = frozenset({"update", "diagnose"})
-DAEMON_PROFILE_PLAIN_FLAGS = {
-    "wizard": frozenset({"--action", "--yes", "-y", "--json", "--no-browser"}),
-    "setup": frozenset({"--action", "--yes", "-y", "--json", "--no-browser"}),
-}
-
 #: The researcher's switch for this chat, typed into a shell. The agent moves it
 #: only when the person asked, with `--manual`, and only by `session state
 #: <target>` (fixes-1107b T3): `toggle`, `track` and `untrack` flip it, so a
@@ -2420,14 +2200,10 @@ RESEARCHER_SWITCH = frozenset(
 #: The one switch command an agent may run, with `--manual` (T3): it sets, never flips.
 SWITCH_SET = "session state"
 
-#: What the CLI's write gate leaves to the guard hook alone (`write_gate._refuse_records`): `mcp
-#: call|tools` (the bridge refuses them itself), `session initialize` (the pi host bridge) and the
-#: takeover commands removed in 2026-10-06, which this CLI does not have, and `daemon worker` (the
-#: daemon itself, started with the session's own environment). The hook reads no `--help` given as
-#: a value there as help: no gate would check it.
-CLI_GATE_LEAVES_TO_HOOK = frozenset(
-    {"mcp call", "mcp tools", "session initialize", "session inline", "session daemon", "daemon worker"}
-)
+#: What the guard hook stops wherever it stands on a line, whatever the line did to the mode before it: the daemon
+#: itself, the chat's first seed, and the takeover commands removed on 2026-10-06. The CLI stops the first two as well
+#: (`check_command`: GROUP_NEVER), but for the Probe service's own calls, which carry this chat's environment.
+HOOK_ONLY_COMMANDS = frozenset({"daemon worker", "session initialize", "session inline", "session daemon"})
 
 #: How an agent spells this chat's switch and the new-chat default (the npx
 #: spelling: the launcher's floor picks a CLI that strips `--manual`).
@@ -2452,7 +2228,7 @@ INLINE_SWITCH_DENY = (
 #: without `--manual`. Kimi runs a typed `/probe on` through a hook whose output
 #: never reaches the model, so the agent reads the skill, goes looking for the
 #: command itself, and lands here: the answer is that a typed move already
-#: happened, never `DAEMON_PROFILE_DENY`'s pointer to `/probe inline`.
+#: happened.
 RESEARCHER_SWITCH_DENY = (
     "`{matched}` moves the researcher's Probe switch, so it was refused before it ran: a `/probe` they typed "
     "has already moved it, and `probe session status` prints where it landed. If they asked you to move it, "
@@ -2484,100 +2260,149 @@ SWITCH_FLIP_DENY = (
     + SWITCH_DEFAULT_HINT
 )
 
-_DAEMON_PROFILE_DENY_HEAD = (
-    'The Probe daemon records this session and reads the team\'s work for you, so `{matched}` was refused before it ran. You instrument your runs with the SDK and can read one by its id (`probe run get <id>`) or the team\'s runs (`probe run list`). To ask about the team\'s prior work: `probe ask "<question>"`. '
-)
-#: How the agent takes Probe inline to do it itself: the researcher's `/probe inline`, or in an auto chat
-#: (`is_auto_chat`, probe auto mode) the agent's own `session state inline`.
-_INLINE_TAIL = "If you need to do it yourself, ask the researcher to type `/probe inline`."
-_INLINE_TAIL_AUTO = "If you need to do it yourself, run `probe session state inline`."
-DAEMON_PROFILE_DENY = _DAEMON_PROFILE_DENY_HEAD + _INLINE_TAIL
-DAEMON_PROFILE_DENY_AUTO = _DAEMON_PROFILE_DENY_HEAD + _INLINE_TAIL_AUTO
+# ---------------------------------------------------------------------------
+# THE ONE RULE: which commands each Probe mode lets an agent run (Richard, 2026-12-30). The command and the mode decide;
+# who set the mode changes only the way out a refusal names. `sdk/marker/DESIGN.md` has the table.
+# ---------------------------------------------------------------------------
 
-#: A daemon-profile chat no daemon serves (`is_daemon_mode` is False, e.g. a stored `full`
-#: without an inline marker): `probe ask` cannot serve it, so the refusal must not claim the
-#: daemon records this session or point at `probe ask`.
-_DAEMON_PROFILE_NO_DAEMON_HEAD = (
-    "The Probe daemon is not recording this session, so `{matched}` was refused before it ran. "
-    "You instrument your runs with the SDK and can read one by its id (`probe run get <id>`) "
-    "or the team's runs (`probe run list`). "
-)
-DAEMON_PROFILE_NO_DAEMON_DENY = _DAEMON_PROFILE_NO_DAEMON_HEAD + _INLINE_TAIL
-DAEMON_PROFILE_NO_DAEMON_DENY_AUTO = _DAEMON_PROFILE_NO_DAEMON_HEAD + _INLINE_TAIL_AUTO
-DAEMON_PROFILE_NO_DAEMON_DENY_WRITE = DAEMON_PROFILE_NO_DAEMON_DENY + "\n\n" + DIRECTED_RETRY
-DAEMON_PROFILE_NO_DAEMON_DENY_WRITE_AUTO = DAEMON_PROFILE_NO_DAEMON_DENY_AUTO + "\n\n" + DIRECTED_RETRY
+#: The modes, as `AgentAccess.mode` says them. MODE_INLINE is every chat whose agent records it: nothing is judged.
+MODE_ON = "on"
+MODE_READ = "read"
+MODE_OFF = "off"
+MODE_INLINE = "inline"
 
-#: A daemon-profile chat set `off`: what the profile reserves (`daemon_profile_allows`) stays refused,
-#: in off words (`get_off_profile_refusal`), then `DIRECTED_RETRY` or the inline tail.
-OFF_PROFILE_DENY_HEAD = (
-    "Probe is off for this chat, and agents don't run `{matched}` on their own here, so it was refused before it ran. "
-)
-
-#: A table read the agent runs, refused for a flag that reads every page
-#: (`DAEMON_PROFILE_TABLE_UNBOUNDED`): `{offender}` names it (Richard's approved
-#: text, 2026-11-17), then the inline tail.
-_DAEMON_PROFILE_EVERY_PAGE_HEAD = (
-    "`{matched}` reads one page at a time here, so `{offender}` (every page at once) was refused before it ran. "
-    'Drop it and page with `--cursor`, or ask the daemon: `probe ask "<question>"`. '
-)
-DAEMON_PROFILE_EVERY_PAGE_DENY = _DAEMON_PROFILE_EVERY_PAGE_HEAD + _INLINE_TAIL
-DAEMON_PROFILE_EVERY_PAGE_DENY_AUTO = _DAEMON_PROFILE_EVERY_PAGE_HEAD + _INLINE_TAIL_AUTO
-_DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD = (
-    "`{matched}` reads one page at a time here, so `{offender}` (every page at once) was refused before it ran. "
-    "Drop it and page with `--cursor`. "
-)
-DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY = _DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD + _INLINE_TAIL
-DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY_AUTO = _DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_HEAD + _INLINE_TAIL_AUTO
-
-#: The head of the refusal while the Probe daemon is down (`get_daemon_down_deny`).
+#: How every refusal by the rule starts: a hook that reads it in a command's stderr knows the CLI judged it.
+NOT_RUN = "Not run: "
+#: A lookup or a write in `off`, a write in `read`; then the way out (`_make_way_out`).
+OFF_DENY = NOT_RUN + "Probe is off in this chat."
+READ_DENY = NOT_RUN + "Probe is read-only in this chat, so nothing can be written."
+#: ...where the agent moves the switch itself. `{switch}`: `inline`, or `on` where no daemon runs, which is the same there.
+_SWITCH_AND_BACK = (" If the task requires this command, run `probe session state {switch}` first, then `{mode}` again. "
+                    "Otherwise skip it.")
+#: ...and where a person typed the mode. `{state}`: `on`, or `read` for a lookup.
+_ASK_RESEARCHER = " If the task requires this command, ask the researcher to type `/probe {state}`."
+#: A write in `on`. Its last two sentences alone while the daemon is down (`get_daemon_down_deny`).
+_MANUAL_RETRY = "If the task requires this command, run it again with `--manual`. Probe stays on."
+DAEMON_RECORDS_DENY = (
+    NOT_RUN + "the Probe daemon is recording this chat and makes these changes itself. " + _MANUAL_RETRY)
+KEYS_DENY = (
+    NOT_RUN + "`{command}` touches this computer's Probe setup or keys, so it needs the researcher's yes. Once you have "
+    "it, run it again with `--manual`.")
+BULK_DENY = (
+    NOT_RUN + "`{command}` brings in or removes a lot at once, so it needs the researcher's yes. Once you have it, run "
+    "it again with `--manual`.")
+EVERY_PAGE_DENY = NOT_RUN + "`{offender}` reads every page at once. Drop it and page with `--cursor`."
+NEVER_DENY = NOT_RUN + "`{command}` is Probe's own or the researcher's to run, never an agent's."
+#: The head of a write's refusal while the Probe daemon is down, or inline was never opened.
 DAEMON_DOWN_DENY_HEAD = "`{matched}` was refused before it ran. "
-#: `DAEMON_PROFILE_DENY` for a WRITE: `--manual` admits one the researcher
-#: asked for, and the daemon's writer takes any other (`probe ask --writer`). A
-#: read keeps the plain text: no flag admits it, `probe ask` reads.
-DAEMON_PROFILE_DENY_WRITE = DAEMON_PROFILE_DENY + "\n\n" + DIRECTED_RETRY + " " + WRITER_RETRY
-DAEMON_PROFILE_DENY_WRITE_AUTO = DAEMON_PROFILE_DENY_AUTO + "\n\n" + DIRECTED_RETRY + " " + WRITER_RETRY
+
+#: After the first lookup in `on` that `OWN_LOOKUPS` does not hold, once per change of the switch.
+OWN_LOOKUP_NOTE = (
+    "The daemon is still recording this chat, so don't record anything yourself. For a question about the team's past "
+    "work, use `probe ask`.")
+
+#: `run list --all` walks every page and holds every run in memory; one page is at most 200 rows. (`project list --all`
+#: is one page across workspaces.) Refused in a daemon's chat only.
+READS_EVERY_PAGE = {"run list": frozenset({"--all"})}
+#: A lookup's flag that puts what it read over the files already in a folder: a daemon's chat runs it as it runs a write.
+READS_OVER_FILES = {"run reproduce": "--materialize"}
 
 
-def _is_daemon_absent(session_id: "str | None") -> bool:
-    """True when no daemon serves `session_id` now (`is_daemon_mode` on the STORED state is False: a stored `full`,
-    `read-only` in a chat the lean plugin did not start, inline, off, or nothing stored), so `probe ask` cannot
-    serve it: the same answer the rules a hook adds give (`_get_rules_kind`) and the daemon worker acts on."""
-    return bool(session_id) and not is_daemon_mode(session_id)
+class ModeRefusal:
+    """Why a mode does not let an agent run a command (`check_command`). `why`: the mode, or the group or flag that
+    needs a yes. `next_step`: what opens the chat instead (`AgentAccess.next_step`)."""
+
+    __slots__ = ("why", "command", "is_lookup", "offender", "next_step")
+
+    def __init__(self, why: str, command: str, *, is_lookup: bool = False, offender: str = "") -> None:
+        self.why, self.command, self.is_lookup, self.offender = why, command, is_lookup, offender
+        self.next_step: "str | None" = None
 
 
-def get_daemon_profile_deny(session_id: "str | None", is_write: bool = False) -> str:
-    """The daemon profile's refusal (unformatted): the auto mode one in an auto chat,
-    and the no-daemon wording when no daemon serves the chat (`_is_daemon_absent`)."""
-    auto = bool(session_id and is_auto_chat(session_id))
-    outage = get_daemon_outage(session_id) if session_id and not _is_daemon_absent(session_id) else None
-    if outage is not None:
-        return get_daemon_down_deny(session_id, outage, auto, is_write)
-    if _is_daemon_absent(session_id):
-        if auto:
-            return DAEMON_PROFILE_NO_DAEMON_DENY_WRITE_AUTO if is_write else DAEMON_PROFILE_NO_DAEMON_DENY_AUTO
-        return DAEMON_PROFILE_NO_DAEMON_DENY_WRITE if is_write else DAEMON_PROFILE_NO_DAEMON_DENY
-    if auto:
-        return DAEMON_PROFILE_DENY_WRITE_AUTO if is_write else DAEMON_PROFILE_DENY_AUTO
-    return DAEMON_PROFILE_DENY_WRITE if is_write else DAEMON_PROFILE_DENY
+#: `ModeRefusal.why`, beside MODE_OFF, MODE_READ, MODE_ON, GROUP_KEYS, GROUP_BULK and GROUP_NEVER.
+WHY_EVERY_PAGE = "every page"
+WHY_UPKEEP_FLAG = "upkeep flag"
+WHY_COMPUTE = "compute"
 
 
-def get_daemon_down_deny(session_id: str, reason: str, is_auto: bool, is_write: bool = False) -> str:
-    """The daemon profile's refusal (unformatted) while this chat's Probe daemon is down (`get_daemon_outage`,
-    daemon-files-runs D16): the outage's agent text, never "the Probe daemon records this session". A chat that
-    does not switch (manual, or auto while its Probe daemon comes back by itself: D7) keeps `--manual`."""
-    should_switch = is_auto and needs_person(session_id, reason)
-    text = get_outage_agent_text(session_id, reason)
-    said = DAEMON_DOWN_DENY_HEAD + text.replace("{", "{{").replace("}", "}}")
-    return said + "\n\n" + DIRECTED_RETRY if is_write and not should_switch else said
+def check_command(args: "list[str]", mode: str, *, is_daemon_chat: bool = False) -> "ModeRefusal | None":
+    """THE rule: may an agent run these args (after `probe`) in this mode? None when it may. Asked by the guard hook, the
+    CLI's write gate and the MCP bridge, after what every mode refuses (`agent_refusal`). `is_daemon_chat`: only there is
+    a lookup kept to one page at a time."""
+    name, group = find_command_group(args)
+    if group == GROUP_NEVER:
+        return ModeRefusal(GROUP_NEVER, name)
+    if mode == MODE_INLINE:
+        return None
+    upkeep, offender = _check_upkeep(args)
+    if upkeep is not None:
+        is_refused = offender is not None and _is_denied_upkeep(upkeep, offender, args)
+        return ModeRefusal(WHY_UPKEEP_FLAG, upkeep, offender=offender) if is_refused else None
+    compute, needs_yes = compute_command(args)
+    if compute is not None:  # its own rule, in every mode
+        return ModeRefusal(WHY_COMPUTE, compute) if needs_yes and not carries_directed(args) else None
+    if not name or (group is None and _is_group(name)):
+        return None  # `probe`, `probe experiment`: prints help
+    if group in (GROUP_RUN, GROUP_ABOUT):
+        return None
+    if group in (GROUP_KEYS, GROUP_BULK):
+        return None if carries_directed(args) else ModeRefusal(group, name)
+    is_over_files = is_daemon_chat and name in READS_OVER_FILES and _names_flag(args, READS_OVER_FILES[name])
+    if group == GROUP_LOOKUP and not is_over_files:
+        if mode == MODE_OFF:
+            return ModeRefusal(mode, name, is_lookup=True)
+        every_page = _every_page_flag(args, name) if is_daemon_chat else None
+        return ModeRefusal(WHY_EVERY_PAGE, name, is_lookup=True, offender=every_page) if every_page else None
+    # A write, a removal, or a word this copy cannot place, which may be either.
+    if mode == MODE_ON and (name in DAEMON_AGENT_WRITES or (
+            carries_directed(args) and _SHELL_EXPANSION_CHARS.isdisjoint(name) and _GLOB_CHARS.isdisjoint(name))):
+        return None
+    return ModeRefusal(mode, name)
 
 
-def get_every_page_deny(session_id: "str | None") -> str:
-    """`DAEMON_PROFILE_EVERY_PAGE_DENY` (unformatted): the auto mode one in an auto chat,
-    without the `probe ask` hint when no daemon serves the chat (`_is_daemon_absent`)."""
-    auto = bool(session_id and is_auto_chat(session_id))
-    if _is_daemon_absent(session_id):
-        return DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY_AUTO if auto else DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY
-    return DAEMON_PROFILE_EVERY_PAGE_DENY_AUTO if auto else DAEMON_PROFILE_EVERY_PAGE_DENY
+def make_refusal_text(refusal: ModeRefusal, args: "list[str]", session_id: "str | None") -> str:
+    """What the agent reads for `check_command`'s refusal of these args."""
+    unknown = get_unknown_command_text(args, session_id)
+    if unknown is not None:
+        return unknown  # no mode would run it
+    if refusal.why == WHY_COMPUTE:
+        return get_compute_deny(args, refusal.command)
+    if refusal.why == MODE_ON:
+        return _make_write_in_on_text(refusal, session_id)
+    if refusal.why in (MODE_OFF, MODE_READ):
+        return (OFF_DENY if refusal.why == MODE_OFF else READ_DENY) + _make_way_out(refusal, session_id)
+    text = {GROUP_KEYS: KEYS_DENY, GROUP_BULK: BULK_DENY, GROUP_NEVER: NEVER_DENY, WHY_EVERY_PAGE: EVERY_PAGE_DENY,
+            WHY_UPKEEP_FLAG: UPKEEP_FLAG_DENY}[refusal.why]
+    command = "probe " + refusal.command
+    return text.format(command=command, matched=command, offender=refusal.offender)
+
+
+def _make_way_out(refusal: ModeRefusal, session_id: "str | None") -> str:
+    """The second half of an `off` or `read` refusal: the agent's own move of the switch and back, or the researcher's."""
+    if session_id and is_auto_chat(session_id):
+        switch = INLINE_WORD if session_profile(session_id) == RECORDER_DAEMON else MODE_ON
+        return _SWITCH_AND_BACK.format(switch=switch, mode=refusal.why)
+    return _ASK_RESEARCHER.format(state=MODE_READ if refusal.is_lookup else MODE_ON)
+
+
+def _make_write_in_on_text(refusal: ModeRefusal, session_id: "str | None") -> str:
+    """A write in `on`: the daemon makes these; unless it is down, or no daemon serves the chat, where nobody does."""
+    matched = "probe " + refusal.command
+    if refusal.next_step:
+        return DAEMON_DOWN_DENY_HEAD.format(matched=matched) + refusal.next_step
+    if session_id and not is_daemon_mode(session_id):  # its first state was never saved
+        return DAEMON_DOWN_DENY_HEAD.format(matched=matched) + _MANUAL_RETRY
+    outage = get_daemon_outage(session_id) if session_id else None
+    return DAEMON_RECORDS_DENY if outage is None else get_daemon_down_deny(session_id, outage, matched)
+
+
+def get_daemon_down_deny(session_id: str, reason: str, matched: str) -> str:
+    """A write's refusal while this chat's Probe daemon is down (`get_daemon_outage`, daemon-files-runs D16): the outage's
+    agent text, never that the daemon records. A chat that does not switch (manual, or auto while its Probe daemon comes
+    back by itself: D7) hears of `--manual`."""
+    said = DAEMON_DOWN_DENY_HEAD.format(matched=matched) + get_outage_agent_text(session_id, reason)
+    return said if is_auto_chat(session_id) and needs_person(session_id, reason) else said + "\n\n" + _MANUAL_RETRY
+
 
 #: What the papers hook answers a paper-type web search it holds (`papers_hook.py`):
 #: at most once per `PAPER_FIND_WINDOW_S`, and never after `probe paper find` ran
@@ -2599,128 +2424,13 @@ def moves_switch(args: "list[str]") -> "str | None":
     return "probe " + two if two in RESEARCHER_SWITCH else None
 
 
-def daemon_profile_allows(args: "list[str]", session_id: "str | None" = None) -> "tuple[bool, str]":
-    """`(allowed, matched)` for the args after `probe` in the daemon profile.
-
-    A write carrying `--manual` is allowed, as the CLI's gate allows it in the
-    `daemon` state (`write_gate.refusal`). A read is not (reads go through
-    `probe ask`) but one run's (`DAEMON_PROFILE_RUN_READS`), one scope's
-    panes (`DAEMON_PROFILE_PANE_READS`) and the team's tables, a page at a
-    time (`DAEMON_PROFILE_TABLE_READS`), each with no flag that writes or reads
-    every page (`_admitted_read_trips`): such a flag sends it on to the
-    classifier, so `project contributors p --add x --manual` runs as the
-    write it is. The researcher's
-    switch runs only as `session state <target> --manual` (`switch_refusal`).
-    Probe's own upkeep runs with its own flags (`upkeep_command`), and what
-    records less only with `--manual` (`records_less`); the agent's own
-    commands are `DAEMON_PROFILE_ALLOWED`, and `DAEMON_PROFILE_DIRECTED` runs
-    only with `--manual`. Anything else -- a word the guard
-    cannot read included -- is refused.
-    """
-    words = command_words(args)
-    if not words:
-        return (True, "probe")
-    head = words[0]
-    two = " ".join(words[:2])
-    if two in RESEARCHER_SWITCH:
-        return (switch_refusal(args, session_id=session_id) is None, "probe " + two)
-    upkeep = upkeep_command(args)
-    if upkeep is not None:
-        return (needs_directed(args) is None, "probe " + upkeep)
-    if head in DAEMON_PROFILE_PLAIN_FLAGS:
-        return (_runs_plainly(args, head), "probe " + head)
-    compute, needs_yes = compute_command(args)
-    if compute is not None:
-        # Registering GPUs (compute-any-chat-state): it runs, unless it needs the person's yes (`--manual`).
-        return (not needs_yes or carries_directed(args), "probe " + compute)
-    directed = _directed_workspace_change(args)
-    if directed is not None:
-        return (carries_directed(args), "probe " + directed)
-    for key in (" ".join(words[:3]), two, head):
-        if key in DAEMON_PROFILE_ALLOWED:
-            return (True, "probe " + key)
-    read = _admitted_read(words)
-    if read is not None and not _admitted_read_trips(args, read):
-        return (True, "probe " + read)
-    kind, matched = classify_probe_args(args)
-    if kind == "write" and carries_directed(args):
-        return (True, matched)
-    if kind is None and two in DAEMON_AGENT_WRITES:
-        return (True, "probe " + two)  # the removal of the agent's own (`pane delete`): cleanup, never classed a write
-    if matched[len("probe "):] in DAEMON_PROFILE_ALLOWED:
-        return (True, matched)  # `pane push --pin` is `pin add` (WRITES_ALSO)
-    return (daemon_allows_agent(matched), matched)
-
-
-def _directed_workspace_change(args: "list[str]") -> "str | None":
-    """The workspace change (`DAEMON_PROFILE_DIRECTED`, or a `DAEMON_PROFILE_DIRECTED_FLAGS`
-    flag or a `_SETS_BY_ARGUMENT` argument) these args make, else None."""
-    words = command_words(args)
-    two = " ".join(words[:2])
-    for key in (" ".join(words[:3]), two):
-        if key in DAEMON_PROFILE_DIRECTED:
-            return key
-    flags = DAEMON_PROFILE_DIRECTED_FLAGS.get(two)
-    if flags is not None and (_flag_writes(args, flags) or (two == _SETS_BY_ARGUMENT and len(words) > 2)):
-        return two
-    return None
-
-
-def _runs_plainly(args: "list[str]", head: str) -> bool:
-    """Is this `head` (the wizard) run with nothing but
-    `DAEMON_PROFILE_PLAIN_FLAGS`, and with every `--action` one of
-    `DAEMON_PROFILE_WIZARD_ACTIONS`? Every `--action`, because click runs the
-    LAST of a repeated one (`--action update --action recorder` runs
-    `recorder`); a word the shell still expands matches nothing."""
-    rest = list(args)
-    rest.remove(head)
-    flags = DAEMON_PROFILE_PLAIN_FLAGS[head]
-    actions = 0
-    i = 0
-    while i < len(rest):
-        name, eq, value = rest[i].partition("=")
-        if name == "--action":
-            if not eq:
-                value = rest[i + 1] if i + 1 < len(rest) else ""
-                i += 1
-            if value not in DAEMON_PROFILE_WIZARD_ACTIONS:
-                return False
-            actions += 1
-        elif eq or rest[i] not in flags:
-            return False
-        i += 1
-    return actions > 0
-
-
-#: Every read the daemon profile admits to the agent itself.
-_ADMITTED_READS = DAEMON_PROFILE_RUN_READS | DAEMON_PROFILE_PANE_READS | DAEMON_PROFILE_TABLE_READS
-
-
-def _admitted_read(words: "list[str]") -> "str | None":
-    """The admitted read (`_ADMITTED_READS`) these command words name, longest first; None for one
-    `DAEMON_PROFILE_ALLOWED` names first, or none."""
-    for key in (" ".join(words[:3]), " ".join(words[:2]), words[0] if words else ""):
-        if key in DAEMON_PROFILE_ALLOWED:
-            return None
-        if key in _ADMITTED_READS:
-            return key
-    return None
-
-
-def _admitted_read_trips(args: "list[str]", key: str) -> bool:
-    """Does this admitted read carry a flag that writes (`DAEMON_PROFILE_READ_WRITES`, `READ_UNLESS_FLAGS`:
-    both read here, never copied) or one that reads every page (`_every_page_flag`)?"""
-    writes = DAEMON_PROFILE_READ_WRITES.get(key, frozenset()) | READ_UNLESS_FLAGS.get(key, frozenset())
-    return _flag_writes(args, writes) or _every_page_flag(args, key) is not None
-
-
 def _every_page_flag(args: "list[str]", key: str) -> "str | None":
-    """The flag that asks this table read for every page at once (`DAEMON_PROFILE_TABLE_UNBOUNDED`), or None.
+    """The flag that asks this lookup for every page at once (`READS_EVERY_PAGE`), or None.
     Any word, `--` or not: click still reads `--all` after a `--` that comes before the
     command words (`probe -- run list --all`), and refusing a stray `-- --all` costs
     nothing. An `--all` the shell has yet to produce (`$EXTRA`) reaches the CLI gate,
     which runs this same check on the argv the shell made."""
-    unbounded = DAEMON_PROFILE_TABLE_UNBOUNDED.get(key, frozenset())
+    unbounded = READS_EVERY_PAGE.get(key, frozenset())
     names = (arg.partition("=")[0] for arg in args)
     return next((name for name in names if name in unbounded), None)
 
@@ -2758,61 +2468,6 @@ def fill_shell_values(args: "list[str]") -> "list[str]":
     return filled if command_words(filled)[:2] == command_words(args)[:2] else list(args)
 
 
-def daemon_profile_deny(args: "list[str]", matched: str, session_id: "str | None" = None) -> str:
-    """The refusal for args `daemon_profile_allows` refused: the switch is told
-    how the agent sets it (`switch_refusal`), upkeep that records less to ask
-    first (`DIRECTED_REQUIRED_DENY`), upkeep with a flag it may not pass which
-    one (`UPKEEP_FLAG_DENY`, never `/probe inline`), a command that does not exist
-    the closest one (`get_unknown_command_text`), a table read for every page
-    at once which flag did it (`DAEMON_PROFILE_EVERY_PAGE_DENY`), a write that
-    `--manual` runs it (`DAEMON_PROFILE_DENY_WRITE`), and so a
-    `DAEMON_PROFILE_DIRECTED` workspace change (`DIRECTED_RETRY`)."""
-    switch = switch_refusal(args, RESEARCHER_SWITCH_DENY, session_id)
-    if switch is not None:
-        return switch
-    unknown = get_unknown_command_text(args, session_id)
-    if unknown is not None:
-        return unknown  # no such command in any mode, so never one to switch to
-    compute, _needs_yes = compute_command(args)
-    if compute is not None:
-        return get_compute_deny(args, compute)  # never `/probe inline`
-    key, offender = _check_upkeep(args)
-    if key is not None and offender is None and needs_directed(args):
-        return needs_directed(args)
-    if key is not None and offender is not None:
-        return UPKEEP_FLAG_DENY.format(matched="probe " + key, offender=offender)
-    read = _admitted_read(command_words(args))
-    every_page = _every_page_flag(args, read) if read is not None else None
-    if every_page is not None:
-        return get_every_page_deny(session_id).format(matched="probe " + read, offender=every_page)
-    if _directed_workspace_change(args) is not None:
-        return (get_daemon_profile_deny(session_id) + "\n\n" + DIRECTED_RETRY).format(matched=matched)
-    kind, _matched = classify_probe_args(args)
-    return get_daemon_profile_deny(session_id, is_write=kind == "write").format(matched=matched)
-
-
-def get_off_profile_refusal(args: "list[str]", session_id: "str | None" = None) -> "str | None":
-    """The refusal for args after `probe` in a daemon-profile chat set `off`, or None. Both gates call it
-    (the hook's off branch, the CLI's `_refuse_records`), so they refuse the same commands. The team's
-    records (a kind from `classify_probe_args`) are the off rule's, so None; so is what
-    `daemon_profile_allows` admits. A command that does not exist gets the closest one. Anything else (a removal, a secret printer, a workspace change)
-    stays refused: `OFF_PROFILE_DENY_HEAD`, then `DIRECTED_RETRY` for a workspace change, else the
-    inline tail."""
-    unknown = get_unknown_command_text(args, session_id)
-    if unknown is None and classify_probe_args(args)[0] is not None:
-        return None
-    allowed, matched = daemon_profile_allows(args, session_id)
-    if allowed:
-        return None
-    if unknown is not None:
-        return unknown
-    if _directed_workspace_change(args) is not None:
-        tail = DIRECTED_RETRY
-    else:
-        tail = _INLINE_TAIL_AUTO if session_id and is_auto_chat(session_id) else _INLINE_TAIL
-    return OFF_PROFILE_DENY_HEAD.format(matched=matched) + tail
-
-
 # ---------------------------------------------------------------------------
 # PROBE'S OWN UPKEEP, WHAT RECORDS LESS, AND THIS CHAT'S SWITCH (fixes-1107b
 # T2, T3). Upkeep is Probe managing itself for the person who asked (install,
@@ -2846,7 +2501,7 @@ UPKEEP_FLAG_RULES = {
     "whoami": ("--json", ""),
     "doctor": ("--fix --send --force --bundle --out --json", ""),
     "repair": ("--json", ""),
-    "update": ("--check --yes -y --plugin --json", "--no-plugin --channel"),
+    "update": ("--check --yes -y --plugin --no-plugin --json", "--channel"),
     "status": ("--json --refresh --timeout --check --repaste-choice --past-work-choice --demo-choice --gpus-choice "
                "--gpus-targets --queue-choice --queue-targets", ""),
     "uninstall": ("--yes -y --json --backup-unsent --discard-unsent --force --offline", ""),
@@ -2927,7 +2582,7 @@ PROBE_UPKEEP = {
     "setup": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
     "status": {"--check": 0, "--demo-choice": 1, "--gpus-choice": 1, "--gpus-targets": 1, "--json": 0, "--past-work-choice": 1, "--queue-choice": 1, "--queue-targets": 1, "--refresh": 0, "--repaste-choice": 1, "--timeout": 1},
     "uninstall": {"--backup-unsent": 0, "--discard-unsent": 0, "--force": 0, "--json": 0, "--offline": 0, "--yes": 0, "-y": 0},
-    "update": {"--check": 0, "--json": 0, "--plugin": 0, "--yes": 0, "-y": 0},
+    "update": {"--check": 0, "--json": 0, "--no-plugin": 0, "--plugin": 0, "--yes": 0, "-y": 0},
     "wandb discover": {"--json": 0, "<arguments>": 1},
     "wandb find": {"--folder": 1, "--json": 0},
     "wandb key receive": {"--json": 0, "--request": 1, "--wait": 0},
@@ -2952,10 +2607,6 @@ RECORDS_LESS_PROFILE = "runs"
 RECORDS_LESS_FLAG_HEADS = frozenset({"install", "wizard", "setup"})
 #: The install's Recommended: it picks auto mode (`grants_auto`).
 RECOMMENDED_FLAG = "--recommended"
-
-#: Writes `--manual` admits in every chat state, `read` and `off` included
-#: (D51 as amended by T2): bringing in past work the person consented to.
-DIRECTED_IN_EVERY_STATE = frozenset({"import start", "import resume"})
 
 #: Gate UC2's refusal (`directed_required`): the agent asks, and adds the flag only on a yes.
 DIRECTED_REQUIRED_DENY = (
@@ -3067,6 +2718,8 @@ def _check_upkeep(args: "list[str]") -> "tuple[str | None, str | None]":
             arguments += 1
             if arguments > flags.get(UPKEEP_ARGUMENTS, 0):
                 return (key, rest[i])
+        elif len(name) > 2 and name[1] != "-" and not eq and all(flags.get("-" + letter) == 0 for letter in name[1:]):
+            pass  # `-yy`: short flags run together, as the CLI reads them
         elif name not in flags or (eq and not flags[name]):
             return (key, name)
         elif not eq:
@@ -3075,6 +2728,17 @@ def _check_upkeep(args: "list[str]") -> "tuple[str | None, str | None]":
             i += flags[name]
         i += 1
     return (key, None)
+
+
+def _is_denied_upkeep(key: str, offender: str, args: "list[str]") -> bool:
+    """Is `_check_upkeep`'s offender one an agent may not pass (`UPKEEP_FLAG_RULES`), or one that could be it (a word the
+    shell still fills in, one before the command's own words)? Any other the CLI does not have: it says so itself."""
+    denied = UPKEEP_FLAG_RULES[UPKEEP_ALIASES.get(key, key)][1].split()
+    if offender.startswith("no --action") or offender.startswith("--action ") or offender == "--":
+        return True
+    if _is_still_expanded(offender) or offender == drop_manual_flag(args)[0]:
+        return True
+    return offender in denied if offender.startswith("-") else any(name.startswith("<") for name in denied)
 
 
 def _flag_values(args: "list[str]", flag: str) -> "list[str]":
@@ -3282,8 +2946,8 @@ def _plain_dry_run(args: "list[str]") -> bool:
 
 def compute_refusal(args: "list[str]", session_id: "str | None" = None) -> "str | None":
     """The refusal (`get_compute_deny`) for a `compute_command` that needs the person's yes run without `--manual`,
-    in every chat state, else None. A chat with no stored state is not gated (as the CLI's gate leaves it; the daemon
-    profile's guard still asks `--manual` there, `daemon_profile_allows`)."""
+    in every chat state, else None. A chat with no stored state is not gated (as the CLI's gate leaves it; the guard
+    hook still asks `--manual` there, `check_command`)."""
     key, needs_yes = compute_command(args)
     if key is None or not needs_yes or carries_directed(args) or not session_id:
         return None
@@ -3310,11 +2974,6 @@ def needs_directed(args: "list[str]") -> "str | None":
 def _lowers_default(value: str) -> bool:
     """Does this new-chat default (`read`, `off`, a spelling of either) record less than `on`?"""
     return normalize_state(value) in (STATE_READ_ONLY, STATE_OFF)
-
-
-def directed_in_every_state(args: "list[str]") -> bool:
-    """Is this a write `--manual` admits in every state (`DIRECTED_IN_EVERY_STATE`), carrying it?"""
-    return " ".join(command_words(args)[:2]) in DIRECTED_IN_EVERY_STATE and carries_directed(args)
 
 
 def get_switch_target(args: "list[str]") -> "str | None":
@@ -3498,44 +3157,6 @@ def agent_refusal(args: "list[str]", deny: str = INLINE_SWITCH_DENY,
     return needs_directed(args)
 
 
-#: The refusals, shared by the guard hook and the CLI gate. Placeholders:
-#: `{matched}` is the command the refusal names.
-DENY_REASON = (
-    "Probe is READ-ONLY for this conversation, so `{matched}` was refused before it ran. Reads "
-    "are still fine. If the researcher wants this recorded they set `/probe on`; say so once, "
-    "do not ask them to approve the call, and do not route around it."
-)
-
-DENY_REASON_OFF = (
-    "Probe is OFF for this conversation, so `{matched}` was refused before it ran. Make no "
-    "Probe calls at all, reads included: you cannot see prior work and cannot know what you "
-    "missed, so say you could not look rather than reporting nothing was found; turning it "
-    "back on does not backfill the gap. Only the researcher changes the state (`/probe read` "
-    "restores searching); a repeat request is not permission: do not ask them to approve this "
-    "call, and do not route around it."
-)
-
-#: The two above in an auto chat (`is_auto_chat`), where the agent sets the state itself (probe auto mode).
-DENY_REASON_AUTO_OFF = (
-    "Probe is off for this chat (auto mode), so `{matched}` was refused before it ran. If this is ML work, "
-    "run `probe session state on` (or `read` for lookups) in its own call, then retry. If other work needs this "
-    "write, or a script needs this read, do the same with `inline`, then set `off` again. Otherwise leave Probe alone."
-)
-DENY_REASON_AUTO_READ = (
-    "Probe is read-only for this chat (auto mode), so `{matched}` was refused before it ran. If this work "
-    "should be recorded, run `probe session state on` and retry. If other work needs this command, do the same with "
-    "`inline`, then set `read` again."
-)
-
-
-def get_deny_reason(state: "str | None", session_id: "str | None") -> str:
-    """The off or read-only refusal (unformatted) for `state`: the auto mode one in an auto chat."""
-    is_auto = bool(session_id) and is_auto_chat(session_id)
-    if state == STATE_OFF:
-        return DENY_REASON_AUTO_OFF if is_auto else DENY_REASON_OFF
-    return DENY_REASON_AUTO_READ if is_auto else DENY_REASON
-
-
 # ---------------------------------------------------------------------------
 # AUTO MODE'S LINE ON EACH RESEARCHER PROMPT (probe auto mode): the main agent
 # sets an auto chat's state by the work, so every prompt says where it stands.
@@ -3614,14 +3235,6 @@ def get_auto_state_word(session_id: str, state: "str | None") -> str:
         return INLINE_WORD
     return STATE_LABELS[STATE_FULL]
 
-
-DENY_REASON_DAEMON = (
-    "The Probe daemon is recording this conversation (the `daemon` state), so `{matched}` was "
-    "refused before it ran: that write is the daemon's (it files runs in an experiment and "
-    "group, and renames or moves projects and runs). Yours are starting runs in a project "
-    "(`probe project create <slug> --kind <kind> --group <topic> --name \"...\"` if none fits), the run's own data, the panes you write and "
-    "`probe run end`; `probe session status` lists them.\n\n" + DIRECTED_RETRY
-)
 
 #: THE ONE STATEMENT OF WHO WRITES WHAT IN THE `daemon` STATE. Every surface that
 #: tells the agent about the split carries this meaning; the hooks read this
@@ -6103,7 +5716,7 @@ def agent_writes_freely(session_id: str, state: "str | None" = None, profile: "s
     `full` the agent records (`is_agent_recording`), and in a chat outside the daemon profile a `daemon`
     whose lease is not live (degraded). Not `read-only`, not `off`, not `daemon` with a live lease, nor
     a daemon-profile `daemon` at all, nor a daemon-profile `full` with no open inline stretch: its
-    profile keeps the team's records the daemon's (both gates' `daemon_profile_allows`) until inline opens (the
+    profile keeps the team's records the daemon's (`check_command`) until inline opens (the
     researcher's `/probe inline`, or the agent's own in auto mode); `--manual` and a run launch still run. `profile`: the chat's plugin profile
     when the caller knows it (the lean hook), else its `.profile` mark.
     """
@@ -6141,10 +5754,10 @@ INLINE_NOT_OPEN_AUTO = ("No daemon records this chat and inline was never opened
 class AgentAccess:
     """What the agent may do in a chat (`get_agent_access`)."""
 
-    __slots__ = ("is_recording", "can_write", "can_move_switch", "next_step")
+    __slots__ = ("is_recording", "can_write", "can_move_switch", "next_step", "mode", "is_daemon_chat")
 
     def __init__(self, is_recording: bool, can_write: bool, can_move_switch: bool,
-                 next_step: "str | None" = None) -> None:
+                 next_step: "str | None" = None, *, mode: str, is_daemon_chat: bool = False) -> None:
         #: The agent records the chat itself (`is_agent_recording`): no daemon profile reserves anything.
         self.is_recording = is_recording
         #: Ambient writes run (`agent_writes_freely`): `probe session status`'s `writes_allowed`.
@@ -6153,6 +5766,26 @@ class AgentAccess:
         self.can_move_switch = can_move_switch
         #: The one step that opens a closed `full` (`INLINE_NOT_OPEN`), else None.
         self.next_step = next_step
+        #: The mode a command is judged by (`check_command`): MODE_INLINE wherever the agent records the chat.
+        self.mode = mode
+        #: The daemon profile's, and the agent does not record it.
+        self.is_daemon_chat = is_daemon_chat
+
+    def check(self, args: "list[str]") -> "ModeRefusal | None":
+        """`check_command` for these args (after `probe`) in this chat."""
+        refusal = check_command(args, self.mode, is_daemon_chat=self.is_daemon_chat)
+        if refusal is not None:
+            refusal.next_step = self.next_step
+        return refusal
+
+
+def get_mode(state: "str | None", is_agents: bool) -> str:
+    """The mode of a chat with this stored state. `is_agents`: its agent may write freely. None stored: not judged."""
+    if state == STATE_OFF:
+        return MODE_OFF
+    if state == STATE_READ_ONLY:
+        return MODE_READ
+    return MODE_INLINE if is_agents or state is None else MODE_ON
 
 
 def get_agent_access(session_id: str, state: "str | None" = None, profile: "str | None" = None) -> AgentAccess:
@@ -6169,12 +5802,14 @@ def get_agent_access(session_id: str, state: "str | None" = None, profile: "str 
     can_move = bool(session_id) and is_auto_chat(session_id)
     next_step = None
     if (seat := load_read_only_seat()) is not None:  # nobody writes, and no daemon is there to reserve the reads
-        return AgentAccess(state != STATE_OFF, False, can_move, seat)
+        return AgentAccess(state != STATE_OFF, False, can_move, seat,
+                           mode=MODE_OFF if state == STATE_OFF else MODE_INLINE)
     if state == STATE_FULL and not is_recording:
         next_step = INLINE_NOT_OPEN_AUTO if can_move else INLINE_NOT_OPEN
     # A `full`'s writes are its recording, read once, so `writes_allowed` and `next_step` never disagree.
     can_write = is_recording if state == STATE_FULL else agent_writes_freely(session_id, state, profile)
-    return AgentAccess(is_recording, can_write, can_move, next_step)
+    return AgentAccess(is_recording, can_write, can_move, next_step, mode=get_mode(state, is_recording or can_write),
+                       is_daemon_chat=(profile or session_profile(session_id)) == RECORDER_DAEMON and not is_recording)
 
 
 #: The version of `get_agent_access`'s rule: raise it with any change to what it answers for files on disk.
@@ -6248,33 +5883,6 @@ PROBE_MESSAGES_RULE_FLOWED = "\n\n".join(
     textwrap.fill(paragraph, 77, break_long_words=False, break_on_hyphens=False)
     for paragraph in PROBE_MESSAGES_RULE.rstrip("\n").split("\n\n")
 ) + "\n"
-
-
-#: The one line of two commands a daemon chat's hook lets through (`is_inline_recovery`): the outage text's two steps,
-#: each typed `probe` or as the launcher. Nothing else fits: no option, quote with a value in it, redirection or third command.
-_TYPED_PROBE = "(?:probe|" + re.escape(AGENT_COMMAND) + ")"
-_PROJECT_REF = r"[A-Za-z0-9][A-Za-z0-9._:/-]*"
-_INLINE_RECOVERY = re.compile(
-    _TYPED_PROBE + " +session +state +inline +&& +" + _TYPED_PROBE
-    + " +session +project +set +(?:" + _PROJECT_REF + "|'" + _PROJECT_REF + "'|\"" + _PROJECT_REF + "\")")
-#: Ends the refusal of a command on one line with `session state inline`: the hook judges a whole line by the state
-#: before it ran. `{switch}`: the switch as this chat may run it.
-SWITCH_ALONE_FIRST = "Nothing on this line ran. Run `{switch}` on its own first, then the rest."
-
-
-def is_inline_recovery(command: str, session_id: str) -> bool:
-    """Is `command` exactly `probe session state inline && probe session project set <project>`, in an auto chat whose
-    Probe daemon is down? Its second command is refused by the state before the first, though each may run alone."""
-    return (_INLINE_RECOVERY.fullmatch(command.strip(" ")) is not None and is_auto_chat(session_id)
-            and get_daemon_outage(session_id) is not None)
-
-
-def get_switch_alone_text(args: "list[str]") -> "str | None":
-    """`SWITCH_ALONE_FIRST` when `args` (after `probe`) switch the chat to inline, else None."""
-    if command_words(args)[:3] != [*SWITCH_SET.split(), INLINE_WORD]:
-        return None
-    flag = " " + MANUAL_FLAG if carries_directed(args) else ""
-    return SWITCH_ALONE_FIRST.format(switch="probe " + SWITCH_SET + " " + INLINE_WORD + flag)
 def session_state(session_id: str) -> "str | None":
     """This conversation's state, or None when nobody has decided yet.
 
@@ -6941,16 +6549,30 @@ MANUAL_TOLD_SUFFIX = ".manual-told"
 
 
 def claim_manual_line(session_id: str) -> "str | None":
-    """The claim's id (`get_manual_line_claim` reads it back) once per change of this chat's switch (its `.state` mtime)
-    and once more after a compaction: the researcher's state line (`MANUAL_STATE_LINE`) is due. None otherwise: two
-    stats when nothing changed; an unwritable folder or a chat with no `.state` claims nothing."""
+    """The claim's id (`get_manual_line_claim` reads it back) once per change of this chat's switch and once more after
+    a compaction: the researcher's state line (`MANUAL_STATE_LINE`) is due. None otherwise."""
+    return _claim_switch_change(session_id, MANUAL_TOLD_SUFFIX)
+
+
+#: The switch change this chat's agent was last told of beside its own first lookup in it (`claim_own_lookup_note`).
+OWN_LOOKUP_TOLD_SUFFIX = ".own-lookup-told"
+
+
+def claim_own_lookup_note(session_id: str) -> bool:
+    """True once per change of this chat's switch: `OWN_LOOKUP_NOTE` is due."""
+    return _claim_switch_change(session_id, OWN_LOOKUP_TOLD_SUFFIX) is not None
+
+
+def _claim_switch_change(session_id: str, suffix: str) -> "str | None":
+    """An id once per change of this chat's switch (its `.state` mtime), kept as the mtime of `<sid><suffix>`; None when
+    that change was claimed: two stats. An unwritable folder or a chat with no `.state` claims nothing."""
     if not valid_session_id(session_id):
         return None
     try:
         changed = state_path(session_id).stat().st_mtime_ns
     except OSError:
         return None
-    told = sessions_dir() / (session_id + MANUAL_TOLD_SUFFIX)
+    told = sessions_dir() / (session_id + suffix)
     try:
         if told.stat().st_mtime_ns == changed:
             return None
@@ -7361,7 +6983,7 @@ def get_seat_rules(*, has_bridge: bool) -> str:
 def _get_rules_kind(session_id: str, state: "str | None") -> str:
     """Which rules this chat gets, from the one answer to "does a daemon serve it?" (`is_daemon_mode`):
     inline, the daemon's (`probe ask`), or neither (`full`); a read-only seat's own first. The daemon question reads the STORED state, as the
-    guard's refusals (`_is_daemon_absent`) and the daemon worker (`companion_supervisor.wanted`) do, not the
+    guard's refusals (`check_command`) and the daemon worker (`companion_supervisor.wanted`) do, not the
     hook's default for an undecided chat: a chat with nothing stored has no daemon serving it, so all three agree."""
     if is_read_only_seat():
         return "inline_seat"
@@ -7550,9 +7172,9 @@ def reset_given_rules(session_id: str) -> bool:
 #     <sid>.inline      {"from": "daemon" | "read-only" | "off", "since": <epoch s>}
 #                       (+ "mode": "full" | "read-only", "reason": "budget_exhausted"
 #                          for a confirmed quota handoff)
-#                       (+ "reason": "daemon_down" when an auto chat's agent took over from a Probe
-#                          daemon that was down: `daemon/way_back.py` gives the chat back; and "refused_key":
-#                          the short hash of the daemon's key when a refusal is why, never the key)
+#                       (+ "reason": "agent" when an auto chat's agent took it by itself, "daemon_down" when it
+#                          did over a Probe daemon that was down: `daemon/way_back.py` gives the chat back; and
+#                          "refused_key": the short hash of the daemon's key when a refusal is why, never the key)
 #                       (+ "until" once closed but not yet logged: see below)
 #     <sid>.inline-log  one {"since", "until", "from"} (+ "reason") line per interval that ended
 #
@@ -7577,9 +7199,12 @@ BUDGET_INLINE_REASON = "budget_exhausted"
 #: harness says no person is present, so nobody could type `/probe inline`.
 HEADLESS_INLINE_REASON = "headless"
 #: The marker `reason` of a stretch an auto chat's agent opened itself because its Probe daemon was down
-#: (`switch_to_inline`): the one stretch that ends by itself (`return_to_daemon`).
+#: (`switch_to_inline`). It ends by itself (`end_agents_inline`), as the next one does.
 DAEMON_DOWN_INLINE_REASON = "daemon_down"
-INLINE_REASONS = (BUDGET_INLINE_REASON, HEADLESS_INLINE_REASON, DAEMON_DOWN_INLINE_REASON)
+#: The marker `reason` of any other stretch an auto chat's agent opened by itself: for one command the task required.
+#: A client that does not know it reads no reason, so the chat stays inline.
+AGENT_INLINE_REASON = "agent"
+INLINE_REASONS = (BUDGET_INLINE_REASON, HEADLESS_INLINE_REASON, DAEMON_DOWN_INLINE_REASON, AGENT_INLINE_REASON)
 INLINE_DISPLAY = INLINE_STATE_DISPLAY[STATE_FULL]
 #: The skills an inline agent records by (the main agent's versions), shipped as
 #: plain files in the lean plugin's `inline/` folder (`make sync-daemon-plugin`;
@@ -7745,8 +7370,8 @@ def switch_to_inline(session_id: str, now: "float | None" = None, *, is_agent: b
     there was none), then `full`; a session already inline stays, though the researcher's move still
     makes the switch theirs (`_hand_switch_to_researcher`). A stretch closed earlier whose log could not be
     written is logged first, or nothing moves: overwriting its marker would hand that stretch back to
-    the daemon. The agent's own move out of a chat whose Probe daemon is down says so in the marker
-    (DAEMON_DOWN_INLINE_REASON); a person's inline never does, or takes it back."""
+    the daemon. The agent's own move says so in the marker (`_load_agents_reason`), so it ends by itself; a
+    person's inline never does, or takes it back (`_keep_inline`)."""
     if not valid_session_id(session_id):
         return False
     if session_profile(session_id) != RECORDER_DAEMON:
@@ -7758,8 +7383,8 @@ def switch_to_inline(session_id: str, now: "float | None" = None, *, is_agent: b
         if is_agent and not (is_auto or is_directed):
             return False
         is_own = is_agent and is_auto and not is_directed
-        moved = _enter_inline_locked(session_id, now, _load_outage(session_id) if is_own else None)
-        if moved and not is_own and not _forget_outage_reason(session_id):
+        moved = _enter_inline_locked(session_id, now, _load_agents_reason(session_id) if is_own else None)
+        if moved and not is_own and not _keep_inline(session_id):
             return False
         if moved and is_agent:
             save_agent_move(session_id, MOVED_TO_INLINE, is_auto=is_auto)
@@ -7783,9 +7408,10 @@ def _log_closed_stretch(session_id: str) -> bool:
     return ended is None or _log_inline_interval(session_id, marker, ended)
 
 
-def _enter_inline_locked(session_id: str, now: "float | None", outage: "dict | None" = None) -> bool:
-    """`switch_to_inline`'s move, with the session's `_StateLock` already held. `outage`: `_load_outage`'s answer,
-    for the new marker."""
+def _enter_inline_locked(session_id: str, now: "float | None", agents_reason: "dict | None" = None,
+                         left: "str | None" = None) -> bool:
+    """`switch_to_inline`'s move, with the session's `_StateLock` already held. `agents_reason`: `_load_agents_reason`'s
+    answer, for the new marker. `left`: the mode a stretch cut short began in (`heal_closed_full`)."""
     state = session_state(session_id)
     if is_inline(session_id, state) and state == STATE_FULL:
         return True
@@ -7796,8 +7422,8 @@ def _enter_inline_locked(session_id: str, now: "float | None", outage: "dict | N
     if not _log_closed_stretch(session_id):
         return False
     at = time.time() if now is None else now
-    prior = state if state in INLINE_FROM else STATE_OFF
-    marker = {"from": prior, "since": at, **(outage or {})}
+    prior = left or (state if state in INLINE_FROM else STATE_OFF)
+    marker = {"from": prior, "since": at, **(agents_reason or {})}
     if not _publish_atomically(inline_path(session_id), json.dumps(marker) + "\n"):
         return False
     if not _set_state_unlocked(session_id, STATE_FULL, at):
@@ -7886,12 +7512,12 @@ def _is_closed_full(session_id: str, state: "str | None") -> bool:
 
 
 def _was_last_move_inline(session_id: str) -> bool:
-    """Did a stretch somebody switched to (a person, or the agent: DAEMON_DOWN_INLINE_REASON) end, by its closed
+    """Did a stretch somebody switched to (a person, or the agent: `_ENDING_REASONS`) end, by its closed
     marker, after `.state` was last written, and not in the future?"""
     marker = _load_inline_marker(session_id)
     if marker is None or "until" not in marker or marker.get("mode", STATE_FULL) != STATE_FULL:
         return False
-    if marker.get("reason", DAEMON_DOWN_INLINE_REASON) != DAEMON_DOWN_INLINE_REASON:
+    if marker.get("reason", AGENT_INLINE_REASON) not in _ENDING_REASONS:
         return False
     try:
         written = state_path(session_id).stat().st_mtime
@@ -7928,8 +7554,8 @@ def heal_closed_full(session_id: str) -> "str | None":
             was_default = state_source(session_id) == SOURCE_DEFAULT
             if _was_last_move_inline(session_id):
                 marker = _load_inline_marker(session_id) or {}
-                outage = {key: marker[key] for key in _OUTAGE_KEYS if key in marker}
-                healed = STATE_FULL if _enter_inline_locked(session_id, None, outage) else None
+                reason = {key: marker[key] for key in _ENDING_KEYS if key in marker}
+                healed = STATE_FULL if _enter_inline_locked(session_id, None, reason, marker.get("from")) else None
             else:
                 healed = _set_session_state_locked(session_id, STATE_DAEMON, None, explicit=False)
             if healed is None:
@@ -8505,39 +8131,44 @@ def format_inline_skills_part(parts: "list[str]", index: int) -> str:
 
 
 # ---------------------------------------------------------------------------
-# THE WAY BACK: an auto chat whose agent went inline because its Probe daemon was down returns to `on` by itself
-# at the person's next message, once the daemon can run again (agent-feedback-12-29 T5)
+# THE WAY BACK: inline an auto chat's agent took by itself ends by itself, at the person's next message: the chat goes
+# back to the mode it was in. To `on` only once its Probe daemon can run (agent-feedback-12-29 T5, one-off commands 12-30)
 # ---------------------------------------------------------------------------
 
 #: Down again this soon after it came back: the chat stays inline until `/probe on`, so it never flips all day.
 RETURN_AGAIN_AFTER_S = 3600.0
 #: Why a worker that ends for its successor let go of the write lease: it can land after that one's launch.
 _LATE_REASONS = (LEASE_STOPPED, DAEMON_HANDOVER)
-#: What a marker says of the outage its stretch began over (`_load_outage`).
-_OUTAGE_KEYS = ("reason", "refused_key")
+#: The marker `reason`s of a stretch that ends by itself (`end_agents_inline`).
+_ENDING_REASONS = (DAEMON_DOWN_INLINE_REASON, AGENT_INLINE_REASON)
+#: What a marker says of why its stretch ends by itself (`_load_agents_reason`).
+_ENDING_KEYS = ("reason", "refused_key")
 
 
-def _load_outage(session_id: str) -> "dict | None":
-    """What the marker of the agent's own inline says while this chat's Probe daemon is down: `reason`, and which key
-    was refused (`refused_key`) when that is why: the one the worker's release names, since the person may have saved
-    another meanwhile. None while it runs, and for a spent budget: that stretch stays (`BUDGET_INLINE_REASON`)."""
+def _load_agents_reason(session_id: str) -> "dict | None":
+    """What the marker of the agent's own inline says of why it began: AGENT_INLINE_REASON, or, while this chat's Probe
+    daemon is down, DAEMON_DOWN_INLINE_REASON and which key was refused (`refused_key`) when that is why: the one the
+    worker's release names, since the person may have saved another meanwhile. None out of an `on` whose allowance is
+    spent: that stretch stays (`BUDGET_INLINE_REASON`)."""
     outage = get_daemon_outage(session_id)
-    if outage in (None, "budget"):
+    if outage == "budget":
         return None
+    if outage is None:
+        return {"reason": AGENT_INLINE_REASON}
     key_id = ((read_lease(session_id) or {}).get("refused_key") or get_daemon_key_id()) if outage == "unauthorized" else ""
     return {"reason": DAEMON_DOWN_INLINE_REASON, **({"refused_key": key_id} if key_id else {})}
 
 
-def _forget_outage_reason(session_id: str) -> bool:
+def _keep_inline(session_id: str) -> bool:
     """A person asked for the inline this chat is already in: it no longer ends by itself. False when that could not be
     read or written, so it still would. `_StateLock` held."""
     try:
         marker = _load_open_marker(session_id)
     except OSError:
         return False
-    if marker is None or marker.get("reason") != DAEMON_DOWN_INLINE_REASON:
+    if marker is None or marker.get("reason") not in _ENDING_REASONS:
         return True
-    marker = {key: value for key, value in marker.items() if key not in _OUTAGE_KEYS}
+    marker = {key: value for key, value in marker.items() if key not in _ENDING_KEYS}
     return _publish_atomically(inline_path(session_id), json.dumps(marker) + "\n")
 
 
@@ -8573,32 +8204,37 @@ def will_return_by_itself(session_id: str, reason: "str | None") -> bool:
             and not _has_just_returned(session_id, time.time()))
 
 
-def can_return_to_daemon(session_id: str) -> bool:
-    """May this chat go back to `on` now: still auto, still in the stretch its agent opened over an outage, and its
-    Probe daemon can run and record (after a refused key, with another one)? Files and a pid check only: a prompt hook asks it."""
+def get_way_back(session_id: str) -> "str | None":
+    """The stored state this chat goes back to now: the one its agent left, for an inline the agent took by itself in a
+    chat still auto. `on` only when its Probe daemon can run and record (after a refused key, with another one). None:
+    it stays. Files and a pid check only: a prompt hook asks it."""
     marker = _open_marker(session_id)
-    if marker is None or marker.get("reason") != DAEMON_DOWN_INLINE_REASON:
-        return False
-    return (is_auto_chat(session_id) and session_profile(session_id) == RECORDER_DAEMON
-            and not _has_just_returned(session_id, marker["since"])
-            and not is_read_only_seat() and not is_daemon_budget_spent() and get_daemon_key_id() not in ("", marker.get("refused_key"))
-            and _is_service_running(session_id) is True and not _is_kept_down(session_id)
-            and not _has_stuck_worker(session_id))
+    if marker is None or marker.get("reason") not in _ENDING_REASONS or not is_auto_chat(session_id):
+        return None
+    if marker["from"] != STATE_DAEMON:
+        return marker["from"]
+    is_outage = marker["reason"] == DAEMON_DOWN_INLINE_REASON
+    can_run = (session_profile(session_id) == RECORDER_DAEMON
+               and not (is_outage and _has_just_returned(session_id, marker["since"]))
+               and not is_read_only_seat() and not is_daemon_budget_spent()
+               and get_daemon_key_id() not in ("", marker.get("refused_key"))
+               and _is_service_running(session_id) is True and not _is_kept_down(session_id)
+               and not _has_stuck_worker(session_id))
+    return STATE_DAEMON if can_run else None
 
 
-def return_to_daemon(session_id: str) -> bool:
-    """Put this chat back `on` when `can_return_to_daemon` still says so under the chat's lock: a `/probe` typed at the
-    same moment wins. The chat stays the agent's (auto). True when it moved."""
-    if not valid_session_id(session_id) or not can_return_to_daemon(session_id):
-        return False
+def end_agents_inline(session_id: str) -> "str | None":
+    """Put this chat back in the mode its agent left (`get_way_back`), asked again under the chat's lock: a `/probe`
+    typed at the same moment wins. The chat stays the agent's (auto). The state it landed in, or None."""
+    if not valid_session_id(session_id) or get_way_back(session_id) is None:
+        return None
     with _StateLock(session_id):
-        if not can_return_to_daemon(session_id):
-            return False
-        if _set_session_state_locked(session_id, STATE_DAEMON, None, explicit=True) != STATE_DAEMON:
-            return False
-        save_agent_move(session_id, STATE_DAEMON, is_auto=True)
+        state = get_way_back(session_id)
+        if state is None or _set_session_state_locked(session_id, state, None, explicit=True) != state:
+            return None
+        save_agent_move(session_id, state, is_auto=True)
     swap_waiting_told(session_id, "", should_create=False)  # the next outage is told, even one that reads the same
-    return True
+    return state
 # ---------------------------------------------------------------------------
 # WHAT THE SESSION OWES (notes parity N3)
 # ---------------------------------------------------------------------------

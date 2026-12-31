@@ -139,6 +139,16 @@ def current(env=None) -> Row:
     return Row(next(raw for raw in rows if raw["id"] == document["default"]))
 
 
+def find_env_names() -> "frozenset[str]":
+    """The variables every harness is known by: its markers, and its session's, home's, version's and process's."""
+    names = set()
+    for raw in _document()["harnesses"]:
+        names.update(raw.get("detect_env") or [])
+        names.update(raw.get(field) for field in ("session_env", "version_env", "pid_env", "attended_env"))
+        names.add((raw.get("home") or {}).get("env"))
+    return frozenset(name for name in names if name)
+
+
 def instruction_file(env=None) -> "str | None":
     """This harness's global rules file (`agent_rules.memory_path`), or None when it has none here."""
     try:

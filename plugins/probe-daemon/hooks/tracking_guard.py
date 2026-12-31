@@ -60,9 +60,7 @@ refusing to stop any of it, and the remaining surfaces keep the warn.
 
 The deny is escapable and says how in its own reason: `/track-work on`.
 That matters because this heuristic cannot tell a violation from the
-team's day job (debugging Probe itself) -- so the escape is one command, and
-REMOVAL_VERBS are never gated at all, because "record nothing" is not
-"prevent cleanup".
+team's day job (debugging Probe itself) -- so the escape is one command.
 
 WHY THE PARSE IS A HEURISTIC, AND WHICH WAY IT LEANS. The command string is
 shell, and this is not a shell parser: heredoc bodies are dropped, the rest is
@@ -96,14 +94,8 @@ import time
 # sys.path[0] as the dispatcher's directory -- this one.
 import _session_marker
 
-# WHICH COMMANDS WRITE, AND THE REFUSALS, live in `_session_marker` so the CLI's
-# own write gate (`probe.cli.write_gate`) reads the same list this hook does.
-TOP_LEVEL_WRITES = _session_marker.TOP_LEVEL_WRITES
-WRITE_GROUPS = _session_marker.WRITE_GROUPS
-READ_VERBS = _session_marker.READ_VERBS
-DENY_REASON = _session_marker.DENY_REASON
-DENY_REASON_OFF = _session_marker.DENY_REASON_OFF
-
+# WHICH COMMANDS A MODE LETS RUN, AND THE REFUSALS, live in `_session_marker` (`check_command`), so the CLI's
+# own write gate (`probe.cli.lifecycle.write_gate`) asks the same rule this hook does.
 MESSAGE = (
     "Probe is set to `{state}` for this conversation, but `{matched}` just wrote to it. Record "
     "nothing further; if the researcher asked for that write, say once that `/probe on` would "
@@ -147,8 +139,8 @@ FLIP_NOTICE = {
 #: does now.
 DAEMON_PROFILE_FLIP_NOTICE = {
     "daemon": (
-        "Probe is now `on (daemon)` for this conversation: the Probe daemon records "
-        "this session and reads the team's work for you."
+        "Probe is now `on` for this conversation: the Probe daemon records it, so don't record anything "
+        "yourself. You can look things up, and `probe ask` answers questions about the team's past work."
     ),
     "read-only": (
         "Probe is now `read only (daemon)` for this conversation: the Probe daemon "
@@ -357,8 +349,6 @@ FLIP_CLAIM_TTL_SECONDS = 300.0
 #: cannot answer that.
 CLAIM_VERSION = 2
 
-
-REMOVAL_VERBS = _session_marker.REMOVAL_VERBS
 
 
 def _skip_heredoc_bodies(command: str, index: int, pending: "list[tuple[str, bool]]",
@@ -716,9 +706,9 @@ def _without_trailing_redirections(args: "list[str]") -> "list[str]":
     `--version`, and `... --yes > f 2>&1` keeps `--yes` (issue 3622: `2` read
     as a command word). Only that trailing run: a redirection between command
     words stays a word and fails closed (`_REDIRECTIONS`), and one whose file
-    is itself an operator (`> )`) ends nothing. A line with a quoted or escaped
-    `<`/`>` (`_quotes_a_redirection`) drops nothing: its words cannot be told
-    from real redirections."""
+    is itself an operator (`> )`) ends nothing. On a line with a quoted or escaped
+    `<`/`>` (`_quotes_a_redirection`) nothing is dropped, for its words cannot be told
+    from real redirections, unless the CLI judges the real ones (`_does_cli_judge`)."""
     end = len(args)
     while (end >= 2 and args[end - 2] in _REDIRECTIONS and args[end - 1]
            and not set(args[end - 1]) <= set(_OPERATOR_CHARS)):
@@ -737,33 +727,45 @@ def _use_new_name(args: "list[str]") -> "list[str]":
     return resolve(args).args if resolve else args
 
 
-def _probe_invocations(command: str, _depth: int = 0):
+_LAUNCHER_PACKAGE = re.compile(r"probe-research(?:@\S+)?")
+
+
+def _find_head(tokens: "list[str]") -> int:
+    """Where the program of this simple command stands: behind env assignments, shell keywords, leading redirections and
+    wrappers (`_WRAPPERS`, with their options). `len(tokens)`: it runs none."""
+    index = 0
+    while index < len(tokens):
+        word = tokens[index]
+        if _ENV_ASSIGNMENT.match(word) or word in _SHELL_KEYWORDS:
+            index += 1
+        elif word in _REDIRECTIONS:
+            index += 2  # a leading redirection and its file
+        elif _FD_WORD.fullmatch(word) and tokens[index + 1 : index + 2] and tokens[index + 1] in _REDIRECTIONS:
+            index += 1  # `2>&1`: the descriptor
+        elif os.path.basename(word) in _WRAPPERS:
+            wrapper = os.path.basename(word)
+            index += 1
+            while index < len(tokens) and tokens[index].startswith("-"):
+                index += 2 if tokens[index] in _WRAPPER_VALUE_OPTS else 1
+            if wrapper == "timeout" and index < len(tokens):
+                index += 1  # its duration
+        else:
+            break
+    return index
+
+
+def _probe_invocations(command: str, _depth: int = 0, *, is_cli_judge: bool = False):
     """The args after `probe`, for every `probe` invocation in a shell line --
     behind env assignments, a shell keyword (`then`, `do`, `{`, `!`), a leading
     redirection (`>out`, `2>&1`), a wrapper (`command`, `env`, `nohup`,
     `timeout 30`, ...), as `python -m probe.cli`, or inside `bash -c "..."`;
     without the redirections that end it (`_without_trailing_redirections`), an
-    old command name as its new one (`_use_new_name`)."""
-    quoted = _quotes_a_redirection(_strip_heredocs(command).replace("\\\n", ""))
+    old command name as its new one (`_use_new_name`). `is_cli_judge`: `_does_cli_judge`; then the launcher's
+    `session state` too (`npx -y probe-research@latest`), for what follows it runs in another mode. The CLI judges the
+    rest of what the launcher is asked."""
+    quoted = not is_cli_judge and _quotes_a_redirection(_strip_heredocs(command).replace("\\\n", ""))
     for tokens in _segments(command):
-        index = 0
-        while index < len(tokens):
-            word = tokens[index]
-            if _ENV_ASSIGNMENT.match(word) or word in _SHELL_KEYWORDS:
-                index += 1
-            elif word in _REDIRECTIONS:
-                index += 2  # a leading redirection and its file
-            elif _FD_WORD.fullmatch(word) and tokens[index + 1 : index + 2] and tokens[index + 1] in _REDIRECTIONS:
-                index += 1  # `2>&1`: the descriptor
-            elif os.path.basename(word) in _WRAPPERS:
-                wrapper = os.path.basename(word)
-                index += 1
-                while index < len(tokens) and tokens[index].startswith("-"):
-                    index += 2 if tokens[index] in _WRAPPER_VALUE_OPTS else 1
-                if wrapper == "timeout" and index < len(tokens):
-                    index += 1  # its duration
-            else:
-                break
+        index = _find_head(tokens)
         if index >= len(tokens):
             continue
         head = os.path.basename(tokens[index])
@@ -777,7 +779,12 @@ def _probe_invocations(command: str, _depth: int = 0):
         elif head in _SHELLS and _depth < 2 and "-c" in tokens[index + 1 :]:
             at = tokens.index("-c", index + 1)
             if at + 1 < len(tokens):
-                yield from _probe_invocations(tokens[at + 1], _depth + 1)
+                yield from _probe_invocations(tokens[at + 1], _depth + 1, is_cli_judge=is_cli_judge)
+        elif is_cli_judge and head == "npx":
+            at = next((i for i, word in enumerate(tokens) if i > index and _LAUNCHER_PACKAGE.fullmatch(word)), len(tokens))
+            args = _without_trailing_redirections(tokens[at + 1 :])
+            if " ".join(_session_marker.command_words(args)[:2]) == _session_marker.SWITCH_SET:
+                yield args
 
 
 def probe_write(command: str) -> "str | None":
@@ -790,7 +797,7 @@ def probe_write(command: str) -> "str | None":
     command IS.
     """
     for args in _probe_invocations(command):
-        if _asks_help(args) or _lets_through(args):
+        if _asks_help(args) or _session_marker.upkeep_command(args):
             continue
         kind, matched = _session_marker.classify_probe_args(args)
         if kind == "write":
@@ -798,18 +805,12 @@ def probe_write(command: str) -> "str | None":
     return None
 
 
-def _lets_through(args: "list[str]") -> bool:
-    """Probe's own upkeep (`upkeep_command`), and a past-work import the person
-    consented to (`directed_in_every_state`): no state refuses either (T2)."""
-    return bool(_session_marker.upkeep_command(args)) or _session_marker.directed_in_every_state(args)
-
-
 def _asks_help(args: "list[str]") -> bool:
     """`--help` before any `--`, as the CLI's gate reads it: after `--` it is an
     argument (`probe project contributors -- --help` looks up a project). Right
     after a redirection it is a file name (`probe project create x &> --help`).
     A token search: the CLI's write gate asks click (`write_gate._asks_help`), and it holds
-    wherever that gate judges the same chat and command (`_refuse_off_profile` says where).
+    wherever that gate judges the same chat (`_does_cli_judge`).
     `-h` counts only plainly (`_asks_help_plainly`): as an option's value the command runs."""
     words = _click_words(args)
     return any(
@@ -823,9 +824,8 @@ def _asks_help_plainly(args: "list[str]") -> bool:
     it as its value (`probe wizard --folder --help` runs the wizard). After an option
     that takes no value (`is_no_value_option`: `--yes`) it is help. Never after a word
     the shell may change (`_is_unsure`): it may become an option, a `--` or nothing.
-    Used where the CLI may not check the same rule on the real argv: the daemon branch
-    (a run's own work skips it) and, in off, wherever `_refuse_off_profile` cannot
-    trust the CLI. There a `--help` after any other bare option is checked like any other run."""
+    Used where the CLI may not judge the real argv (`_does_cli_judge`). There a `--help` after any
+    other bare option is checked like any other run."""
     words = _click_words(args)
     sure = next((i for i, word in enumerate(words) if _is_unsure(word)), len(words))
     # A warm hook host may hold an older `_session_marker` without it: every bare option may take one.
@@ -863,25 +863,6 @@ def _rewrite_manual_flag(text: str) -> str:
     `_session_marker` does not read `--manual` yet: the old spelling."""
     name = getattr(_session_marker, "rewrite_manual_flag", None)
     return name(text) if name is not None else text.replace("--manual", "--directed")
-
-
-READ_GROUPS = _session_marker.READ_GROUPS
-
-
-def probe_read(command: str) -> "str | None":
-    """The probe invocation that READS research content, or None.
-
-    Only `off` uses this. Same parse and same classifier as `probe_write`, and
-    the same pass for `--help` (asking what a command does reads nothing) and
-    for Probe's own upkeep (`example status`).
-    """
-    for args in _probe_invocations(command):
-        if _asks_help(args) or _session_marker.upkeep_command(args):
-            continue
-        kind, matched = _session_marker.classify_probe_args(args)
-        if kind == "read":
-            return matched
-    return None
 
 
 #: A Probe MCP tool call, by NAME, under either install name: the same tool is
@@ -1400,62 +1381,50 @@ def _get_landed(session_id: str, target: str) -> str:
     return INLINE if _session_marker.is_budget_inline(session_id, target) else target
 
 
-_EXEC = "probe exec"
-_RUN_START = "probe run start"
-
-
-def _is_auto_launch(matched: "str | None", session_id: str) -> bool:
-    """`probe run start` from an auto chat: the CLI logs it as if on and the switch stays
-    (`write_gate.is_logged_launch`), so no state refuses it here."""
-    return matched == _RUN_START and _session_marker.is_auto_chat(session_id)
-
-
-def _offending_write(payload: dict, session_id: str) -> "str | None":
-    """The probe write this untracked session should not be making, or None.
-
-    ONE gate for both events, so the deny and the warn can never disagree about
-    what counts -- a refusal at PreToolUse followed by silence at PostToolUse
-    (or the reverse) would read as the layer being unsure.
-
-    Signal first: tracking on is the overwhelmingly common case and must cost
-    one read, not a parse. Resolved through `is_tracking`, so a machine whose
-    DEFAULT is off is covered -- that default is the researcher choosing what a
-    new session starts at, and a layer that fired only when someone re-typed it
-    per session would be silent exactly where the writes are.
-    """
-    if _session_marker.state_allows_writes(_state(session_id, _payload_cwd(payload))):
-        return None
-    if payload.get("tool_name") != "Bash":
-        return None
+def _get_command(payload: dict) -> "str | None":
+    """The shell line of a Bash call, else None."""
     tool_input = payload.get("tool_input")
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if not isinstance(command, str):
+    command = tool_input.get("command") if payload.get("tool_name") == "Bash" and isinstance(tool_input, dict) else None
+    return command if isinstance(command, str) else None
+
+
+def _find_landed_write(payload: dict, session_id: str, state: str) -> "str | None":
+    """`probe <command>`: a write that ran though the chat's mode allows none (`check_command`), else None. One rule
+    with the refusal before the call, so the two never disagree about what counts. Not on a line that moved the switch:
+    each command ran in the mode it met. Under `daemon`, only while the daemon records (a live lease)."""
+    command = _get_command(payload)
+    check = getattr(_session_marker, "check_command", None)  # a warm host may hold an older `_session_marker`
+    if command is None or check is None:
         return None
-    matched = probe_write(command)
-    return None if matched == _EXEC else matched
+    mode = _session_marker.get_agent_access(session_id, state).mode
+    found = None
+    for args in _probe_invocations(command, is_cli_judge=True):
+        if " ".join(_session_marker.command_words(args)[:2]) == _session_marker.SWITCH_SET:
+            return None
+        if found is None and not _asks_help(args) and _session_marker.classify_probe_args(args)[0] == "write":
+            refused = check(args, mode)
+            found = "probe " + refused.command if refused is not None and refused.why == mode else None
+    return found
 
 
-#: Every refusal the CLI's own write gate prints carries this phrase (see
-#: `_session_marker.DENY_REASON*`).
+#: Every refusal an older CLI's write gate prints carries this phrase, after the command.
 GATE_REFUSED_PHRASE = "was refused before it ran"
 
 
 def _gate_refused(payload: dict, matched: str) -> bool:
-    """Did the `probe` CLI refuse THIS write itself? Then nothing was written,
-    and an after-the-fact "that write got through" would be false.
-
-    Keyed on the refusal naming the matched command, and read from stderr only:
-    a compound line where one write was refused and another landed must still
-    warn about the one that landed. An older CLI names the command it had then
-    (`probe edge add` for `probe lineage add`), and one older still fewer words
-    (`probe project code` for `probe project code attach`): both count.
-    """
+    """Did the `probe` CLI refuse this write itself? Then nothing was written, and an after-the-fact "that write got
+    through" would be false. Read from stderr only. A CLI with this hook's rule starts each refusal with `NOT_RUN` and
+    judged every command of the line. An older one names the command it refused, which must be THIS one: by its name
+    then (`probe edge add` for `probe lineage add`), or one older still by fewer words
+    (`probe project code` for `probe project code attach`)."""
     response = payload.get("tool_response")
     stderr = response.get("stderr") if isinstance(response, dict) else response
     if not isinstance(stderr, str):
         return False
-    old_names = getattr(_session_marker, "_OLD_NAMES", {})  # a warm host may hold a `_session_marker` without it
-    names = [matched.split(), *(["probe", *old.split()] for old, new in old_names.items() if matched == f"probe {new}")]
+    if _session_marker.NOT_RUN in stderr:
+        return True
+    names = [matched.split(), *(["probe", *old.split()] for old, new in _session_marker._OLD_NAMES.items()
+                                if matched == f"probe {new}")]
     return any(
         f"`{' '.join(words[:n])}` {GATE_REFUSED_PHRASE}" in stderr
         for words in names for n in range(len(words), 1, -1)
@@ -1565,24 +1534,27 @@ def _daemon_notice(session_id: str, cwd: "str | None") -> "str | None":
 OUTAGE_LOOK_S = 30.0
 
 
-def _return_to_daemon(payload: dict, session_id: str, shape: str) -> bool:
-    """At a prompt nobody typed a switch in: an auto chat whose agent went inline over a Probe daemon outage goes back
-    `on` once the daemon can run (`_session_marker.return_to_daemon`), and the agent hears it as after a typed
-    `/probe on`. It decides from files, so it runs for pi's events too (PROBE_HOOK_NO_CONSENT); the prompt's words say
+def _end_agents_inline(payload: dict, session_id: str, shape: str) -> bool:
+    """At a prompt nobody typed a switch in: an auto chat whose agent went inline by itself goes back to the mode it
+    left, `on` once its Probe daemon can run (`_session_marker.end_agents_inline`). Back `on`, the agent hears it as after
+    a typed `/probe`; in `off` or `read`, by the auto line of this prompt. It decides from files, so it runs for pi's events too (PROBE_HOOK_NO_CONSENT); the prompt's words say
     only that a person typed it (`is_typed_prompt`: coding agents run this hook for a background task's wake-up too).
     Not on a skill block (the model can send one), the turn of a typed `/probe auto`, or where the output reaches no
-    model. True when it moved. Never raises. A warm host may hold an older `_session_marker` without these."""
+    model. True when it said so. Never raises. A warm host may hold an older `_session_marker` without these."""
     if shape == SHAPE_SKILL_BLOCK or payload.get(TYPED_SWITCH_KEY) is True or os.environ.get(QUIET_ENV) == "1":
         return False
     try:
-        give_back = getattr(_session_marker, "return_to_daemon", None)
+        end = getattr(_session_marker, "end_agents_inline", None)
         is_typed = getattr(_session_marker, "is_typed_prompt", None)
-        if give_back is None or is_typed is None or not is_typed(payload.get("prompt")) or not give_back(session_id):
-            return False
+        landed = end(session_id) if end and is_typed and is_typed(payload.get("prompt")) else None
     except Exception:  # noqa: BLE001 -- the chat stays inline, as its agent left it
         return False
-    _announce("UserPromptSubmit", _session_marker.STATE_DAEMON, daemon=True, session_id=session_id,
-              told=_capture_switched(session_id))
+    if landed is None:
+        return False
+    told = _capture_switched(session_id)
+    if landed != _session_marker.STATE_DAEMON:
+        return False
+    _announce("UserPromptSubmit", landed, daemon=True, session_id=session_id, told=told)
     return True
 
 
@@ -1641,18 +1613,24 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
         return None
 
 
-def _daemon_bypass(payload: dict, session_id: str) -> "str | None":
-    """A write that reached Probe past the gate while the daemon held the lease."""
-    tool_input = payload.get("tool_input")
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if not isinstance(command, str) or any(_session_marker.carries_directed(args) for args in _probe_invocations(command)):
+def _make_own_lookup_note(payload: dict, session_id: str) -> "str | None":
+    """`OWN_LOOKUP_NOTE` after the agent's own lookup in an `on` chat, once per change of the switch: never after a run
+    command or a lookup it makes all the time (`OWN_LOOKUPS`). Never raises; a warm host may hold an older
+    `_session_marker` without it."""
+    try:
+        marker = _session_marker
+        if os.environ.get(QUIET_ENV) == "1" or marker.session_state(session_id) != marker.STATE_DAEMON:
+            return None
+        command = _get_command(payload)
+        is_lookup = is_probe_mcp_tool(payload.get("tool_name")) if command is None else "probe" in command and any(
+            name not in marker.OWN_LOOKUPS and group == marker.GROUP_LOOKUP
+            for name, group in (marker.find_command_group(args) for args in _probe_invocations(command, is_cli_judge=True)
+                                if not _asks_help(args)))
+        if not is_lookup or marker.get_daemon_outage(session_id) is not None:  # down, it records nothing
+            return None
+        return marker.OWN_LOOKUP_NOTE if marker.claim_own_lookup_note(session_id) else None
+    except Exception:  # noqa: BLE001 -- a note, never the call it follows
         return None
-    matched = probe_write(command)
-    if not matched or _session_marker.daemon_allows_agent(matched):
-        return None
-    if not _session_marker.lease_live(session_id):
-        return None
-    return matched
 
 
 def _daemon_flip_notice() -> str:
@@ -2532,12 +2510,6 @@ def _hook_in(command: str, base: "str | None", names: dict, depth: int, origin: 
     return None
 
 
-def _shell_command(payload: dict) -> "str | None":
-    tool_input = payload.get("tool_input")
-    command = tool_input.get("command") if payload.get("tool_name") == "Bash" and isinstance(tool_input, dict) else None
-    return command if isinstance(command, str) else None
-
-
 def _refuse_for_the_harness(payload: dict) -> bool:
     """The #3355 tripwires, in every state and both profiles: the hook hosts'
     folder, a mailbox or session-registry call (#3360), a hook program run by
@@ -2547,7 +2519,7 @@ def _refuse_for_the_harness(payload: dict) -> bool:
     if aimed:
         _refuse(_session_marker.DENY_REASON_HOOK_HOST.format(tool=payload.get("tool_name"), path=aimed))
         return True
-    command = _shell_command(payload)
+    command = _get_command(payload)
     if command is None:
         return False
     called = calls_mailbox(command)
@@ -2603,17 +2575,17 @@ def _model_switch_refusal(direction: "str | None", slug: str, session_id: str, c
     return _rewrite_manual_flag(_session_marker.SKILL_SWITCH_DENY).format(matched=called, target=_STATE_WORDS[direction])
 
 
-def _agent_refused(payload: dict, deny: str, session_id: "str | None" = None) -> bool:
+def _agent_refused(payload: dict, deny: str, session_id: "str | None" = None, *, is_cli_judge: bool = False) -> bool:
     """What every state refuses the agent (T2, T3; `session_marker.agent_refusal`):
     this chat's switch moved without `--manual`, or flipped, what makes Probe
     record less without `--manual`, and a server-saving command with
     `PROBE_BASE_URL=<another server>` before it (`spelled_server_override`). True
     when refused. The npx spelling is the CLI gate's: this reads only `probe ...`
-    and `python -m probe.cli ...`."""
-    command = _shell_command(payload)
+    and `python -m probe.cli ...`, and the launcher's `session state` where the CLI judges."""
+    command = _get_command(payload)
     if command is None or "probe" not in command:
         return False
-    for args in _probe_invocations(command):
+    for args in _probe_invocations(command, is_cli_judge=is_cli_judge):
         if _asks_help_plainly(args):
             continue
         refused = _session_marker.agent_refusal(args, deny, session_id)
@@ -2643,28 +2615,28 @@ def _save_refusal(payload: dict, args: list, reason: str) -> None:
         pass
 
 
-def _deny(payload: dict, session_id: str, *, is_agent_checked: bool = False) -> None:
-    """Refuse a call this state does not permit. THE HOT PATH.
+#: Set by the lean `probe-research-daemon` plugin's routes.json: this machine's
+#: daemon records and reads (daemon reads), so the guard has one job there.
+PROFILE_ENV = "PROBE_PLUGIN_PROFILE"
+PROFILE_DAEMON = "daemon"
 
-    `full` is the overwhelmingly common state and the widened matcher now runs
-    this file before EVERY Probe MCP call, not only before Bash. So the first
-    thing here is one file read and a return -- no shlex, no regex, no parse --
-    because the cost of the gate is paid by every session that never needed it.
 
-        any state      -> deny a Write/Edit/Bash aimed at the Probe daemon's
-                          approvals folder (a substring check, before the state
-                          read: only the researcher answers the daemon), the
-                          hook hosts' folder, a Bash command calling the
-                          service's mailbox itself, or one running a Probe hook
-                          program by hand (`_refuse_for_the_harness`)
-        any state      -> deny this chat's switch moved without `--manual`,
-                          and what records less without it (`_agent_refused`;
-                          a substring check first: only a line naming `probe`)
-        state == full or daemon -> return, always (`daemon` is enforced by the
-                                   CLI's own write gate, which knows the lease)
-        state == read-only -> deny WRITES typed into Bash
-        state == off    -> deny writes, Probe MCP calls, and Probe content reads
-        (never Probe's own upkeep, nor a `--manual` past-work import)
+def daemon_profile() -> bool:
+    return os.environ.get(PROFILE_ENV) == PROFILE_DAEMON
+
+
+def _deny(payload: dict, session_id: str) -> None:
+    """The PreToolUse of both profiles: refuse a call this chat does not permit. THE HOT PATH: it runs before every Bash
+    call, and the CLI judges the same command again, so nothing here starts a process or reads more than a few files.
+
+        any state -> deny a Write/Edit/Bash aimed at the Probe daemon's approvals folder (only the researcher answers
+                     the daemon) or the sessions folder, the hook hosts' folder, a Bash command calling the service's
+                     mailbox itself, or one running a Probe hook program by hand (`_refuse_for_the_harness`)
+        any state -> deny this chat's switch moved without `--manual`, and what records less without it
+                     (`_agent_refused`)
+        inline    -> return: the agent records this chat
+        else      -> `check_command` for each `probe` command of the line, by the mode it will run in
+                     (`_refuse_by_mode`); a Probe MCP tool is a lookup
     """
     aimed = _session_marker.touches_approvals(payload.get("tool_name"), payload.get("tool_input"), _payload_cwd(payload))
     if aimed:
@@ -2676,209 +2648,139 @@ def _deny(payload: dict, session_id: str, *, is_agent_checked: bool = False) -> 
         return
     if _refuse_for_the_harness(payload):
         return
-    if not is_agent_checked:
-        refused = _skill_switch_refusal(payload, session_id)
-        if refused:
-            _refuse(refused)
-            return
-        if _agent_refused(payload, _session_marker.INLINE_SWITCH_DENY, session_id):
-            return
     state = _state(session_id, _payload_cwd(payload))
-    if _session_marker.state_allows_writes(state):
-        return
-
-    tool_name = payload.get("tool_name")
-    off = state == _session_marker.STATE_OFF
-    if not off and _is_read_only_seat():
-        return
-
-    # The off and read-only refusals, in auto mode words in an auto chat.
-    deny = _session_marker.get_deny_reason(state, session_id)
-    if off and is_probe_mcp_tool(tool_name):
-        _refuse(deny.format(matched=tool_name))
-        return
-    if tool_name != "Bash":
-        return
-
-    tool_input = payload.get("tool_input")
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if not isinstance(command, str):
-        return
-
-    matched = probe_write(command)
-    if matched == _EXEC:
-        # The CLI itself runs the launched command UNRECORDED under read/off
-        # (`write_gate.exec_child`): refusing here would stop the job, not the
-        # recording.
-        matched = None
-    if _is_auto_launch(matched, session_id):
-        matched = None
-    if matched:
-        _refuse_command(deny, matched, command, session_id)
-        return
-    if off:
-        # READS ARE DENIED ONLY HERE. Under `read-only` they are the point of
-        # the state; under `off` a CLI read is the same act as an MCP read, and
-        # a gate that locked one door while leaving the other open would teach
-        # the model that the gate is advisory -- the exact failure the deny was
-        # added to stop.
-        matched = probe_read(command)
-        if matched:
-            _refuse_command(deny, matched, command, session_id)
-
-
-def _refuse_command(deny: str, matched: str, command: str, session_id: str) -> None:
-    """Refuse `matched`, a command of `command`'s line, with `deny`; one that does not exist gets the closest one that
-    does instead. A warm host may hold an older `_session_marker` without that."""
-    get_unknown_command_text = getattr(_session_marker, "get_unknown_command_text", None)
-    if get_unknown_command_text is not None:
-        for args in _probe_invocations(command):
-            text = get_unknown_command_text(args, session_id)
-            if text is not None and text.startswith("There is no " + matched):
-                _refuse(text)
-                return
-    _refuse_line(deny.format(matched=matched), command)
-
-
-def _refuse_line(said: str, command: str) -> None:
-    """Refuse a command of `command`'s line with `said`; where the line also switches to inline, say to run that on its
-    own first. A warm host may hold an older `_session_marker` without that text."""
-    get_switch_text = getattr(_session_marker, "get_switch_alone_text", None)
-    for args in _probe_invocations(command) if get_switch_text is not None else ():
-        text = None if _asks_help_plainly(args) else get_switch_text(args)
-        if text is not None:
-            said += "\n\n" + text
-            break
-    _refuse(said)
-
-
-#: Set by the lean `probe-research-daemon` plugin's routes.json: this machine's
-#: daemon records and reads (daemon reads), so the guard has one job there.
-PROFILE_ENV = "PROBE_PLUGIN_PROFILE"
-PROFILE_DAEMON = "daemon"
-
-
-def daemon_profile() -> bool:
-    return os.environ.get(PROFILE_ENV) == PROFILE_DAEMON
-
-
-def _deny_daemon_profile(payload: dict, session_id: str) -> None:
-    """The daemon profile's PreToolUse: the daemon records and reads, so every
-    `probe` command but `ask`, `exec`, the runs' own data and the agent's panes, reads of one run,
-    of one scope's panes or of the team's tables (`session_marker.DAEMON_PROFILE_RUN_READS`,
-    `DAEMON_PROFILE_PANE_READS`, `DAEMON_PROFILE_TABLE_READS`),
-    `session status`, a
-    write the researcher asked for (`--manual`), the agent's own commands
-    (`session_marker.DAEMON_PROFILE_ALLOWED`) and Probe's own upkeep with its
-    own flags (`session_marker.PROBE_UPKEEP`) is refused (`daemon_profile_deny`),
-    and so is a Probe MCP call. In every state the switch moves only as
-    `session state <target> --manual`, and what records less only with
-    `--manual` (`_agent_refused`).
-    A session set off keeps the profile's reserved commands refused
-    (`get_off_profile_refusal`, the CLI's own rule) and the off refusals (`_deny`); one set
-    to read only also loses the runs' own data (a write). A session the
-    researcher set inline (`/probe inline`, `is_inline`), or the daemon handed
-    inline after a confirmed quota response, keeps only those and the approvals
-    folder. Read-only inline also keeps every normal read-only write refusal."""
-    aimed = _session_marker.touches_approvals(payload.get("tool_name"), payload.get("tool_input"), _payload_cwd(payload))
-    if aimed:
-        _refuse(_session_marker.DENY_REASON_APPROVALS.format(tool=payload.get("tool_name"), path=aimed))
-        return
-    forged = _session_marker.touches_sessions_dir(payload.get("tool_name"), payload.get("tool_input"), _payload_cwd(payload))
-    if forged:
-        _refuse(_session_marker.DENY_REASON_SESSIONS.format(tool=payload.get("tool_name"), path=forged))
-        return
-    if _refuse_for_the_harness(payload):
-        return
-    state = _state(session_id, _payload_cwd(payload))
-    # The one rule (`get_agent_access`, F8 audit 12-13): the agent records this chat itself, an open inline stretch
-    # in this profile (anthrogen T15 D7b), or what a newer CLI says when it judged the chat last (D6).
-    inline = _get_access(session_id, state).is_recording
-    # Every state: the switch moves only by `session state <target> --manual`, and
-    # what records less only with `--manual` (T2, T3). Off and inline answer the
-    # switch as the switch; otherwise a typed `/probe` may have moved it already.
-    deny = (_session_marker.INLINE_SWITCH_DENY if state == _session_marker.STATE_OFF or inline
-            else _session_marker.RESEARCHER_SWITCH_DENY)
+    is_lean = daemon_profile()
+    access = None if state == _session_marker.STATE_FULL and not is_lean else _get_access(session_id, state, is_lean)
+    is_inline = access is None or access.is_recording
+    # Off and inline answer the switch as the switch; otherwise a typed `/probe` may have moved it already.
+    deny = (_session_marker.RESEARCHER_SWITCH_DENY
+            if is_lean and state != _session_marker.STATE_OFF and not is_inline else _session_marker.INLINE_SWITCH_DENY)
     refused = _skill_switch_refusal(payload, session_id)
     if refused:
         _refuse(refused)
         return
-    if _agent_refused(payload, deny, session_id):
+    command = _get_command(payload)
+    is_cli_judge = command is not None and not is_inline and _does_cli_judge(session_id, state, command, is_lean)
+    if _agent_refused(payload, deny, session_id, is_cli_judge=is_cli_judge) or access is None:
         return
-    if state == _session_marker.STATE_OFF:
-        # Off keeps the profile's reservations (removals, secret printers, workspace
-        # changes: `get_off_profile_refusal`, the CLI's own rule); the team's records
-        # get the off refusal (`_deny`).
-        if _refuse_off_profile(payload, session_id):
-            return
-        _deny(payload, session_id, is_agent_checked=True)
+    if getattr(_session_marker, "check_command", None) is None:
+        _refuse_by_older_marker(payload, session_id, state, access.is_recording)
+    elif access.mode == _session_marker.MODE_INLINE:
         return
-    if inline:
-        # Manual or confirmed-quota inline: the agent reads and writes Probe itself.
-        if state == _session_marker.STATE_READ_ONLY:
-            _deny(payload, session_id, is_agent_checked=True)
-        return
-    tool_name = payload.get("tool_name")
-    if is_probe_mcp_tool(tool_name):
-        _refuse(_session_marker.get_daemon_profile_deny(session_id).format(matched=tool_name))
-        return
-    if tool_name != "Bash":
-        return
-    tool_input = payload.get("tool_input")
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if not isinstance(command, str):
-        return
-    # A warm hook host may hold an older `_session_marker` without it.
-    is_recovery = getattr(_session_marker, "is_inline_recovery", None)
-    if is_recovery is not None and is_recovery(command, session_id):
-        return
-    for args in _probe_invocations(command):
-        if _asks_help_plainly(args):
-            continue
-        allowed, matched = _session_marker.daemon_profile_allows(args, session_id)
-        if not allowed:
-            _save_refusal(payload, args, "daemon_chat")
-            _refuse_line(_session_marker.daemon_profile_deny(args, matched, session_id), command)
-            return
-    if state == _session_marker.STATE_READ_ONLY:
-        # `read only (daemon)`: the runs' own data is a write like any other.
-        # `probe exec` still runs, unrecorded (`write_gate.exec_child`).
-        matched = probe_write(command)
-        if matched and matched != _EXEC and not _is_auto_launch(matched, session_id):
-            _refuse_command(_session_marker.get_deny_reason(state, session_id), matched, command, session_id)
+    elif command is not None:
+        _refuse_by_mode(payload, session_id, access, command, is_cli_judge)
+    elif access.mode == _session_marker.MODE_OFF and is_probe_mcp_tool(payload.get("tool_name")):
+        lookup = _session_marker.ModeRefusal(access.mode, str(payload.get("tool_name")), is_lookup=True)
+        _refuse(_session_marker.make_refusal_text(lookup, [], session_id))
 
 
-def _refuse_off_profile(payload: dict, session_id: str) -> bool:
-    """Refuse a `probe` call a daemon-profile chat set `off` keeps reserved
-    (`get_off_profile_refusal`); True when it did. Where the CLI checks this same rule on the
-    real argv (`_cli_judges_off`, command words as typed and not `CLI_GATE_LEAVES_TO_HOOK`), any `--help` passes
-    (`_asks_help`) and a value the shell fills in reads as a word (`fill_shell_values`): the CLI
-    knows when `--help` is an option's value, and sees the value. Elsewhere only a plain `--help`
-    passes, and the words are judged as typed."""
-    if payload.get("tool_name") != "Bash":
-        return False
-    tool_input = payload.get("tool_input")
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    # A warm hook host may hold an older `_session_marker` without these: fall through to `_deny`,
-    # and judge as typed.
-    get_off_profile_refusal = getattr(_session_marker, "get_off_profile_refusal", None)
-    left_to_hook = getattr(_session_marker, "CLI_GATE_LEAVES_TO_HOOK", None)
-    fill = getattr(_session_marker, "fill_shell_values", None)
-    if not isinstance(command, str) or get_off_profile_refusal is None:
-        return False
-    cli_judges = left_to_hook is not None and fill is not None and _cli_judges_off(session_id)
-    for args in _probe_invocations(command):
-        words = _session_marker.command_words(args)[:2]
-        trusted = (cli_judges and " ".join(words) not in left_to_hook
-                   and not any(_is_unsure(word) for word in words))  # `probe "$G" call` may be `mcp call`
-        if (_asks_help if trusted else _asks_help_plainly)(args):
+def _refuse_by_mode(payload: dict, session_id: str, access: object, command: str, is_cli_judge: bool) -> None:
+    """Refuse the line when its mode does not allow one of its `probe` commands. Where the CLI judges them too
+    (`_does_cli_judge`), it is left what only the shell knows: what runs after the line itself moved the mode, a command
+    word the shell fills in (`probe $c`), and whether a `--help` is an option's value; `HOOK_ONLY_COMMANDS` never are."""
+    is_moved = False
+    for args in _probe_invocations(command, is_cli_judge=is_cli_judge):
+        key = " ".join(_session_marker.command_words(args)[:2])
+        is_left = is_cli_judge and key not in _session_marker.HOOK_ONLY_COMMANDS
+        if (_asks_help if is_left else _asks_help_plainly)(args):
             continue
-        text = get_off_profile_refusal(fill(args) if trusted else args, session_id)
+        if is_left:
+            if is_moved:
+                continue
+            is_moved = key == _session_marker.SWITCH_SET
+            name, group = _session_marker.find_command_group(args)
+            if group is None and any(_is_unsure(word) for word in name.split()):
+                continue
+            args = _session_marker.fill_shell_values(args)
+        refusal = access.check(args)
+        if refusal is not None:
+            is_off = access.mode in (_session_marker.MODE_OFF, _session_marker.MODE_READ)
+            _save_refusal(payload, args, "chat_not_on" if is_off else "daemon_chat")
+            _refuse(_session_marker.make_refusal_text(refusal, args, session_id))
+            return
+
+
+def _refuse_by_older_marker(payload: dict, session_id: str, state: str, is_inline: bool) -> None:
+    """A warm hook host holds a `_session_marker` from before `check_command`: that copy's own rule and words."""
+    marker = _session_marker
+    if is_inline and state == marker.STATE_FULL:
+        return
+    is_reserved = daemon_profile() and not is_inline
+    is_off = state == marker.STATE_OFF
+    if is_probe_mcp_tool(payload.get("tool_name")):
+        if is_off or is_reserved:
+            _refuse((marker.get_deny_reason(state, session_id) if is_off else marker.get_daemon_profile_deny(session_id))
+                    .format(matched=payload.get("tool_name")))
+        return
+    for args in _probe_invocations(_get_command(payload) or ""):
+        if _asks_help_plainly(args) or marker.upkeep_command(args) or marker.directed_in_every_state(args):
+            continue
+        text = None
+        if is_reserved and is_off:
+            text = marker.get_off_profile_refusal(args, session_id)
+        elif is_reserved:
+            is_allowed, matched = marker.daemon_profile_allows(args, session_id)
+            text = None if is_allowed else marker.daemon_profile_deny(args, matched, session_id)
+        kind, matched = marker.classify_probe_args(args)
+        if text is None and not marker.state_allows_writes(state) and matched != "probe exec" and (
+                kind == "write" or (kind == "read" and is_off)):
+            text = marker.get_deny_reason(state, session_id).format(matched=matched)
         if text is not None:
-            _save_refusal(payload, args, "chat_not_on")
-            _refuse_line(text, command)
+            _refuse(text)
+            return
+
+
+#: The variables the CLI finds the chat, its files and a run by, beside each harness's own (`_is_cli_view_name`), and the
+#: one that says Probe's own helper asks (`write_gate.HEADERS_HELPER_ENV`).
+_CLI_VIEW_NAMES = re.compile(
+    r"(?:PROBE|XDG)_\w+|HOME|\w*(?:SESSION|THREAD|CONVERSATION)(?:_ID)?|CLAUDE_CODE_MCP_SERVER_NAME")
+#: The shell's own words that set or drop the variables named after them; the first ones take their names from the shell too.
+_VARIABLE_DECLARERS = frozenset({"export", "unset", "declare", "typeset", "readonly", "local"})
+_VARIABLE_SETTERS = _VARIABLE_DECLARERS | {"read", "printf", "mapfile", "readarray", "getopts", "let", "for", "select"}
+
+
+def _is_cli_view_name(name: str) -> bool:
+    """Does the CLI find the chat, its files or a run by this variable? A harness's own by its whole name: `CURSOR_NEXT`
+    is a page, not Cursor's."""
+    if _CLI_VIEW_NAMES.fullmatch(name):
+        return True
+    try:
+        return name in _hook_harness().find_env_names()
+    except Exception:  # noqa: BLE001 -- no registry to read, or a warm host's older reader: this hook judges the line
+        return True
+
+
+def _changes_cli_view(command: str, _depth: int = 0) -> bool:
+    """May this line keep the CLI from finding the chat, or make it judge a command as another's work: does it set or drop
+    a variable the CLI looks at (`_is_cli_view_name`), one only the shell can name, or run a file or a text in this shell
+    that may? The words after `probe` are its arguments: they change nothing."""
+    for tokens in _segments(command):
+        at = _find_head(tokens)
+        head, rest = (os.path.basename(tokens[at]), tokens[at + 1 :]) if at < len(tokens) else ("", [])
+        is_probe = head == "probe" or (_PYTHONS.match(head) and rest[:1] == ["-m"] and rest[1:2] and rest[1] in _PROBE_MODULES)
+        before = tokens[:at] if is_probe else tokens
+        named = [word for word in before if _ENV_ASSIGNMENT.match(word)] + (rest if head in _VARIABLE_SETTERS else [])
+        if any(_is_cli_view_name(word.partition("=")[0].rstrip("+")) for word in named):
+            return True
+        if any(os.path.basename(word) in ("env", "exec") and after.startswith("-") for word, after in zip(before, before[1:])):
+            return True
+        if head in ("eval", "source", "."):
+            return True
+        if head in _VARIABLE_DECLARERS and any(word[:1] in ("$", "`") for word in rest):
+            return True
+        if head in _SHELLS and "-c" in rest and _depth < 2 and any(
+                _changes_cli_view(word, _depth + 1) for word in rest[rest.index("-c") + 1 :][:1]):
             return True
     return False
+
+
+def _does_cli_judge(session_id: str, state: str, command: str, is_lean: bool) -> bool:
+    """Will the CLI's write gate judge every `probe` command of this line, on its real words, by the mode the chat is in
+    when it runs? It judges only a chat with a stored mode, a lean one only with the daemon profile's mark, and only
+    where it finds the chat in its environment (`_changes_cli_view`)."""
+    return ("probe" in command and _session_marker.session_state(session_id) == state
+            and (not is_lean or _session_marker.session_profile(session_id) == _session_marker.RECORDER_DAEMON)
+            and not _changes_cli_view(command))
 
 
 #: The CLI gets this long to answer `session status` for a chat a newer rule judged (its start is most of it),
@@ -2886,30 +2788,39 @@ def _refuse_off_profile(payload: dict, session_id: str) -> bool:
 ACCESS_CLI_TIMEOUT_S = 3.0
 
 
-def _get_access(session_id: str, state: "str | None") -> object:
-    """`get_agent_access` for a lean-plugin chat: the daemon profile's, even when its `.profile` write failed.
-    A chat a CLI with a newer rule stamped (`is_access_rule_newer`) is that CLI's to judge: it is asked
+def _get_access(session_id: str, state: "str | None", is_lean: bool) -> object:
+    """`get_agent_access` for this chat; for a lean-plugin one the daemon profile's, even when its `.profile` write
+    failed. A lean chat a CLI with a newer rule stamped (`is_access_rule_newer`) is that CLI's to judge: it is asked
     (`probe session status --json`), and this copy answers only when it cannot say. The CLI reads the profile
     from the chat's mark, so it is asked only when that mark says daemon. A warm host may hold an older
     `_session_marker` without the stamp: its open stretch, as that copy judged."""
     marker = _session_marker
     if getattr(marker, "is_access_rule_newer", None) is None:
-        return _Access(marker.is_inline(session_id, state))
-    if marker.is_access_rule_newer(session_id) and marker.session_profile(session_id) == marker.RECORDER_DAEMON:
-        asked = _ask_cli_access(session_id)
-        if asked is not None:
-            return asked
-    return marker.get_agent_access(session_id, state, profile=marker.RECORDER_DAEMON)
+        return _Access(is_lean and marker.is_inline(session_id, state))
+    access = marker.get_agent_access(session_id, state, profile=marker.RECORDER_DAEMON if is_lean else None)
+    if is_lean and marker.is_access_rule_newer(session_id) and (
+            marker.session_profile(session_id) == marker.RECORDER_DAEMON):
+        is_recording = _ask_cli_access(session_id)
+        if is_recording is not None and is_recording != access.is_recording:
+            return _Access(is_recording, state)
+    return access
 
 
 class _Access:
-    __slots__ = ("is_recording",)
+    """`AgentAccess` as another copy of the rule answers it: does the agent record this chat?"""
 
-    def __init__(self, is_recording: bool) -> None:
+    __slots__ = ("is_recording", "mode")
+
+    def __init__(self, is_recording: bool, state: "str | None" = None) -> None:
         self.is_recording = is_recording
+        get_mode = getattr(_session_marker, "get_mode", None)
+        self.mode = get_mode(state, is_recording) if get_mode is not None else ""
+
+    def check(self, args: list) -> object:
+        return _session_marker.check_command(args, self.mode, is_daemon_chat=not self.is_recording)
 
 
-def _ask_cli_access(session_id: str) -> "_Access | None":
+def _ask_cli_access(session_id: str) -> "bool | None":
     """What the machine's CLI says of the chat (`agent_records`), or None when it cannot be asked."""
     import subprocess  # noqa: PLC0415 -- only when the CLI's rule is newer than this copy's
 
@@ -2922,15 +2833,7 @@ def _ask_cli_access(session_id: str) -> "_Access | None":
     except Exception:  # noqa: BLE001 -- no CLI, a slow one or no JSON: this copy judges
         return None
     recording = shown.get("agent_records") if isinstance(shown, dict) else None
-    return _Access(recording) if isinstance(recording, bool) else None
-
-
-def _cli_judges_off(session_id: str) -> bool:
-    """Does the CLI's write gate judge this chat by the off profile rule too: a stored `off` and
-    the daemon profile mark (`write_gate.refusal`, `_refuse_records`)? Without either it runs
-    what the team's records rule does not name."""
-    return (_session_marker.session_state(session_id) == _session_marker.STATE_OFF
-            and _session_marker.session_profile(session_id) == _session_marker.RECORDER_DAEMON)
+    return recording if isinstance(recording, bool) else None
 
 
 def _refuse(reason: str) -> None:
@@ -2991,7 +2894,7 @@ def main() -> None:
         if repair is not None:
             repair(session_id)
         if hook_event == "PreToolUse":
-            _deny_daemon_profile(payload, session_id)
+            _deny(payload, session_id)
         elif hook_event == "UserPromptSubmit" and _from_helper_agent(payload):
             # A helper agent's prompt is the main agent's words (Codex fires this hook for one,
             # with the main `session_id`): never a typed switch, and no notice is heard there.
@@ -3007,7 +2910,7 @@ def main() -> None:
             elif direction is not None:
                 landed, told = _apply_direction(direction, session_id, shape, slug, _payload_cwd(payload))
                 _announce("UserPromptSubmit", landed, daemon=True, session_id=session_id, told=told)
-            elif not _return_to_daemon(payload, session_id, shape):
+            elif not _end_agents_inline(payload, session_id, shape):
                 lead = None if _is_hand_back_block(payload.get("prompt"), shape, slug) else _make_auto_line(
                     payload, session_id)
                 down = _daemon_down_notice(session_id, is_prompt=True)
@@ -3030,7 +2933,8 @@ def main() -> None:
             elif not _from_helper_agent(payload):
                 # A subagent's context is not the agent's: what lands there
                 # (the notice, a part of the skills, the rules) would be marked sent unheard.
-                _announce_inline_once("PostToolUse", session_id, lead=_daemon_down_notice(session_id),
+                _announce_inline_once("PostToolUse", session_id,
+                                      lead=_daemon_down_notice(session_id) or _make_own_lookup_note(payload, session_id),
                                       cwd=_payload_cwd(payload), rules=True)
         return
     _handle_agent_event(payload, hook_event, session_id)
@@ -3098,13 +3002,11 @@ def _handle_agent_event(payload: dict, hook_event: str, session_id: str) -> None
     state = _state(session_id, _payload_cwd(payload))
     if state == _session_marker.STATE_FULL or (state != _session_marker.STATE_OFF and _is_read_only_seat()):
         return  # the common case: one state read, nothing parsed (a read-only seat's writes: the CLI answered)
-    if state == _session_marker.STATE_DAEMON:
-        matched = _daemon_bypass(payload, session_id)
-        if matched and not _gate_refused(payload, matched):
-            _emit_context("PostToolUse", _rewrite_manual_flag(MESSAGE_DAEMON.format(matched=matched)))
-        return
-    matched = _offending_write(payload, session_id)
+    matched = _find_landed_write(payload, session_id, state)
     if not matched or _gate_refused(payload, matched):
+        return
+    if state == _session_marker.STATE_DAEMON:
+        _emit_context("PostToolUse", _rewrite_manual_flag(MESSAGE_DAEMON.format(matched=matched)))
         return
     sys.stdout.write(
         json.dumps(
@@ -3115,9 +3017,7 @@ def _handle_agent_event(payload: dict, hook_event: str, session_id: str) -> None
                         matched=matched,
                         # The WORD, not the stored value: this sentence is read
                         # by a model that is about to repeat it to a person.
-                        state=_session_marker.state_label(
-                            _state(session_id, _payload_cwd(payload))
-                        ),
+                        state=_session_marker.state_label(state),
                     ),
                 }
             }

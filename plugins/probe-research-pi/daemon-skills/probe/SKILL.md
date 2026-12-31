@@ -5,7 +5,7 @@ description: Probe records a team's ML work (projects, experiments, runs, files,
 
 # Probe
 
-Probe is the team's shared record of its ML work: projects, experiments, runs, files and agent sessions. Training code logs its own runs (`instrument-code`). People see the work in the dashboard. More: `probe docs 'QUESTION'` (not in `off`).
+Probe is the team's shared record of its ML work: projects, experiments, runs, files and agent sessions. Training code logs its own runs (`instrument-code`). People see the work in the dashboard. More: `probe docs 'QUESTION'`.
 
 - `/probe on`: record and search.
 - `/probe read`: Keep searching, write nothing. They ask for something Probe would record? Say once that `/probe on` would record it.
@@ -28,8 +28,8 @@ A change deletes nothing and never backfills anything. What was said in `off` st
 - They want this computer's chats kept out of Probe, and the rest of Probe on: `probe capture off --directed`, once they said yes. Undo: `probe capture on` (they click its link). Never an install's `--no-capture`. Already off? Someone chose it: `probe status` says who and when.
 
 ## Who records on this computer
-- `/probe on`: the daemon records and reads. Ask it with `probe ask 'QUESTION'`.
-- `/probe read`: the daemon reads and files nothing.
-- `/probe inline`: you read and write with the skills the notice names. Use `inline` in the state command. Other switches restore the daemon.
+- `/probe on`: the daemon records, so you don't. Look things up, or `probe ask 'QUESTION'`.
+- `/probe read`: look things up. Nothing is filed.
+- `/probe inline`: you record, with the skills the notice names. Use `inline` in the state command. Other switches restore the daemon.
 - Outside auto mode, a program must start its chat before switching to inline. A worker is moved from a terminal with `probe session state inline --session <id>`.
 - Allowance spent? Follow the switch to inline. Keep `read` read-only. `/probe on` tries the daemon again.
