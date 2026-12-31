@@ -1332,7 +1332,7 @@ MISSED_OFFER = (
     f"down, and it is back now). In your next reply, offer to bring them in: run `{_session_marker.AGENT_COMMAND} "
     "import review --sessions missed --json`, say its `say` line, and ask with your question tool "
     f"(preselect nothing). Only on a yes: show its consent lines, count it (`{_session_marker.AGENT_COMMAND} status "
-    f"--json --past-work-choice chats`), then run `{_session_marker.AGENT_COMMAND} import start <id> --directed "
+    f"--json --past-work-choice chats`), then run `{_session_marker.AGENT_COMMAND} import start <id> --manual "
     "--json`. Chats the person kept out are never in it."
 )
 MISSED_WHY = {
@@ -1360,7 +1360,7 @@ def _lowered_notices() -> "tuple[list[str], list[str]]":
         if _probe_state() != _session_marker.STATE_OFF and os.environ.get(server_notices.ATTENDED_ENV) != "0":
             offers = _session_marker.take_missed_offers()
             if offers:
-                agent = [MISSED_OFFER.format(
+                agent = [_rewrite_manual_flag(MISSED_OFFER).format(
                     since=_to_day(min(o["from"] for o in offers)), until=_to_day(max(o["to"] for o in offers)),
                     why="; ".join(dict.fromkeys(MISSED_WHY.get(o["scope"], "recording was off") for o in offers)),
                 )]
@@ -1717,15 +1717,23 @@ def inline_bridge_ready() -> bool:
     return local is not None and needed is not None and local >= needed
 
 
+def _rewrite_manual_flag(text: str) -> str:
+    """`_session_marker.rewrite_manual_flag`: the flag as this machine's CLI takes it. A warm host's older
+    `_session_marker` does not read `--manual` yet: the old spelling."""
+    name = getattr(_session_marker, "rewrite_manual_flag", None)
+    return name(text) if name is not None else text.replace("--manual", "--directed")
+
+
 def daemon_context_for(cli_version: "str | None") -> str:
     """`DAEMON_CONTEXT` for a CLI of that version: without the experiment hide
     flags below `EXPERIMENT_HIDE_MIN_CLI`. An unknown version is below, as in
     `inline_bridge_ready`: naming a flag the CLI lacks sends the agent to
     `No such option`."""
+    said = _rewrite_manual_flag(DAEMON_CONTEXT)
     local, needed = _triplet(cli_version or ""), _triplet(EXPERIMENT_HIDE_MIN_CLI)
     if local is not None and needed is not None and local >= needed:
-        return DAEMON_CONTEXT
-    return DAEMON_CONTEXT.replace(EXPERIMENT_HIDE_PHRASE, "", 1)
+        return said
+    return said.replace(EXPERIMENT_HIDE_PHRASE, "", 1)
 
 
 def daemon_context_now() -> str:

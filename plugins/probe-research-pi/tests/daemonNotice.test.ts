@@ -21,7 +21,8 @@ import {
   realOutageDeps,
   type DaemonNoticeDeps,
 } from "../src/core/daemonNotice.js";
-import { machineKeyFor, serviceLockFile } from "../src/core/hosted.js";
+import { machineId, machineKeyFor, serviceLockFile } from "../src/core/hosted.js";
+import { serviceRuntimeFile } from "../src/core/paths.js";
 
 const SID = "11111111-2222-3333-4444-555555555555";
 
@@ -30,7 +31,7 @@ let now: number;
 
 function deps(): DaemonNoticeDeps {
   return {
-    env: { XDG_STATE_HOME: tmp, XDG_CONFIG_HOME: join(tmp, "config") },
+    env: { HOME: tmp, XDG_STATE_HOME: tmp, XDG_CONFIG_HOME: join(tmp, "config") },
     readFileSync: (path) => readFileSync(path, "utf-8"),
     writeFileSync: (path, content) => writeFileSync(path, content),
     mkdirSync: (path) => mkdirSync(path, { recursive: true }),
@@ -57,6 +58,13 @@ function writeLease(fields: Record<string, unknown>): void {
     join(sessions(), `${SID}.writer`),
     JSON.stringify({ v: 1, writer: "daemon", pid: 1, expires_at: now / 1000 + 60, renewed_at: now / 1000, reason: null, ...fields }),
   );
+}
+
+/** What the CLI here wrote about itself (`service_api.write_runtime`). */
+function writeRuntime(fields: Record<string, unknown>): void {
+  const path = serviceRuntimeFile({ HOME: tmp }, "linux");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(fields));
 }
 
 beforeEach(() => {
@@ -146,8 +154,27 @@ describe("daemonNotice", () => {
     expect(daemonNotice(SID, true, deps())).toContain("the daemon is not responding, so recording is back with you");
     expect(daemonNotice(SID, true, deps())).toBeNull();
     writeLease({});
+    writeRuntime({ manual_flag: true });
     expect(daemonNotice(SID, true, deps())).toBe(DAEMON_LIVE_NOTICE);
     expect(daemonNotice(SID, true, deps())).toBeNull();
+  });
+
+  it.each([
+    ["a CLI that takes --manual", { manual_flag: true }, "--manual"],
+    ["this machine's own CLI", { manual_flag: true, machine: machineKeyFor(machineId()) }, "--manual"],
+    ["another machine's CLI on a shared home", { manual_flag: true, machine: "another" }, "--directed"],
+    ["a removed CLI's record", { manual_flag: true, python: "/gone/bin/python" }, "--directed"],
+    ["an older CLI", { cli_version: "0.900.0" }, "--directed"],
+    ["no readable runtime.json", null, "--directed"],
+  ])("names the flag as the installed CLI takes it: %s", (_name, runtime, flag) => {
+    if (runtime) writeRuntime(runtime);
+    writeLease({ expires_at: now / 1000 - 1 });
+    daemonNotice(SID, true, deps());
+    writeLease({});
+    const outage = { ...realOutageDeps(deps().env), platform: "linux" as const };
+    for (const text of [daemonNotice(SID, true, deps()), makeDaemonDownLine("unauthorized", [], SID, outage)]) {
+      expect(text?.match(/--(?:manual|directed)\b/g)).toEqual([flag]);
+    }
   });
 
   it("clears its record when the session leaves the daemon state", () => {

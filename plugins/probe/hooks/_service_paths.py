@@ -76,7 +76,7 @@ START_LOCK_NAME = "start.lock"
 STARTS_NAME = "starts.json"
 REGISTRY_NAME = "sessions.json"
 LOG_NAME = "service.log"
-#: `{"python": "<abs path>", "cli_version": "..."}`: the CLI's own interpreter,
+#: `{"python": "<abs path>", "cli_version": "...", "manual_flag": true}`: the CLI's own interpreter,
 #: written by the CLI, read by every client that may have to spawn the service.
 RUNTIME_NAME = "runtime.json"
 #: `<action_id>.jsonl` (each action's journal) and `<action_id>.log` (its

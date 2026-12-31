@@ -25,7 +25,7 @@ npx -y probe-research@latest update --json            # the CLI and the plugins
 ```
 
 What records less (Runs only, new chats off, sign out, removing an agent, uninstall) also
-takes `--directed`, added only after the person said yes to it.
+takes `--manual`, added only after the person said yes to it.
 
 ## Confirm
 
@@ -74,5 +74,5 @@ a capability that is configured but does nothing.
   revokes it, once no open session uses it. Without that token the daemon
   cannot record: a session it records for reads `on | daemon not recording`.
 - Never echo a token. `probe mcp status` reports health without printing it.
-- Signing out (`npx -y probe-research@latest wizard --action logout --yes --json --directed`)
+- Signing out (`npx -y probe-research@latest wizard --action logout --yes --json --manual`)
   revokes this computer's token; it does not touch other devices.

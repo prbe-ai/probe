@@ -24,6 +24,7 @@ import { loadActiveContext } from "./activeContext.js";
 import { DAEMON_START_GRACE_MS, loadWorkerStamp, WorkerState } from "./daemon.js";
 import { loadMachineKey } from "./machineKey.js";
 import { serviceLockFile } from "./hosted.js";
+import { rewriteManualFlag } from "./manualFlag.js";
 import { isReadOnlySeat } from "./readOnlySeat.js";
 import { probeStateDir, watcherDir, type PathEnv } from "./paths.js";
 
@@ -43,7 +44,7 @@ export const DAEMON_CONTEXT =
   "including the experiment and sweep group a run is filed in, renaming or moving projects " +
   "and runs, and its notes, artifacts, papers, tags, names, descriptions and lineage, read " +
   "from the transcript; it also ends any run you leave open. If the researcher asks for one " +
-  "of the daemon's writes, add `--directed`.";
+  "of the daemon's writes, add `--manual`.";
 
 /** `tracking_guard.FLIP_NOTICE["daemon"]`: the daemon (again) holds the writes. */
 export const DAEMON_LIVE_NOTICE =
@@ -109,7 +110,7 @@ export const DAEMON_FIXES: Readonly<Record<string, string>> = {
   [DaemonReason.NotStarted]: RESTART_FIX,
   [DaemonReason.Expired]: RESTART_FIX,
   [DaemonReason.Error]: RESTART_FIX,
-  [DaemonReason.Unauthorized]: "approve a new key with `npx -y probe-research@latest install --yes --json --who-records daemon --directed`, then type `/probe on`",
+  [DaemonReason.Unauthorized]: "approve a new key with `npx -y probe-research@latest install --yes --json --who-records daemon --manual`, then type `/probe on`",
   [DaemonReason.Gateway]: "none needed, it retries by itself once its model answers",
   [DaemonReason.DiskFull]: "free disk space, then it retries by itself",
   [DaemonReason.Budget]: "none needed: this chat switches to inline by itself while the team's Probe daemon allowance is spent",
@@ -137,12 +138,13 @@ export function makeDaemonDownLine(
   reason: string | null, names: readonly string[], sessionId?: string, deps?: OutageDeps,
 ): string {
   const isWindows = (deps?.platform ?? process.platform) === "win32";
+  const fix = DAEMON_FIXES[reason ?? ""] ?? RESTART_FIX;
   const values: Record<string, string> = {
     reason: DAEMON_REASON_WORDS[reason ?? ""] ?? DAEMON_REASON_WORDS[DaemonReason.NotStarted],
     waiting: describeWaitingRuns(names),
     fix: isWindows ? DAEMON_WINDOWS_FIX
       : sessionId && deps && canProbeOnRestart(sessionId, reason, deps)
-        ? PROBE_ON_RESTART_FIX : DAEMON_FIXES[reason ?? ""] ?? RESTART_FIX,
+        ? PROBE_ON_RESTART_FIX : rewriteManualFlag(fix, deps ?? realOutageDeps()),
   };
   // `session_marker._drop_handback`: no `/probe on` way back on Windows, where none comes (F4); on the template, so a
   // run's name is never cut.
@@ -297,7 +299,7 @@ export function daemonNotice(
   let notice: string | null = null;
   let current: string | null = previous;
   if (status === DaemonStatus.Live) {
-    if (previous === DaemonStatus.Degraded) notice = DAEMON_LIVE_NOTICE;
+    if (previous === DaemonStatus.Degraded) notice = rewriteManualFlag(DAEMON_LIVE_NOTICE, deps);
     current = status;
   } else if (
     reason === DaemonReason.NotStarted &&

@@ -111,7 +111,7 @@ REPAIR_HINT = f"run `{AGENT_COMMAND} repair --json`"
 #: Who records -> the daemon again: its key from the sign-in, and its AI libraries. A
 #: `--who-records` change records less by the gate's rule, so only on the person's ask (UC2).
 DAEMON_HINT = ("ask your agent to set Who records to the daemon "
-               f"(`{AGENT_COMMAND} install --yes --json --who-records daemon --directed`)")
+               f"(`{AGENT_COMMAND} install --yes --json --who-records daemon --manual`)")
 
 _ELLIPSIS = "…"  # …
 #: The status line's one glyph. Its colour says the kind of state (green on, yellow read, red off or broken); the words
@@ -588,6 +588,55 @@ def from_active_runs(payload: object) -> list[str]:
         if isinstance(run_id, str) and run_id:
             ids.append(run_id)
     return ids
+
+
+# ---------------------------------------------------------------------------
+# `--manual`: THE TASK REQUIRES THIS COMMAND, OR THE PERSON ASKED FOR IT. It does not set who
+# controls the mode (`probe session control manual`). The CLI takes it out of every command line.
+# ---------------------------------------------------------------------------
+
+MANUAL_FLAG = "--manual"
+#: Its old spelling: read exactly the same, printed nowhere (open chats, notes, scripts and the install pages hold it).
+OLD_MANUAL_FLAG = "--directed"
+#: Every spelling a command line may hold.
+MANUAL_FLAGS = frozenset({MANUAL_FLAG, OLD_MANUAL_FLAG})
+#: runtime.json's key (`service_api.cli_runtime.MANUAL_FLAG_KEY`): the CLI that wrote it takes `--manual`. An older CLI writes none.
+RUNTIME_MANUAL_FLAG = "manual_flag"
+_MANUAL_FLAG_WORD = re.compile(r"(?<![\w-])" + MANUAL_FLAG + r"(?![\w-])")
+
+
+def drop_manual_flag(args: "list[str]") -> "list[str]":
+    """These args (after `probe`) without the flag, in either spelling."""
+    return [arg for arg in args if arg not in MANUAL_FLAGS]
+
+
+def rewrite_manual_flag(text: str) -> str:
+    """One of Probe's own texts, naming the flag as this machine's CLI takes it. The plugin and the CLI update on their
+    own, so the hooks' copy of this file may be newer than the CLI: there a CLI that never said it takes `--manual`
+    (older, or its runtime.json unreadable) gets the old spelling, which every CLI takes. The CLI's own copy changes
+    nothing. Reads one small file, and only for a text that names the flag."""
+    if MANUAL_FLAG not in text or not _is_hooks_copy() or _does_cli_take_manual():
+        return text
+    return _MANUAL_FLAG_WORD.sub(OLD_MANUAL_FLAG, text)
+
+
+def _is_hooks_copy() -> bool:
+    """Is this the plugin's copy (`_service_paths.py` beside it), not the CLI's own?"""
+    return Path(__file__).with_name("_service_paths.py").exists()
+
+
+def _does_cli_take_manual() -> bool:
+    try:
+        data = json.loads((service_root() / "runtime.json").read_text(encoding="utf-8"))
+        if data.get(RUNTIME_MANUAL_FLAG) is not True:
+            return False
+        python = data.get("python")
+        if python is not None and not os.access(python, os.X_OK):
+            return False  # removed: the CLI in use is another one (`start.runtime_python`)
+        # On a home several machines share, another one's CLI says nothing of this one's (`start.get_cli_python`).
+        return data.get("machine") is None or data["machine"] == _load_hooks_sibling("_service_paths").install_key()
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError, ImportError):
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -1589,7 +1638,7 @@ REMOVAL_WRITES = frozenset({"pin remove", "thread delete"})
 #: kept: cleanup, like its delete, so it stays possible in every state.
 #: `import folders|review|status|question` read this computer's chats, folders and import jobs and save a
 #: local review; nothing reaches the team's records until `import start|resume`, writes the
-#: person asks for (`--directed` in a daemon chat; refused in a `read` or `off` one, D51).
+#: person asks for (`--manual` in a daemon chat; refused in a `read` or `off` one, D51).
 #: `import cancel` stops a local import the person asked to stop (fixes-1107b T6b): what came in stays.
 #: `code show|commits` read one run's or project's saved code: no state ever refused them.
 UNGATED_COMMANDS = frozenset(
@@ -1654,9 +1703,9 @@ def _may_pass_options_on(args: "list[str]") -> bool:
     """May the command these args name read an option as an argument (`UNKNOWN_OPTIONS_PASSED`)?
     So may one the shell may yet fill in or split: a word up to its second that holds a `$`,
     backtick, `{` or glob, or starts with `~` (`probe "$G" worker`, `probe --base-url $U worker`,
-    `probe ~+ worker` with PWD=daemon). Read as click gets them: the CLI takes `--directed` out
-    first (`split_directed`)."""
-    own = [arg for arg in args if arg != DIRECTED_FLAG]
+    `probe ~+ worker` with PWD=daemon). Read as click gets them: the CLI takes `--manual` out
+    first (`split_manual_flag`)."""
+    own = drop_manual_flag(args)
     found = 0
     is_value = False
     for token in own:
@@ -1682,7 +1731,7 @@ NO_VALUE_OPTIONS = frozenset({
     "--allow-missing", "--allow-write", "--ascii", "--async", "--auto-update", "--background",
     "--backup-unsent", "--brief", "--cancel", "--capture", "--chats-all", "--check", "--clear",
     "--clear-dead-end", "--curve", "--derived", "--detached-launcher", "--device", "--direct",
-    "--directed", "--discard-unsent", "--down", "--dry-run", "--endpoint-only", "--experimental",
+    "--discard-unsent", "--down", "--dry-run", "--endpoint-only", "--experimental",
     "--failing", "--files", "--fix", "--follow", "--force", "--from-evals", "--full", "--held",
     "--hung", "--import-changed", "--import-unverified", "--include-discovery",
     "--include-excluded", "--include-unresolved", "--linear-y", "--list", "--log-y",
@@ -1699,7 +1748,7 @@ NO_VALUE_OPTIONS = frozenset({
     "--tracking", "--transcripts", "--transcripts-only", "--uninstall", "--until-resume",
     "--upload", "--use", "--verbose", "--verify", "--verify-only", "--visuals", "--wait",
     "--wandb-only", "--whole-run", "--writer", "--yes", "-f", "-y"
-})
+}) | MANUAL_FLAGS
 
 
 def is_no_value_option(word: str, args: "list[str]") -> bool:
@@ -1940,7 +1989,7 @@ _REMOVED_NAMES = {
 }
 # END OLD_NAMES
 
-#: WHAT THE AGENT STILL WRITES IN THE `daemon` STATE, without `--directed`: the
+#: WHAT THE AGENT STILL WRITES IN THE `daemon` STATE, without `--manual`: the
 #: launch of a run, the run's own data -- the `instrument-code` surface the
 #: daemon never authors -- and the project a run needs when none fits (daemon v2,
 #: D2 / S11; every run has a project since floating runs retired). The
@@ -1978,29 +2027,24 @@ AGENT_WRITES_NAMING_A_RUN = _COMMAND_SETS["agent_writes_on_one_run"] | frozenset
 #: `--workspace`, `--shared` or `--from-manifest`).
 DAEMON_RUN_WRITES = frozenset({"artifact add"})
 
-#: The flag that marks a write the researcher asked for. The CLI strips it
-#: before parsing (it may appear anywhere after `probe`), and the gate lets a
-#: marked write through the `daemon` state; the daemon sees it in the transcript
-#: and does not repeat it.
-DIRECTED_FLAG = "--directed"
-
-#: What a refusal tells the agent about `DIRECTED_FLAG`: the `daemon` state's
+#: What a refusal tells the agent about `MANUAL_FLAG` (the gate lets a marked write through
+#: the `daemon` state; the daemon sees it in the transcript and does not repeat it): the `daemon` state's
 #: (`DENY_REASON_DAEMON`) and the daemon profile's, for a write
 #: (`DAEMON_PROFILE_DENY_WRITE`) or a `DAEMON_PROFILE_DIRECTED` workspace change.
-DIRECTED_RETRY = "If the researcher asked for exactly this, run it again with `--directed`."
+DIRECTED_RETRY = "If the researcher asked for exactly this, run it again with `--manual`."
 #: ...and the daemon-profile agent's other way to a write (Richard's approved
 #: text, 2026-10-13): a request to the daemon's writer (`probe ask --writer`).
 WRITER_RETRY = 'Otherwise ask the daemon\'s writer: `probe ask --writer "<request>"`.'
 
 
 def carries_directed(args: "list[str]") -> bool:
-    """Do these args (after `probe`) carry `DIRECTED_FLAG` where the CLI reads it?
+    """Do these args (after `probe`) carry `MANUAL_FLAG`, in either spelling, where the CLI reads it?
 
-    Before a standalone `--` only, as `write_gate.split_directed` strips it:
+    Before a standalone `--` only, as `split_manual_flag` strips it:
     after that it belongs to the command `probe exec` launches.
     """
     own = args[: args.index("--")] if "--" in args else args
-    return DIRECTED_FLAG in own
+    return not MANUAL_FLAGS.isdisjoint(own)
 
 
 def command_words(args: "list[str]") -> "list[str]":
@@ -2058,7 +2102,7 @@ def _is_only_main_flags(between: "list[str]") -> bool:
             is_reason = False
         elif token == KEEP_SECRETS_FLAG:
             is_reason = True
-        elif token != DIRECTED_FLAG and not token.startswith(KEEP_SECRETS_FLAG + "="):
+        elif token not in MANUAL_FLAGS and not token.startswith(KEEP_SECRETS_FLAG + "="):
             return False
     return True
 
@@ -2177,7 +2221,7 @@ def classify_probe_args(args: "list[str]") -> "tuple[str | None, str]":
 
 def _get_only_flag(args: "list[str]", command: str) -> "str | None":
     """The first `FLAG_ONLY_WRITES` flag of `command` when these args change nothing else, else None.
-    Every option must be one of its flags, `FLAG_ONLY_VALUE_OPTIONS` or `--directed`, and no word may be one the shell still
+    Every option must be one of its flags, `FLAG_ONLY_VALUE_OPTIONS` or `--manual`, and no word may be one the shell still
     changes (`$X`, `--{hidden,name}`, a glob that could match a file named `--name=x`)."""
     flags, with_value = FLAG_ONLY_WRITES[command], FLAG_ONLY_VALUE_OPTIONS[command]
     first = None
@@ -2195,7 +2239,7 @@ def _get_only_flag(args: "list[str]", command: str) -> "str | None":
             is_value = True
         elif arg in flags:
             first = first or arg
-        elif arg.startswith("-") and arg != "--directed":
+        elif arg.startswith("-") and arg not in MANUAL_FLAGS:
             return None
     return None if is_value else first
 
@@ -2222,7 +2266,7 @@ def daemon_allows_agent(matched: str) -> bool:
 #: plugin refuses every other `probe` command, reads included, with
 #: `DAEMON_PROFILE_DENY` (the approved text, pinned by `test_daemon_profile.py`:
 #: `agent/tests/fixtures/daemon_prompts/reads/agent-facing/guard-refusal.NEW.md`), except a write
-#: the researcher asked for (`--directed`), which runs as in the `daemon` state.
+#: the researcher asked for (`--manual`), which runs as in the `daemon` state.
 #: `probe --version` needs no entry (no command words); `probe version` is the
 #: experiment-versions group, a write. While the researcher has Probe inline
 #: (`is_inline`) the guard refuses only `RESEARCHER_SWITCH`.
@@ -2285,7 +2329,7 @@ def daemon_allows_agent(matched: str) -> bool:
 #: person's own setup, which the daemon never manages.
 DAEMON_PROFILE_ALLOWED = _COMMAND_SETS["agent_allowed"]
 
-#: Workspace changes the main agent runs in the daemon profile only with `--directed` (the
+#: Workspace changes the main agent runs in the daemon profile only with `--manual` (the
 #: person asked): `delete` (an empty workspace). Still plumbing, so `off` and `read` keep running them.
 DAEMON_PROFILE_DIRECTED = frozenset({"workspace delete"})
 #: ...and admitted ones these flags make such a change: `use --clear` leaves creates with no
@@ -2364,16 +2408,16 @@ DAEMON_PROFILE_PLAIN_FLAGS = {
 }
 
 #: The researcher's switch for this chat, typed into a shell. The agent moves it
-#: only when the person asked, with `--directed`, and only by `session state
+#: only when the person asked, with `--manual`, and only by `session state
 #: <target>` (fixes-1107b T3): `toggle`, `track` and `untrack` flip it, so a
 #: retried one undoes itself, and an agent never runs them. The researcher's own
 #: `/probe` reaches the hooks, not a shell. `session default` is not on it
-#: (D102): it sets what NEW chats start as (`read|off` need `--directed`, UC2).
+#: (D102): it sets what NEW chats start as (`read|off` need `--manual`, UC2).
 RESEARCHER_SWITCH = frozenset(
     {"session state", "session toggle", "session track", "session untrack"}
 )
 
-#: The one switch command an agent may run, with `--directed` (T3): it sets, never flips.
+#: The one switch command an agent may run, with `--manual` (T3): it sets, never flips.
 SWITCH_SET = "session state"
 
 #: What the CLI's write gate leaves to the guard hook alone (`write_gate._refuse_records`): `mcp
@@ -2386,17 +2430,17 @@ CLI_GATE_LEAVES_TO_HOOK = frozenset(
 )
 
 #: How an agent spells this chat's switch and the new-chat default (the npx
-#: spelling: the launcher's floor picks a CLI that strips `--directed`).
-SWITCH_COMMAND = f"{AGENT_COMMAND} session state <on|read|off|inline> --directed"
+#: spelling: the launcher's floor picks a CLI that strips `--manual`).
+SWITCH_COMMAND = f"{AGENT_COMMAND} session state <on|read|off|inline> --manual"
 
 #: Where the default for new chats is set, said in each switch refusal: `/probe` reaches only this chat.
 SWITCH_DEFAULT_HINT = (
     f"`/probe` moves only this chat; `{AGENT_COMMAND} session default on|read|off` sets what new chats "
-    "start as (`read` and `off` with `--directed`, once the person said yes)."
+    "start as (`read` and `off` with `--manual`, once the person said yes)."
 )
 
 #: What the guard and the CLI answer an agent that moves this chat's switch
-#: without `--directed` (T3).
+#: without `--manual` (T3).
 INLINE_SWITCH_DENY = (
     "`{matched}` moves the researcher's Probe switch, so it was refused before it ran. Move it only when the "
     "person asked for exactly this: then run `" + SWITCH_COMMAND + "`. Never move it on your own; the person "
@@ -2405,7 +2449,7 @@ INLINE_SWITCH_DENY = (
 )
 
 #: What the guard answers an agent the daemon records for that moves the switch
-#: without `--directed`. Kimi runs a typed `/probe on` through a hook whose output
+#: without `--manual`. Kimi runs a typed `/probe on` through a hook whose output
 #: never reaches the model, so the agent reads the skill, goes looking for the
 #: command itself, and lands here: the answer is that a typed move already
 #: happened, never `DAEMON_PROFILE_DENY`'s pointer to `/probe inline`.
@@ -2422,7 +2466,7 @@ RESEARCHER_SWITCH_DENY = (
 SKILL_SWITCH_DENY = (
     "`{matched}` is your own call of the Probe switch, and it would make this chat record less (or flip it), "
     "so it was refused before it ran: only the person moves it that way. Ask the person first; if they say "
-    f"yes, run `{AGENT_COMMAND} session state {{target}} --directed`. "
+    f"yes, run `{AGENT_COMMAND} session state {{target}} --manual`. "
     + SWITCH_DEFAULT_HINT
 )
 
@@ -2433,7 +2477,7 @@ AUTO_SKILL_SWITCH = (
     "`probe session state <on|read|off|inline>`."
 )
 
-#: `toggle`, `track` and `untrack` from an agent, `--directed` or not (T3).
+#: `toggle`, `track` and `untrack` from an agent, `--manual` or not (T3).
 SWITCH_FLIP_DENY = (
     "`{matched}` flips this chat's Probe switch, so a retry would undo itself: it was refused before it ran. "
     "When the person asks, set it with `" + SWITCH_COMMAND + "`. "
@@ -2487,7 +2531,7 @@ DAEMON_PROFILE_EVERY_PAGE_NO_DAEMON_DENY_AUTO = _DAEMON_PROFILE_EVERY_PAGE_NO_DA
 
 #: The head of the refusal while the Probe daemon is down (`get_daemon_down_deny`).
 DAEMON_DOWN_DENY_HEAD = "`{matched}` was refused before it ran. "
-#: `DAEMON_PROFILE_DENY` for a WRITE: `--directed` admits one the researcher
+#: `DAEMON_PROFILE_DENY` for a WRITE: `--manual` admits one the researcher
 #: asked for, and the daemon's writer takes any other (`probe ask --writer`). A
 #: read keeps the plain text: no flag admits it, `probe ask` reads.
 DAEMON_PROFILE_DENY_WRITE = DAEMON_PROFILE_DENY + "\n\n" + DIRECTED_RETRY + " " + WRITER_RETRY
@@ -2520,7 +2564,7 @@ def get_daemon_profile_deny(session_id: "str | None", is_write: bool = False) ->
 def get_daemon_down_deny(session_id: str, reason: str, is_auto: bool, is_write: bool = False) -> str:
     """The daemon profile's refusal (unformatted) while this chat's Probe daemon is down (`get_daemon_outage`,
     daemon-files-runs D16): the outage's agent text, never "the Probe daemon records this session". A chat that
-    does not switch (manual, or auto while its Probe daemon comes back by itself: D7) keeps `--directed`."""
+    does not switch (manual, or auto while its Probe daemon comes back by itself: D7) keeps `--manual`."""
     should_switch = is_auto and needs_person(session_id, reason)
     text = get_outage_agent_text(session_id, reason)
     said = DAEMON_DOWN_DENY_HEAD + text.replace("{", "{{").replace("}", "}}")
@@ -2558,19 +2602,19 @@ def moves_switch(args: "list[str]") -> "str | None":
 def daemon_profile_allows(args: "list[str]", session_id: "str | None" = None) -> "tuple[bool, str]":
     """`(allowed, matched)` for the args after `probe` in the daemon profile.
 
-    A write carrying `--directed` is allowed, as the CLI's gate allows it in the
+    A write carrying `--manual` is allowed, as the CLI's gate allows it in the
     `daemon` state (`write_gate.refusal`). A read is not (reads go through
     `probe ask`) but one run's (`DAEMON_PROFILE_RUN_READS`), one scope's
     panes (`DAEMON_PROFILE_PANE_READS`) and the team's tables, a page at a
     time (`DAEMON_PROFILE_TABLE_READS`), each with no flag that writes or reads
     every page (`_admitted_read_trips`): such a flag sends it on to the
-    classifier, so `project contributors p --add x --directed` runs as the
+    classifier, so `project contributors p --add x --manual` runs as the
     write it is. The researcher's
-    switch runs only as `session state <target> --directed` (`switch_refusal`).
+    switch runs only as `session state <target> --manual` (`switch_refusal`).
     Probe's own upkeep runs with its own flags (`upkeep_command`), and what
-    records less only with `--directed` (`records_less`); the agent's own
+    records less only with `--manual` (`records_less`); the agent's own
     commands are `DAEMON_PROFILE_ALLOWED`, and `DAEMON_PROFILE_DIRECTED` runs
-    only with `--directed`. Anything else -- a word the guard
+    only with `--manual`. Anything else -- a word the guard
     cannot read included -- is refused.
     """
     words = command_words(args)
@@ -2587,7 +2631,7 @@ def daemon_profile_allows(args: "list[str]", session_id: "str | None" = None) ->
         return (_runs_plainly(args, head), "probe " + head)
     compute, needs_yes = compute_command(args)
     if compute is not None:
-        # Registering GPUs (compute-any-chat-state): it runs, unless it needs the person's yes (`--directed`).
+        # Registering GPUs (compute-any-chat-state): it runs, unless it needs the person's yes (`--manual`).
         return (not needs_yes or carries_directed(args), "probe " + compute)
     directed = _directed_workspace_change(args)
     if directed is not None:
@@ -2721,7 +2765,7 @@ def daemon_profile_deny(args: "list[str]", matched: str, session_id: "str | None
     one (`UPKEEP_FLAG_DENY`, never `/probe inline`), a command that does not exist
     the closest one (`get_unknown_command_text`), a table read for every page
     at once which flag did it (`DAEMON_PROFILE_EVERY_PAGE_DENY`), a write that
-    `--directed` runs it (`DAEMON_PROFILE_DENY_WRITE`), and so a
+    `--manual` runs it (`DAEMON_PROFILE_DENY_WRITE`), and so a
     `DAEMON_PROFILE_DIRECTED` workspace change (`DIRECTED_RETRY`)."""
     switch = switch_refusal(args, RESEARCHER_SWITCH_DENY, session_id)
     if switch is not None:
@@ -2774,7 +2818,7 @@ def get_off_profile_refusal(args: "list[str]", session_id: "str | None" = None) 
 # T2, T3). Upkeep is Probe managing itself for the person who asked (install,
 # settings, sign-in, update, uninstall, imports): it runs in every chat state,
 # but only with the flags listed here. What records less runs from an agent
-# only with `--directed`, after the person said yes (gate UC2).
+# only with `--manual`, after the person said yes (gate UC2).
 # ---------------------------------------------------------------------------
 
 #: Each upkeep command's flags: (the ones an agent may pass, the ones it may
@@ -2785,7 +2829,7 @@ def get_off_profile_refusal(args: "list[str]", session_id: "str | None" = None) 
 #: deny set): another server or a raw credential, capture or tracking off by
 #: flag, another update channel or context, retired or unknown options.
 #: `uninstall --discard-unsent|--force|--offline` stay: uninstall.md asks first,
-#: and an uninstall needs `--directed` anyway (`--offline` leaves the server's
+#: and an uninstall needs `--manual` anyway (`--offline` leaves the server's
 #: keys for the dashboard; the person's own command would too, install-audit M1).
 UPKEEP_FLAG_RULES = {
     "install": ("--agent --tracking --capture --auto-update --agent-rules --yes -y --profile --agent-feedback --json",
@@ -2909,29 +2953,29 @@ RECORDS_LESS_FLAG_HEADS = frozenset({"install", "wizard", "setup"})
 #: The install's Recommended: it picks auto mode (`grants_auto`).
 RECOMMENDED_FLAG = "--recommended"
 
-#: Writes `--directed` admits in every chat state, `read` and `off` included
+#: Writes `--manual` admits in every chat state, `read` and `off` included
 #: (D51 as amended by T2): bringing in past work the person consented to.
 DIRECTED_IN_EVERY_STATE = frozenset({"import start", "import resume"})
 
 #: Gate UC2's refusal (`directed_required`): the agent asks, and adds the flag only on a yes.
 DIRECTED_REQUIRED_DENY = (
     "`{matched}` makes Probe record less, so it was refused before it ran: from an agent it runs only with "
-    "`--directed`. Ask the person first, saying what stops; add `--directed` only if they say yes, never on "
+    "`--manual`. Ask the person first, saying what stops; add `--manual` only if they say yes, never on "
     "your own."
 )
 
 
-#: Turning auto mode on from an agent without `--directed` (`grants_auto`).
+#: Turning auto mode on from an agent without `--manual` (`grants_auto`).
 AUTO_CONTROL_DENY = (
     "`{matched}` lets the agent set every chat's Probe switch, so it was refused before it ran: from an agent "
-    "it runs only with `--directed`. Ask the person first; add `--directed` only if they asked for auto mode."
+    "it runs only with `--manual`. Ask the person first; add `--manual` only if they asked for auto mode."
 )
 
 
-#: Turning agent feedback on from an agent without `--directed` (`grants_feedback`).
+#: Turning agent feedback on from an agent without `--manual` (`grants_feedback`).
 FEEDBACK_DENY = (
     "`{matched}` lets this computer send the Probe team feedback and crash reports, so it was refused before it ran: "
-    "from an agent it runs only with `--directed`. Ask the person first; add `--directed` only if they said yes."
+    "from an agent it runs only with `--manual`. Ask the person first; add `--manual` only if they said yes."
 )
 
 #: Upkeep with a word an agent may not pass (`upkeep_offender`), in every profile: never `/probe inline`.
@@ -2965,7 +3009,7 @@ def get_wizard_actions(args: "list[str]") -> "list[str]":
 def upkeep_command(args: "list[str]") -> "str | None":
     """The `PROBE_UPKEEP` command these args (after `probe`) run, or None.
 
-    Only plainly: the command's words first (after any `--directed`), then
+    Only plainly: the command's words first (after any `--manual`), then
     nothing but its own flags (with their values) and arguments; the wizard
     only for an upkeep action, every `--action` one (click runs the last).
     A root option, a `--`, a word the shell still expands or any other flag
@@ -2997,7 +3041,7 @@ def _is_still_expanded(arg: str) -> bool:
 def _check_upkeep(args: "list[str]") -> "tuple[str | None, str | None]":
     """`(key, offender)`: the upkeep command these args name (None: none) and
     the first word that keeps it from running as upkeep (None: it runs)."""
-    own = [arg for arg in args if arg != DIRECTED_FLAG]
+    own = drop_manual_flag(args)
     key = _upkeep_key(command_words(own)) if PROBE_UPKEEP else None
     if key is None:
         return (None, None)
@@ -3080,7 +3124,7 @@ def grants_auto(args: "list[str]") -> "str | None":
     """What these args (after `probe`) run that turns auto mode on (`session control auto`, `--session-control
     auto`, or `--recommended` naming no `--session-control`: Recommended picks auto since 2026-11-09), spelled for
     a refusal, else None. It hands every chat's switch to the agent, so from an agent it runs only with
-    `--directed`, after the person asked (`AUTO_CONTROL_DENY`). A word the shell still expands there may be
+    `--manual`, after the person asked (`AUTO_CONTROL_DENY`). A word the shell still expands there may be
     `auto`, so it counts."""
     words = command_words(args)
     if " ".join(words[:2]) == "session control" and len(words) > 2:
@@ -3102,7 +3146,7 @@ def grants_auto(args: "list[str]") -> "str | None":
 def is_feedback_setting(args: "list[str]") -> bool:
     """Are these args (after `probe`) the wizard saving `--agent-feedback` and nothing else (no `--action`, no other
     flag that changes a thing)? It runs with no menu and signs nobody in."""
-    names = {arg.partition("=")[0] for arg in args if arg.startswith("-") and arg != DIRECTED_FLAG}
+    names = {arg.partition("=")[0] for arg in args if arg.startswith("-") and arg not in MANUAL_FLAGS}
     return command_words(args)[:1] in (["wizard"], ["setup"]) and FEEDBACK_FLAG in names \
         and names <= FEEDBACK_SETTING_FLAGS
 
@@ -3122,7 +3166,7 @@ def grants_feedback(args: "list[str]") -> "str | None":
 #: REGISTERING GPUs (compute-any-chat-state): the main agent runs `probe compute` setup in every chat
 #: state and profile, so registering GPUs never waits on `/probe inline`. Reads and a plain connect run with no
 #: flag: having Probe is the yes to registering (register-created-machines T2, D3). A job queue, taking Probe off
-#: and enrollment credentials run with `--directed` (the person said yes to it), in an inline chat too: in auto mode
+#: and enrollment credentials run with `--manual` (the person said yes to it), in an inline chat too: in auto mode
 #: the agent takes inline by itself, so inline is no yes. The daemon's own process never runs any of it: those
 #: commands are SETUP in its command rules (`command_rules.OWNERS`).
 COMPUTE_READS = frozenset({"compute nodes", "compute node", "compute clusters", "compute queue", "compute idle",
@@ -3139,7 +3183,7 @@ COMPUTE_CONNECT = "compute connect"
 COMPUTE_QUEUE_FLAGS = frozenset({"--offer-queue", "--queue-host", "--queue-host-gpus"})
 COMPUTE_QUEUE_TARGETS = ("skypilot@", "skypilot:", "server/")
 #: Keeping queue jobs off a machine and letting them back (compute-release-gpus T5): the person's call, so with
-#: `--directed`; without `--yes` each only shows its change. RESEARCHER in the command rules, never the daemon's.
+#: `--manual`; without `--yes` each only shows its change. RESEARCHER in the command rules, never the daemon's.
 COMPUTE_HOLDS = frozenset({"compute disable", "compute enable"})
 YES_FLAGS = frozenset({"--yes", "-y"})
 DRY_RUN_FLAG = "--dry-run"
@@ -3148,11 +3192,11 @@ COMPUTE_TARGET_FLAG = "--target"
 COMPUTE_CONNECT_BARE_FLAGS = frozenset({"--activity", "--json", "--kuberay-queue", "--no-activity", "--queue-host-gpus",
                                         "--sources"})
 
-#: What needs the person's yes (`compute_command`), run without `--directed` (reason `directed_required`).
+#: What needs the person's yes (`compute_command`), run without `--manual` (reason `directed_required`).
 COMPUTE_DIRECTED_DENY = (
     "`{matched}` changes the team's machines or their enrollment credentials, so it was refused before it ran: "
-    "from an agent it runs only with `--directed`. Ask the person first, saying exactly what it changes; if they "
-    "say yes, run it again with `--directed`, never on your own."
+    "from an agent it runs only with `--manual`. Ask the person first, saying exactly what it changes; if they "
+    "say yes, run it again with `--manual`, never on your own."
 )
 #: A connect with a word the shell still expands: registering needs no yes, so it never says to ask for one.
 COMPUTE_SHELL_WORD_DENY = (
@@ -3165,7 +3209,7 @@ def compute_command(args: "list[str]") -> "tuple[str | None, bool]":
     """`(key, needs_yes)` for `probe compute` setup these args (after `probe`) run: the `COMPUTE_READS`,
     `COMPUTE_LOCAL`, `COMPUTE_CHANGES` or `COMPUTE_HOLDS` key, and whether it needs the person's yes (a connect only
     as `_connect_needs_yes` says; a hold without `--yes` does not). `(None, False)` for anything else."""
-    own = [arg for arg in args if arg != DIRECTED_FLAG]
+    own = drop_manual_flag(args)
     words = command_words(own)
     for key in (" ".join(words[:3]), " ".join(words[:2])):
         if key in COMPUTE_READS or key in COMPUTE_LOCAL:
@@ -3237,9 +3281,9 @@ def _plain_dry_run(args: "list[str]") -> bool:
 
 
 def compute_refusal(args: "list[str]", session_id: "str | None" = None) -> "str | None":
-    """The refusal (`get_compute_deny`) for a `compute_command` that needs the person's yes run without `--directed`,
+    """The refusal (`get_compute_deny`) for a `compute_command` that needs the person's yes run without `--manual`,
     in every chat state, else None. A chat with no stored state is not gated (as the CLI's gate leaves it; the daemon
-    profile's guard still asks `--directed` there, `daemon_profile_allows`)."""
+    profile's guard still asks `--manual` there, `daemon_profile_allows`)."""
     key, needs_yes = compute_command(args)
     if key is None or not needs_yes or carries_directed(args) or not session_id:
         return None
@@ -3249,7 +3293,7 @@ def compute_refusal(args: "list[str]", session_id: "str | None" = None) -> "str 
 
 
 def needs_directed(args: "list[str]") -> "str | None":
-    """The refusal for upkeep that runs from an agent only with `--directed` (what records less, turns auto mode on,
+    """The refusal for upkeep that runs from an agent only with `--manual` (what records less, turns auto mode on,
     or turns agent feedback on) and was run without it, else None."""
     if carries_directed(args):
         return None
@@ -3269,14 +3313,14 @@ def _lowers_default(value: str) -> bool:
 
 
 def directed_in_every_state(args: "list[str]") -> bool:
-    """Is this a write `--directed` admits in every state (`DIRECTED_IN_EVERY_STATE`), carrying it?"""
+    """Is this a write `--manual` admits in every state (`DIRECTED_IN_EVERY_STATE`), carrying it?"""
     return " ".join(command_words(args)[:2]) in DIRECTED_IN_EVERY_STATE and carries_directed(args)
 
 
 def get_switch_target(args: "list[str]") -> "str | None":
     """The target `session state <target>` names (None: it only prints the state).
-    `--session <id>` and `--directed` are not targets."""
-    rest = [arg for arg in args if arg != DIRECTED_FLAG]
+    `--session <id>` and `--manual` are not targets."""
+    rest = drop_manual_flag(args)
     words = command_words(rest)
     if " ".join(words[:2]) != SWITCH_SET:
         return None
@@ -3302,7 +3346,7 @@ def switch_refusal(args: "list[str]", deny: str = INLINE_SWITCH_DENY,
                    session_id: "str | None" = None) -> "str | None":
     """What an agent's move of this chat's switch is refused with, or None (T3).
 
-    `session state <target> --directed` runs (the person asked); without the
+    `session state <target> --manual` runs (the person asked); without the
     flag it is refused with `deny`, unless `session_id` is in auto
     (`get_agent_access`: the agent sets it by the work); `session state` alone only
     prints it. `toggle`, `track` and `untrack` flip it, so they never run from an agent.
@@ -3440,7 +3484,7 @@ def agent_refusal(args: "list[str]", deny: str = INLINE_SWITCH_DENY,
                   session_id: "str | None" = None) -> "str | None":
     """What every chat state refuses an agent before anything else (T2, T3): its
     move of this chat's switch (`switch_refusal`; `session_id` for auto), a change to the team's machines
-    (`compute_refusal`), and what records less (`DIRECTED_REQUIRED_DENY`), each without `--directed`; and a
+    (`compute_refusal`), and what records less (`DIRECTED_REQUIRED_DENY`), each without `--manual`; and a
     removed command, which says what to use instead (`resolve_old_name`). None when none applies."""
     removed = resolve_old_name(args).removed
     if removed is not None:
@@ -3602,7 +3646,7 @@ DAEMON_CONTEXT = (
     "including the experiment and sweep group a run is filed in, renaming or moving projects "
     "and runs, and its notes, artifacts, papers, tags, names, descriptions and lineage, read "
     "from the transcript; it also ends any run you leave open. If the researcher asks for one "
-    "of the daemon's writes, add `--directed`."
+    "of the daemon's writes, add `--manual`."
 )
 
 
@@ -3886,7 +3930,7 @@ def get_refusals_dir() -> Path:
 
 def get_refusal_step(args: "list[str]") -> str:
     """The `step` of the refused `probe` args (after `probe`): `REFUSAL_STEPS`, else `other`."""
-    words = command_words([arg for arg in args if arg != DIRECTED_FLAG])
+    words = command_words(drop_manual_flag(args))
     if not words:
         return "other"
     if words[0] in ("wizard", "setup"):
@@ -3897,7 +3941,7 @@ def get_refusal_step(args: "list[str]") -> str:
 
 def is_upkeep_refusal(args: "list[str]") -> bool:
     """Is this refused `probe` command Probe's own upkeep or install (what the spool counts)?"""
-    own = [arg for arg in args if arg != DIRECTED_FLAG]
+    own = drop_manual_flag(args)
     return (_upkeep_key(command_words(own)) is not None or records_less(own) is not None
             or grants_auto(own) is not None or grants_feedback(own) is not None
             or moves_switch(own) is not None or saves_server(own) is not None)
@@ -4090,7 +4134,7 @@ _SPELLINGS = {
 # END HOOK_TABLES
 
 #: Options `main` takes out itself, so any command may carry them. `--keep-secrets` has a value.
-_FLAGS_ON_ANY_COMMAND = frozenset({DIRECTED_FLAG}) | HELP_FLAGS
+_FLAGS_ON_ANY_COMMAND = MANUAL_FLAGS | HELP_FLAGS
 
 
 def _use_main_spelling(args: "list[str]") -> "list[str]":
@@ -4643,7 +4687,7 @@ _NEVER_CLOSEST = RESEARCHER_SWITCH | RECORDS_LESS_COMMANDS | {"capture on", "ses
 #: Never carried over to another command's name.
 YES_FLAGS = frozenset({"--yes", "-y"})
 #: What may stand before a command's name.
-_ROOT_OPTIONS = ROOT_VALUE_OPTIONS | {KEEP_SECRETS_FLAG, DIRECTED_FLAG, "--", "--async", "--sync", "--json", "--version"}
+_ROOT_OPTIONS = ROOT_VALUE_OPTIONS | MANUAL_FLAGS | {KEEP_SECRETS_FLAG, "--", "--async", "--sync", "--json", "--version"}
 #: Commands whose words are free text: shown quoted.
 TEXT_COMMANDS = frozenset({"ask", "cli search", "decision list", "docs", "notes find", "paper find"})
 #: A longer value is shown as a word to fill in, never repeated.
@@ -4802,6 +4846,8 @@ def get_unknown_command_text(args: "list[str]", session_id: "str | None" = None)
     unknown = find_unknown_command(args)
     if unknown is None:
         return None
+    end = args.index("--") if "--" in args else len(args)  # what follows `--` is the launched program's
+    args = [MANUAL_FLAG if arg == OLD_MANUAL_FLAG else arg for arg in args[:end]] + args[end:]
     places = _find_name_words(args)
     words = [args[place] for place in places]
     is_daemon_chat = bool(session_id) and session_profile(session_id) == RECORDER_DAEMON
@@ -4946,7 +4992,7 @@ DAEMON_FIXES = {
     "expired": _RESTART_FIX,
     "error": _RESTART_FIX,
     "unauthorized": (
-        f"approve a new key with `{PROBE_LAUNCHER} install --yes --json --who-records daemon --directed`, then type "
+        f"approve a new key with `{PROBE_LAUNCHER} install --yes --json --who-records daemon --manual`, then type "
         "`/probe on`"),
     "gateway": "none needed, it retries by itself once its model answers",
     "disk_full": "free disk space, then it retries by itself",
@@ -5028,7 +5074,7 @@ def get_daemon_down_fix(reason: "str | None", session_id: "str | None" = None) -
         return DAEMON_WINDOWS_FIX
     if session_id and can_probe_on_restart(session_id, reason):
         return PROBE_ON_RESTART_FIX
-    return DAEMON_FIXES.get(reason or "", _RESTART_FIX)
+    return rewrite_manual_flag(DAEMON_FIXES.get(reason or "", _RESTART_FIX))
 
 
 def describe_waiting_runs(names: "list[str]") -> str:
@@ -6058,7 +6104,7 @@ def agent_writes_freely(session_id: str, state: "str | None" = None, profile: "s
     whose lease is not live (degraded). Not `read-only`, not `off`, not `daemon` with a live lease, nor
     a daemon-profile `daemon` at all, nor a daemon-profile `full` with no open inline stretch: its
     profile keeps the team's records the daemon's (both gates' `daemon_profile_allows`) until inline opens (the
-    researcher's `/probe inline`, or the agent's own in auto mode); `--directed` and a run launch still run. `profile`: the chat's plugin profile
+    researcher's `/probe inline`, or the agent's own in auto mode); `--manual` and a run launch still run. `profile`: the chat's plugin profile
     when the caller knows it (the lean hook), else its `.profile` mark.
     """
     if is_read_only_seat():
@@ -6103,7 +6149,7 @@ class AgentAccess:
         self.is_recording = is_recording
         #: Ambient writes run (`agent_writes_freely`): `probe session status`'s `writes_allowed`.
         self.can_write = can_write
-        #: `session state <target>` runs without `--directed` (`is_auto_chat`): `probe session status`'s `auto`.
+        #: `session state <target>` runs without `--manual` (`is_auto_chat`): `probe session status`'s `auto`.
         self.can_move_switch = can_move_switch
         #: The one step that opens a closed `full` (`INLINE_NOT_OPEN`), else None.
         self.next_step = next_step
@@ -6114,7 +6160,7 @@ def get_agent_access(session_id: str, state: "str | None" = None, profile: "str 
     gate, the guard hook and `probe session state` all read it, so they never disagree (anthrogen T15). `state`:
     the stored one, read when None. `profile`: the chat's plugin profile when the caller knows it (the lean
     hook, `RECORDER_DAEMON`, though its `.profile` write failed), else its mark. A state with no source file
-    reads explicit (`state_source`), so it is the researcher's: the agent moves it only with `--directed`.
+    reads explicit (`state_source`), so it is the researcher's: the agent moves it only with `--manual`.
     Written by ACCESS_RULE_VERSION: a hook whose copy is older than the CLI that last ran in the chat asks
     that CLI (`is_access_rule_newer`)."""
     if state is None:
@@ -6227,8 +6273,8 @@ def get_switch_alone_text(args: "list[str]") -> "str | None":
     """`SWITCH_ALONE_FIRST` when `args` (after `probe`) switch the chat to inline, else None."""
     if command_words(args)[:3] != [*SWITCH_SET.split(), INLINE_WORD]:
         return None
-    directed = " --directed" if carries_directed(args) else ""
-    return SWITCH_ALONE_FIRST.format(switch="probe " + SWITCH_SET + " " + INLINE_WORD + directed)
+    flag = " " + MANUAL_FLAG if carries_directed(args) else ""
+    return SWITCH_ALONE_FIRST.format(switch="probe " + SWITCH_SET + " " + INLINE_WORD + flag)
 def session_state(session_id: str) -> "str | None":
     """This conversation's state, or None when nobody has decided yet.
 
@@ -6725,7 +6771,7 @@ def _drop_source(session_id: str) -> None:
 #     <sid>.moved-by            {"by": "agent", "at": <epoch>, "state": <stored state> | "inline", "told": bool}
 #     <state>/probe/kept-out/<sid>    `off` | `read-only`
 #
-# `moved-by`: the agent moved this chat's switch (`session state <target> --directed`, after the
+# `moved-by`: the agent moved this chat's switch (`session state <target> --manual`, after the
 # person asked). It stands only while the switch is where the agent put it and nothing wrote it
 # since (a typed `/probe`, pi, an older client: a `.state` newer than it). The Stop hook tells the
 # person once (`told`).
@@ -6811,7 +6857,7 @@ def get_switch_holder(session_id: str) -> "str | None":
 # (app/capture/sessions/switch_report.py), so "is this chat inline, and who put it
 # there" is a query rather than an inference. `by`, the last move:
 #   person      a typed `/probe ...` / `probe session state` (the environment override too)
-#   agent       the agent, when the person asked (`--directed`)
+#   agent       the agent, when the person asked (`--manual`)
 #   auto        the agent, in probe auto mode
 #   default     the machine's (the wizard's) or the shipped default; nobody moved it
 #   unrecorded  an older client wrote the state and left no source
@@ -7483,7 +7529,7 @@ def reset_given_rules(session_id: str) -> bool:
 # track-work as written. Reachable from any state; any other switch move ends
 # it. The researcher moves it: a typed prompt, pi's `/probe` command or
 # `probe session state inline` from a terminal. The agent moves it with that same
-# command, in an auto chat or with `--directed`; the guard refuses it otherwise and
+# command, in an auto chat or with `--manual`; the guard refuses it otherwise and
 # ignores `inline` in a Skill call. The one automatic exception is a trusted daemon
 # model response with HTTP 429/code budget_exhausted (`inline_on_budget`): full
 # daemon becomes full inline, while read-only daemon stays read-only inline.
@@ -8887,7 +8933,7 @@ def get_daemon_fix(reason: "str | None", session_id: "str | None" = None) -> str
         return DAEMON_WINDOWS_HINT
     if session_id and can_probe_on_restart(session_id, reason):
         return PROBE_ON_RESTART_FIX
-    return DAEMON_REASON_FIXES.get(reason or "", "see probe doctor")
+    return rewrite_manual_flag(DAEMON_REASON_FIXES.get(reason or "", "see probe doctor"))
 
 
 def _get_notice_words(session_state: "str | None", *, is_manual: bool = False) -> str:

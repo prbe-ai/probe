@@ -180,7 +180,7 @@ MESSAGE_DAEMON = (
     "--name \"...\"` if none fits) and "
     "leave the rest to the daemon: it files runs in an experiment and group, renames or moves "
     "projects and runs, and writes the notes, artifacts, papers, tags and descriptions. A write "
-    "the researcher asks for takes `--directed`."
+    "the researcher asks for takes `--manual`."
 )
 
 # The switch, by trailing slug -- in TWO classes, which differ ONLY in whether
@@ -846,10 +846,23 @@ def _is_unsure(word: str) -> bool:
 
 
 def _click_words(args: "list[str]") -> "list[str]":
-    """The words before any `--`, less every `--directed`: the CLI takes them out before
-    click parses (`split_directed`)."""
+    """The words before any `--`, less every `--manual`: the CLI takes them out before
+    click parses (`split_manual_flag`)."""
     words = args[: args.index("--")] if "--" in args else args
-    return [word for word in words if word != _session_marker.DIRECTED_FLAG]
+    flags = _get_manual_flags()
+    return [word for word in words if word not in flags]
+
+
+def _get_manual_flags() -> "frozenset[str]":
+    """`--manual` in every spelling; a warm host may hold an older `_session_marker`, which knows only the old one."""
+    return getattr(_session_marker, "MANUAL_FLAGS", None) or frozenset({"--directed"})
+
+
+def _rewrite_manual_flag(text: str) -> str:
+    """`_session_marker.rewrite_manual_flag`: the flag as this machine's CLI takes it. A warm host's older
+    `_session_marker` does not read `--manual` yet: the old spelling."""
+    name = getattr(_session_marker, "rewrite_manual_flag", None)
+    return name(text) if name is not None else text.replace("--manual", "--directed")
 
 
 READ_GROUPS = _session_marker.READ_GROUPS
@@ -1632,7 +1645,7 @@ def _daemon_bypass(payload: dict, session_id: str) -> "str | None":
     """A write that reached Probe past the gate while the daemon held the lease."""
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if not isinstance(command, str) or _session_marker.DIRECTED_FLAG in command:
+    if not isinstance(command, str) or any(_session_marker.carries_directed(args) for args in _probe_invocations(command)):
         return None
     matched = probe_write(command)
     if not matched or _session_marker.daemon_allows_agent(matched):
@@ -1649,7 +1662,7 @@ def _daemon_flip_notice() -> str:
     try:
         said = _version_check().daemon_context_now()
     except Exception:  # noqa: BLE001 -- the notice still lands
-        return FLIP_NOTICE["daemon"]
+        return _rewrite_manual_flag(FLIP_NOTICE["daemon"])
     return FLIP_NOTICE["daemon"].replace(_session_marker.DAEMON_CONTEXT, said, 1)
 
 
@@ -1880,7 +1893,7 @@ def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, se
     owed, a move to off sets them aside (`_rules_parts`). `told`: why the chat
     is still not recorded, shown to the person too (`systemMessage`)."""
     if landed == REFUSED_DAEMON:
-        notice = _session_marker.DAEMON_SWITCH_REFUSAL
+        notice = _rewrite_manual_flag(_session_marker.DAEMON_SWITCH_REFUSAL)
     elif landed == INLINE:
         # A typed move into the budget stretch already told: one line on why it stays inline, never silence.
         marker = _session_marker.inline_marker(session_id) or {}
@@ -2570,7 +2583,7 @@ def _model_switch_refusal(direction: "str | None", slug: str, session_id: str, c
                           called: str) -> "str | None":
     """A switch move the MODEL can send (a Skill-tool call; Codex's `<skill>` activation block) that
     would make this chat record less, or flip it: refused (`SKILL_SWITCH_DENY`: ask the person, then
-    `session state <state> --directed`). Raising it, naming where it already is (the person's typed
+    `session state <state> --manual`). Raising it, naming where it already is (the person's typed
     `/probe` moved it first) or another sighting of a typed bare `/probe` (its claim) runs. The legacy
     switch slugs ship no skill any more, so no model calls them; they keep their old rules."""
     if slug in GUIDANCE_SLUGS and direction is not None and _session_marker.is_auto_chat(session_id):
@@ -2587,13 +2600,13 @@ def _model_switch_refusal(direction: "str | None", slug: str, session_id: str, c
         current = _state(session_id, cwd)
         if current == direction or _session_marker.louder(direction, current):
             return None
-    return _session_marker.SKILL_SWITCH_DENY.format(matched=called, target=_STATE_WORDS[direction])
+    return _rewrite_manual_flag(_session_marker.SKILL_SWITCH_DENY).format(matched=called, target=_STATE_WORDS[direction])
 
 
 def _agent_refused(payload: dict, deny: str, session_id: "str | None" = None) -> bool:
     """What every state refuses the agent (T2, T3; `session_marker.agent_refusal`):
-    this chat's switch moved without `--directed`, or flipped, what makes Probe
-    record less without `--directed`, and a server-saving command with
+    this chat's switch moved without `--manual`, or flipped, what makes Probe
+    record less without `--manual`, and a server-saving command with
     `PROBE_BASE_URL=<another server>` before it (`spelled_server_override`). True
     when refused. The npx spelling is the CLI gate's: this reads only `probe ...`
     and `python -m probe.cli ...`."""
@@ -2644,14 +2657,14 @@ def _deny(payload: dict, session_id: str, *, is_agent_checked: bool = False) -> 
                           hook hosts' folder, a Bash command calling the
                           service's mailbox itself, or one running a Probe hook
                           program by hand (`_refuse_for_the_harness`)
-        any state      -> deny this chat's switch moved without `--directed`,
+        any state      -> deny this chat's switch moved without `--manual`,
                           and what records less without it (`_agent_refused`;
                           a substring check first: only a line naming `probe`)
         state == full or daemon -> return, always (`daemon` is enforced by the
                                    CLI's own write gate, which knows the lease)
         state == read-only -> deny WRITES typed into Bash
         state == off    -> deny writes, Probe MCP calls, and Probe content reads
-        (never Probe's own upkeep, nor a `--directed` past-work import)
+        (never Probe's own upkeep, nor a `--manual` past-work import)
     """
     aimed = _session_marker.touches_approvals(payload.get("tool_name"), payload.get("tool_input"), _payload_cwd(payload))
     if aimed:
@@ -2755,12 +2768,12 @@ def _deny_daemon_profile(payload: dict, session_id: str) -> None:
     of one scope's panes or of the team's tables (`session_marker.DAEMON_PROFILE_RUN_READS`,
     `DAEMON_PROFILE_PANE_READS`, `DAEMON_PROFILE_TABLE_READS`),
     `session status`, a
-    write the researcher asked for (`--directed`), the agent's own commands
+    write the researcher asked for (`--manual`), the agent's own commands
     (`session_marker.DAEMON_PROFILE_ALLOWED`) and Probe's own upkeep with its
     own flags (`session_marker.PROBE_UPKEEP`) is refused (`daemon_profile_deny`),
     and so is a Probe MCP call. In every state the switch moves only as
-    `session state <target> --directed`, and what records less only with
-    `--directed` (`_agent_refused`).
+    `session state <target> --manual`, and what records less only with
+    `--manual` (`_agent_refused`).
     A session set off keeps the profile's reserved commands refused
     (`get_off_profile_refusal`, the CLI's own rule) and the off refusals (`_deny`); one set
     to read only also loses the runs' own data (a write). A session the
@@ -2781,8 +2794,8 @@ def _deny_daemon_profile(payload: dict, session_id: str) -> None:
     # The one rule (`get_agent_access`, F8 audit 12-13): the agent records this chat itself, an open inline stretch
     # in this profile (anthrogen T15 D7b), or what a newer CLI says when it judged the chat last (D6).
     inline = _get_access(session_id, state).is_recording
-    # Every state: the switch moves only by `session state <target> --directed`, and
-    # what records less only with `--directed` (T2, T3). Off and inline answer the
+    # Every state: the switch moves only by `session state <target> --manual`, and
+    # what records less only with `--manual` (T2, T3). Off and inline answer the
     # switch as the switch; otherwise a typed `/probe` may have moved it already.
     deny = (_session_marker.INLINE_SWITCH_DENY if state == _session_marker.STATE_OFF or inline
             else _session_marker.RESEARCHER_SWITCH_DENY)
@@ -2927,7 +2940,7 @@ def _refuse(reason: str) -> None:
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": reason,
+                    "permissionDecisionReason": _rewrite_manual_flag(reason),
                 }
             }
         )
@@ -3088,7 +3101,7 @@ def _handle_agent_event(payload: dict, hook_event: str, session_id: str) -> None
     if state == _session_marker.STATE_DAEMON:
         matched = _daemon_bypass(payload, session_id)
         if matched and not _gate_refused(payload, matched):
-            _emit_context("PostToolUse", MESSAGE_DAEMON.format(matched=matched))
+            _emit_context("PostToolUse", _rewrite_manual_flag(MESSAGE_DAEMON.format(matched=matched)))
         return
     matched = _offending_write(payload, session_id)
     if not matched or _gate_refused(payload, matched):

@@ -293,7 +293,7 @@ export function serviceRootDir(env: PathEnv = process.env, platform: NodeJS.Plat
   return join(homeOf(env, platform), ".local", "state", "probe", SERVICE_DIRNAME);
 }
 
-/** `paths.runtime_path`: `{"python": ..., "cli_version": ...}`, the Probe CLI's
+/** `paths.runtime_path`: `{"python": ..., "cli_version": ..., "manual_flag": true}`, the Probe CLI's
  * interpreter, rewritten by the CLI at every start. */
 export function serviceRuntimeFile(env: PathEnv = process.env, platform: NodeJS.Platform = process.platform): string {
   return join(serviceRootDir(env, platform), SERVICE_RUNTIME_NAME);
