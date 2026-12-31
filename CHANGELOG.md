@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1078.0
+
+- No user-facing changes.
+
 ## 0.1077.0
 
 - **Searching inside a chat or a file no longer cuts a table.** A match near a table used to show three lines around it, so an agent could get the header with none of the rows. The table's rows now come with the match, once, up to 3,000 bytes; a longer table says which lines it runs over.
