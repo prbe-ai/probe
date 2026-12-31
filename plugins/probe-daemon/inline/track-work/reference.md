@@ -514,8 +514,8 @@ The machine a training run got goes on THAT run, as `probe run outside-ids` keys
 ## 10. PLANS
 
 A plan file's line 1 is `Status: draft` or `Status: approved <YYYY-MM-DD>`, line 2 `Project: <slug>`;
-each `###` under `## Steps` is a stage with a `Stage: <key>` and a `Done when:` line, at most 10 stages.
-More steps than that: merge some. Cost, checks and other side sections go under their own `##`.
+under `## Steps` use at most 10 `###` steps with `Stage: <key>`, `Type: <type>`, `Done when:`. Side sections use `##`.
+Match `Done when:` to `setup`, `data`, `training`, `evaluation`, `analysis`, `report` or `other`.
 Work for a step starts: pass its stage. A step is done only when its `Done when` is met: say how, and name the
 run or checkpoint that shows it.
 

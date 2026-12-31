@@ -24,7 +24,9 @@ Report what each one finds, worst first, or "No issues". A finding that needs a 
 3. **Provenance map**: the table from step 3.
 4. **Decision ledger**: id, value, source (researcher D<N>, `repo:path:line`, paper §).
 5. **Approved deviations**: the reason and its D-number.
-6. **Steps**: at most 10, any reproduction first. Combine related work. Each step is a `###` heading in plain words, with its config, seeds, compute, cost, `Stage: KEY` (lowercase, never changes) and one line `Done when: ONE SHORT CHECK`. Use `##` for overall cost, checks and other side sections.
+6. **Steps**: at most 10, reproduction first. Combine related work. Give each a plain `###` title, config, seeds, compute and cost. Use `##` for side sections.
+   Write three lines: `Stage: KEY` (lowercase, never changes), `Type: training` and `Done when: ONE SHORT CHECK`.
+   Match the check to one type: environment `setup`, dataset `data`, fitted model `training`, score `evaluation`, finding `analysis`, write-up `report`, no clear fit `other`.
 7. **Not in scope**: considered and put off, one line each.
 8. **Open**: anything unanswered. Never silently pick a default.
 9. **Implementation contract**: copy this word for word:
@@ -44,8 +46,6 @@ Report what each one finds, worst first, or "No issues". A finding that needs a 
 
 ## Save it to Probe
 
-- Save the whole file each time you write, change or approve it, while Probe records.
-- The daemon records? It saves the plan for you. If Probe says it refused the plan, fix the line it names.
-- You record? `probe plan save FILE`.
-- Keep the same file and the same `Stage:` keys.
+- While recording, save the same file and keys after each write, change or approval.
+- The daemon saves it for you. Recording it yourself? Run `probe plan save FILE`. Fix any line Probe refuses.
 - Once the plan is approved, record the work the way your Probe instructions say.
