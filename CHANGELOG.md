@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1068.0
+
+- **An update that lands while Probe's hook process is starting is no longer missed.** That process noted its files'
+  times only once it was ready, so it could go on running the old hooks until it went idle. It now notes them first.
+- **`probe service status` and `probe status` say what brings a signed-out service back: signing in.** They said the
+  next chat would start it, and no chat does then.
+
 ## 0.1067.0
 
 - **Thread links open Kanban.** The CLI accepts the new Kanban links and older board links.
