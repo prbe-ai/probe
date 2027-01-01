@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1083.0
+
+The pane-writing skill explains how to use shared selectable table rows and keep Play and other main controls visible at half width.
+- **Team project pins.** Use `Client.list_pinned_projects()` and `Client.set_project_pins()` to read and edit the shared Projects list.
+
 ## 0.1082.0
 
 - **Probe's daemon can no longer change the permissions of your files.** On Linux its shell commands could already only read your
