@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1082.0
+
+- **Probe's daemon can no longer change the permissions of your files.** On Linux its shell commands could already only read your
+  repo, but a `chmod`, `chown` or `touch` there still went through, because the kernel's file jail (Landlock) does not cover them. A weak
+  model ran `chmod -R 755` over a whole repo that way. Every change of a file's mode, owner, times or extended attributes is now
+  refused in the daemon's shell. The kernel does not tell which file is meant, so that holds in the daemon's scratch folder too:
+  `chmod`, `touch`, `cp -p`, `tar -x`, `gzip FILE`, `patch` and `git init` fail there; writing a file, `cp` and `sed -i` work, though the
+  file `sed -i` leaves is readable only by its owner. On a Mac, files it may only read were already safe, and nothing changes.
+- **On Linux before 6.2, a command of the daemon can no longer empty a file outside its folders.** Opening a file in a rarely used mode
+  slipped past the kernel's jail there.
+- **On Linux, a command of the daemon can no longer send messages to other programs' socket files,** the system log's among them.
+
+The episode record now describes its trajectory link as a Timeline event.
+
 ## 0.1081.0
 
 File inspection reports the number of secrets removed as `secrets_removed` in the API and SDK. Update scripts that read this count. Team note edits use `POST /v1/team-note/apply/edit`. The activity dates in branch and canvas responses are `activity_range`. Run `probe update` or `python -m pip install -U probe-research` and restart running clients.
