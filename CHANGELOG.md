@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1088.0
+
+- **Probe's own tests can no longer reach the real home.** A scratch test run without the suite's settings switched Probe
+  off on a shared computer. Every test run now has a throwaway home, a test that reaches for Probe's or a coding agent's
+  real folder fails, and a checkout's `probe` refuses to load under pytest with the real home. Nothing changes for an
+  installed Probe: no package holds the check.
+
 ## 0.1087.0
 
 - **An install your agent runs no longer hangs on an approval link you can't see.** `install --yes` in a coding
