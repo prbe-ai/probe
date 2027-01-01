@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1096.0
+
+- Document the existing per-server message delivery details in `probe status --json`.
+- **Shared design guidance.** HTML artifacts and panes now use the same dashboard design skill. `write-pane` keeps results and controls visible and puts viewer details in its reference.
+- **An update that waits for Codex to close no longer reads as failed.** While Codex is open, its Probe plugins update
+  later. `npx -y probe-research@latest update --json` now lists them in `waiting` instead of `not_current`, and ends
+  finished instead of `incomplete`. `current` stays false while anything waits, a wait
+  that closing Codex does not end says its `step`, and a part that really failed still ends
+  the update `incomplete`.
+- **A bad `total_steps` no longer costs the run.** `probe.init(total_steps=0)` recorded nothing for the whole run. Now it
+  warns, drops the total and records. A whole number written as a float (`1500.0`) is a total.
+- **No other bad argument costs the run either.** `probe.init(run_type="RL")`, `started_at="yesterday"`, `config=3`,
+  `key_metrics="loss"`, `metadata="x"`, `parent_run_id=` with no relation, and anything the server refuses by name
+  (`name=42`, a tag over 64 characters) recorded nothing or only offline. Each is now dropped with a warning naming it,
+  inside a trainer's callback too. `heartbeat=`, `launcher=`, `awaiting_attach=` and `on_slug_taken=` no longer stop an
+  offline run.
+- **A continued run takes its new `total_steps` and `run_type`.** Both were dropped, so a run trained for longer kept its
+  old total. A trainer integration sends its new count too, and its own run type never replaces one you chose. A job that
+  joins an offline run gives it both.
+- **`--total-steps N` on `probe run start` and `probe run set`**, and `client.update_run(total_steps=)`: the step of the
+  run's last log.
+- **`probe run check` names a missing total** when a run is past step 0 and was not imported. Never a failed check.
+
 ## 0.1095.0
 
 - **`probe compute connect` leaves an older SkyPilot queue reader alone.** It took a reader that enrolled before probe-node 0.1.35 for one
