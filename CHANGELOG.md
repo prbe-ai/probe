@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1084.0
+
+- Internal, no behaviour change: the Linux jail's launcher (`enter.py`) is split into the files of `launcher/`, which it loads.
+- The generated pin kinds now include `project` for team pins on the Projects list.
+
+### Fixed
+- **Agents read a project's, experiment's or run's whole note.** `entity` cards and summaries showed only the first
+  1,200 characters, so an agent could report an early result the note had since replaced. A note now comes whole when
+  the answer has room for it. A longer one shows its start and its end, and says how much is left out. In `browse`,
+  a note's row says when its excerpt is only part of it.
+
 ## 0.1083.0
 
 The pane-writing skill explains how to use shared selectable table rows and keep Play and other main controls visible at half width.
