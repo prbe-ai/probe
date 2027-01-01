@@ -94,10 +94,10 @@ _RULES: tuple[_Rule, ...] = (
     _r("probe-run-token",
        r"\bprobe_run_[A-Za-z0-9_\-]{10,200}\.[A-Za-z0-9_\-]{10,4000}\.[A-Za-z0-9_\-]{20,200}",
        ("probe_run_",)),
-    # Compute node credentials (app/compute/credentials.py): an enrollment token
-    # joins nodes, a node credential is one node's own key. Prefix + 48 hex.
-    _r("probe-node-credential", r"\b(?:probe_nodeenroll_|probe_node_)[0-9a-f]{48}\b",
-       ("probe_nodeenroll_", "probe_node_")),
+    # Machine enrollment and reporting credentials. Historical transcripts may still
+    # contain a secret issued before the machine API. Redact the entire value.
+    _r("probe-machine-credential", r"\bprobe_(?:machine_enrollment|machine_credential|nodeenroll|node)_[0-9a-f]{48}\b",
+       ("probe_machine_enrollment_", "probe_machine_credential_", "probe_nodeenroll_", "probe_node_")),
     # OpenAI, both the project-scoped and the classic shape.
     _r("openai-api-key", r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{40,200}\b",
        ("sk-proj-", "sk-svcacct-", "sk-admin-")),

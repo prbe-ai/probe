@@ -418,14 +418,18 @@ def test_both_probe_ingest_token_lengths_are_removed_whole(token: str) -> None:
     assert token[len("ros_ing_") :] not in redacted
 
 
-_NODE_ENROLL = "probe_" + "nodeenroll_" + "0a1b2c3d4e5f6789" * 3
-_NODE_CRED = "probe_" + "node_" + "9f8e7d6c5b4a3210" * 3
+_PREVIOUS_ENROLL = "probe_" + "nodeenroll_" + "0a1b2c3d4e5f6789" * 3
+_PREVIOUS_CRED = "probe_" + "node_" + "9f8e7d6c5b4a3210" * 3
 
 
-@pytest.mark.parametrize("token", [_NODE_ENROLL, _NODE_CRED], ids=["enrollment", "node"])
-def test_probe_node_credentials_are_removed_whole(token: str) -> None:
+@pytest.mark.parametrize("token", [
+    "probe_machine_enrollment_" + "0a1b2c3d4e5f6789" * 3,
+    "probe_machine_credential_" + "9f8e7d6c5b4a3210" * 3,
+    _PREVIOUS_ENROLL, _PREVIOUS_CRED,
+], ids=["enrollment", "machine", "previous-enrollment", "previous-machine"])
+def test_probe_machine_credentials_are_removed_whole(token: str) -> None:
     redacted, rules = secrets.redact(f'{{"enrollment_token": "{token}"}}')
-    assert rules == ["probe-node-credential"]
+    assert rules == ["probe-machine-credential"]
     assert token.split("_")[-1] not in redacted
 
 
