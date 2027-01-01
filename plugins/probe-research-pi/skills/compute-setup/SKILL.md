@@ -15,7 +15,7 @@ First ask the researcher for the most it may cost and when to cancel. Check with
 ## Look at the GPUs
 
 - All reads: `probe compute --help` (no shell: the `compute` tool). They, and the dry run, work in any Probe state.
-- Machines with room: `probe compute nodes`. Its jobs and health: `probe compute node HOSTNAME`. A run's GPUs: `probe compute run RUN`. "no reading" is never 0.
+- Machines with room: `probe compute machines`. Its jobs and health: `probe compute machine HOSTNAME`. A run's GPUs: `probe compute run RUN`. "no reading" is never 0.
 - `released`: left on purpose. `silent`: stopped, reason unknown.
 - Idle emails: each person, Settings → Emails. Renaming a machine, stopping its reports, removing Probe: owners, admins, Settings → Compute.
 

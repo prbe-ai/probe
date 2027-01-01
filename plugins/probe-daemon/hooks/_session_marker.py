@@ -1607,9 +1607,9 @@ _COMMAND_SETS = {
         "cli search",
         "client check",
         "compute clusters", "compute connect", "compute disable", "compute enable", "compute enroll-token list",
-        "compute history", "compute idle", "compute job save", "compute job show", "compute job stop", "compute node",
-        "compute nodes", "compute queue", "compute queue login", "compute queue logout", "compute reply",
-        "compute run", "compute usage",
+        "compute history", "compute idle", "compute job save", "compute job show", "compute job stop",
+        "compute machine", "compute machines", "compute queue", "compute queue login", "compute queue logout",
+        "compute reply", "compute run", "compute usage",
         "context list", "context show",
         "daemon status",
         "docs",
@@ -1909,6 +1909,8 @@ _REMOVED_NAMES = {
     "companion feedback": "`probe companion feedback` was removed. Tell the daemon what to fix, from the chat it records: `probe ask --writer 'WHAT TO FIX'`.",
     "companion report": "`probe companion report` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
     "companion trace": "`probe companion trace` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
+    "compute node": "`probe compute node` was removed. Use `probe compute machine`. Run `probe update` if unavailable.",
+    "compute nodes": "`probe compute nodes` was removed. Use `probe compute machines`. Run `probe update` if unavailable.",
     "daemon feedback": "`probe daemon feedback` was removed. Tell the daemon what to fix, from the chat it records: `probe ask --writer 'WHAT TO FIX'`.",
     "daemon report": "`probe daemon report` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
     "daemon trace": "`probe daemon trace` was removed. Use `probe daemon log [SESSION]`: every write the daemon made, held or was refused, and why, with the counts.",
@@ -2855,7 +2857,7 @@ def grants_feedback(args: "list[str]") -> "str | None":
 #: and enrollment credentials run with `--manual` (the person said yes to it), in an inline chat too: in auto mode
 #: the agent takes inline by itself, so inline is no yes. The daemon's own process never runs any of it: those
 #: commands are SETUP in its command rules (`command_rules.OWNERS`).
-COMPUTE_READS = frozenset({"compute nodes", "compute node", "compute clusters", "compute queue", "compute idle",
+COMPUTE_READS = frozenset({"compute machines", "compute machine", "compute clusters", "compute queue", "compute idle",
                            "compute usage", "compute history", "compute run", "compute enroll-token list"})
 #: ...and what changes only this computer (its tunnel to the team's queue and sky's config there), never the team's
 #: machines or credentials: no flag, as reads.
@@ -3983,8 +3985,8 @@ _COMMAND_WORDS = {
     'compute job save': None,
     'compute job show': None,
     'compute job stop': None,
-    'compute node': (1, 1),
-    'compute nodes': (0, 0),
+    'compute machine': (1, 1),
+    'compute machines': (0, 0),
     'compute queue': (0, 0),
     'compute queue login': (0, 0),
     'compute queue logout': (0, 0),

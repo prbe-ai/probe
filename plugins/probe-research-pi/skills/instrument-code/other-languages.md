@@ -108,15 +108,14 @@ Without the header each write waits for the store (10-20 s on prod) and `probe c
 
 ## AGENT CALLS ARE ROLLOUTS
 
-- One agent call (one trace) is one rollout (an event of type `rollout`). Send the whole call in one request once its root event has
-  ended; most calls fit in one.
-- Over a limit (Trace limits below) the answer is `413`: split the call, parents first. The first
+- Each agent call is one `rollout` event. Send the whole call in one request when its root event ends.
+- Over a limit (Timeline import limits below) the answer is `413`: split the call, parents first. The first
   request holds the root (a request whose root is neither in it nor already stored is `422`), and a
   Mastra `model_step` travels with its `model_chunk` children (reasoning sent apart from its step is
   dropped).
-- Resending a call is safe: event ids come from (run, trace, event), so it rewrites the same rows.
+- Resending a call is safe: event ids come from (run, external rollout ID, event ID), so it rewrites the same rows.
 - `source`: `mastra` for events in Mastra's native format; `generic` for events you shape
-  yourself (the `generic` event table below): one `rollout` per trace with no parent, its `turn`s,
+  yourself (the `generic` event table below): one `rollout` per `external_rollout_id` with no parent, its `turn`s,
   each turn's `tool_call`s. A turn's `attributes`: `source` (`user` or `agent`), `message`,
   `reasoning`, `prompt_tokens`, `completion_tokens`, `trajectory_index` (its order from 0, the
   user's prompt first); a tool call's: `function_name`, `arguments`, `result`.
@@ -151,7 +150,7 @@ export interface ProbeClient {
   send(method: string, path: string, body?: unknown): Promise<number>;
 }
 
-const MAX_EVENTS = 1000; // events per request, from "Trace limits" below
+const MAX_EVENTS = 1000; // events per request, from "Timeline import limits" below
 const MAX_OPEN_CALLS = 100; // calls whose root has not ended; past it the oldest is dropped
 
 /** Each Mastra agent call becomes one Probe rollout, sent when its root event ends. */
@@ -241,8 +240,8 @@ again after its `202`, and `finish` a client that gives up on the `data_pending`
 the finish again sooner than its `Retry-After`. Exit 0 means every rule passes.
 
 Which rules apply depends on the client. A client that records only runs and metrics (a training
-loop) sends no agent call: its `traces` rule reads `not used` and passes, and it needs no trace
-code and no `413` split. A client that sends even one agent call is judged by `traces` in full
+loop) sends no agent call: its `timeline_import` rule reads `not used` and passes, and it needs no importer
+code and no `413` split. A client that sends even one agent call is judged by `timeline_import` in full
 (the call of 2 or more events, the `413`, the split, parents first). Every other rule applies to
 both kinds. Fix every failure before the program ships.
 
@@ -417,7 +416,7 @@ Answer `200`, of which you need:
 |---|---|---|---|
 | `status` | `created` \| `pending` \| `running` \| `completed` \| `failed` \| `crashed` \| `canceled` \| `paused` \| `untracked` | yes |  |
 
-### Trace limits
+### Timeline import limits
 
 - Header: `Probe-Client: <language>/1` (protocol version 1).
 - At most 1,000 events and 4 MiB of body per request; past either the answer is `413`.
@@ -426,7 +425,7 @@ Answer `200`, of which you need:
 
 | field | type | required | limits |
 |---|---|---|---|
-| `trace_id` | string | yes | min length 1; max length 128 |
+| `external_rollout_id` | string | yes | min length 1; max length 128 |
 | `timeline_event_id` | string | yes | min length 1; max length 128 |
 | `parent_event_id` | string | no | max length 128 |
 | `event_type` | `rollout` \| `turn` \| `tool_call` | yes |  |
