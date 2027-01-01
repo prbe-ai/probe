@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1090.0
+
+- **`probe timeline list` shows the whole story.** After the events a run sent, it lists its start, interruptions and end, what its machines reported, and its checkpoints. Agents read the same list with `view="trajectory"`. Use `--type run`, `--type machine` or `--type checkpoint` for one kind. When events are left out, `probe timeline list` says so on stderr, an agent's answer names it in `missing`, and `client.read_run_timeline(run)` says which part is cut.
+- **Messages to a chat arrive in about a second.** The Probe service now keeps one live connection to Probe for all the chats on a
+  computer, so a message from the dashboard, a comment in a thread your agent follows or a run alert reaches the chat almost at once
+  instead of within 30 seconds. Where a network blocks live connections it waits on a long request instead, and last checks every 30
+  seconds; `probe doctor` has a "Messages" row that says which.
+- **A chat that is off gets its messages when you turn it back on.** Turning Probe off in a chat stops messages there and Probe keeps them;
+  turning it on brings them within a second. A chat you reopen while it is still off stays shown as off.
+- **Chats whose shell sets its own Probe key or address now get messages too**, when your coding agent records them itself. Each key is
+  sent only to the address that goes with it.
+- **A computer whose clock is hours off still gets its messages**, each once. On one a day ahead they were taken from Probe and never
+  shown.
+- **The session page shows at once that a message was read**, also when your agent was handed several in one turn or signs in without a
+  daemon key. The others used to read "not read" for up to 30 seconds.
+
 ## 0.1089.0
 
 Use machines and machine IDs in Compute commands, jobs, reporting and tools. Update Probe and restart existing clients to use the new endpoints.
