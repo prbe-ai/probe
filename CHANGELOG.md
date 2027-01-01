@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1085.0
+
+- **Run names are short titles that make sense on their own.** Agents now name a run in 3-4 plain words that a newcomer understands ("Punish long answers"), up to 6 in a sweep, never in code words for its settings ("Medium fast clean mixed"). The settings and their values go in the description, which is different for each run of a sweep. The help for a run's `--name` and `--description`, and the "a run needs a name" answer, ask for the same.
+- **`install --found-via <word>`: a coding agent can pass on how you found Probe.** One word from a fixed list (`google`, `chatgpt`,
+  `teammate`, … `unknown`), from what the agent already knows; it never asks you. It is sent only when the same command carries
+  `--agent-feedback on`, and no word, a misspelt one or a missing one ever stops an install. The product feedback question now says that
+  Yes shares it, except for a self-hosted server, where the CLI sends nothing. Launcher 0.84.0 lists the flag among the install's; nothing else in the launcher changes.
+- **Turning Probe off no longer strands runs in silence.** When a chat goes to `off` or `read` while runs of it still wait on this computer for their project, Probe now names them and gives the command that files them: to the agent in an auto chat, to you otherwise.
+- **`probe session project set <project> --session <chat id>` files a closed chat's waiting runs from any terminal.** An agent needs `--manual` to name a chat that is not its own. One chat can hold runs of two Probe teams: each login files its own, and the others are named and left waiting until you sign in to their account and run it again. It also names the offline runs that `probe sync` still has to send.
+- **`probe outbox status` shows that command beside every waiting run,** also beside one whose chat's project is set on another Probe account. It says runs go out "by themselves" only for a chat Probe still records.
+
 ## 0.1084.0
 
 - Internal, no behaviour change: the Linux jail's launcher (`enter.py`) is split into the files of `launcher/`, which it loads.
