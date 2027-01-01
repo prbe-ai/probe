@@ -47,7 +47,7 @@ def daemon(tmp_path, monkeypatch, server, kimi_fixtures):
     sid = str(uuid4())
     src = kimi_fixtures / "sessions" / "wd_proj_846899122802" / f"session_{FIXTURE_SESSION}"
     session_dir = tmp_path / "sessions" / "wd_proj_x" / f"session_{sid}"
-    shutil.copytree(src, session_dir)
+    shutil.copytree(src, session_dir, copy_function=shutil.copyfile)  # written now: one quiet for a day is over
     state = json.loads((session_dir / "state.json").read_text())
     state["id"] = f"session_{sid}"
     (session_dir / "state.json").write_text(json.dumps(state))
