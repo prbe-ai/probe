@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1086.0
+
+Use `probe experiment relations` and `probe paper relations` to list links, and `probe lineage add` or `probe lineage remove` to change them. Run `probe update` or `python -m pip install -U probe-research` and restart older clients.
+- **On Linux, a command the Probe daemon runs reaches no program but its own.** It can signal, slow down or limit only what it
+  started itself, never your training runs, your editor or the daemon. `timeout`, `kill $!` and `xargs -P` work as before.
+  A program left running by one command can't be ended by a later one.
+- On Linux, those commands can't use System V shared memory, semaphores or message queues, which all your programs share.
+  A program that needs them (Postgres) fails there with "Operation not permitted".
+- Where the Probe daemon runs as root, its commands keep one of root's powers: reading and writing files in the folders they may use.
+- `probe doctor` says so when this machine's kernel can't tell which processes are a command's own.
+- On Linux, a command whose reader stops early (`yes | head -1`) ends quietly again, as in your own shell, without a
+  "Broken pipe" line.
+- A search or git command of the Probe daemon no longer hangs while it lists many files (Python 3.11 and 3.12).
+
+The SDK and agent remove both current and previous machine credentials from captured text. Diagnostics use Timeline event names.
+- **SDK error reports keep relation route names.** Reports distinguish `relations` from `paper-relations` and hide relation IDs, even when an ID matches a route name.
+- **Launcher 0.85.0: an install that says how you found Probe (`--found-via`) always runs.** An installed CLI from before the flag is
+  updated first instead of stopping on "No such option". Where only an older release runs (musl, other chips) or a self-hosted
+  server names its own CLI, the flag is left out and the install goes on.
+
 ## 0.1085.0
 
 - **Run names are short titles that make sense on their own.** Agents now name a run in 3-4 plain words that a newcomer understands ("Punish long answers"), up to 6 in a sweep, never in code words for its settings ("Medium fast clean mixed"). The settings and their values go in the description, which is different for each run of a sweep. The help for a run's `--name` and `--description`, and the "a run needs a name" answer, ask for the same.
