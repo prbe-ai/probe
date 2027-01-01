@@ -404,7 +404,7 @@ Amend, never re-add:
   paper; `--again` records a second reading.
 - `paper list` reads newest first as `{items, next_cursor}`; `--source` finds
   one source, `--all` reads every page, and filtering by several tags requires
-  ALL of them. `paper edges` reads the via chain and the relates-to links.
+  ALL of them. `paper relations` reads the via chain and the relates-to links.
 - Adding counts as project activity; editing and removing do not.
 
 ## 6. NOTES
