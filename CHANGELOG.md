@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1081.0
+
+File inspection reports the number of secrets removed as `secrets_removed` in the API and SDK. Update scripts that read this count. Team note edits use `POST /v1/team-note/apply/edit`. The activity dates in branch and canvas responses are `activity_range`. Run `probe update` or `python -m pip install -U probe-research` and restart running clients.
+
 ## 0.1080.0
 
 - **Set a gallery pin for one run.** `Client.set_inherited_pane_pin(run, pane_id, is_pinned=False)` hides an inherited pane from the run’s Overview for the team. Pass `True` to put it back.
