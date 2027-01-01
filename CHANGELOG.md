@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1095.0
+
+- **`probe compute connect` leaves an older SkyPilot queue reader alone.** It took a reader that enrolled before probe-node 0.1.35 for one
+  that never did, so every run gave it a new token and restarted it.
+
 ## 0.1094.0
 
 - **`probe run get` shows the step alone for a run past its total**, `515` instead of `515 of 60`.
