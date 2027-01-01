@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1087.0
+
+- **An install your agent runs no longer hangs on an approval link you can't see.** `install --yes` in a coding
+  agent's shell waited up to 10 minutes for the browser approval, with the link folded away in the command's output. It
+  now stops at once and tells the agent how to sign you in first, so the link comes to you in a question. In your own
+  terminal nothing changes.
+- **An agent's install never records your chats unless you said so.** When it would start to record an agent and you
+  gave no answer about session capture, it now stops with the question to ask you: on a first install, when it adds an
+  agent, when `probe repair` hands it the command, and when an old key is still on the computer. Your answer is for the
+  agents the question names; the others keep theirs.
+- **A No to session capture sticks.** An install that was cut off and run again without the flag turned it on, and
+  `--no-capture` for an agent that was not being recorded was not saved, so the next install asked again.
+- **A Yes counts only in the command that says it.** After an install that was cut off, a saved Yes recorded a
+  different agent set up on the same sign-in, and switched an agent back on that you had since said No for. An install
+  run again without the Yes asks, for agents not recorded yet.
+- **Full and Recommended say when an agent stays unrecorded.** An agent you had switched off stays off, and the install
+  now names it with the command that records it again.
+- **Switching to Runs only stops recording in every agent,** also right after an install for one agent was cut off.
+- **Adding one more agent now really sets it up.** `install --agent codex` on a computer already set up for another
+  agent answered ok and installed nothing. The new agent now gets what the others here have.
+- **Turning capture off while an install runs holds.** `probe capture off` during an agent's own install steps was
+  undone by that install. It now stays off, and the install says so.
+- **A switch to Full or Runs only that stops to ask changes nothing.** The computer read as switched, with nothing of the
+  new choice installed.
+- **Setting up another agent no longer needs the one you are chatting in.** From an agent whose command is not on your
+  PATH, `install --agent codex` was refused for the chat's own agent.
+- **A script's description and intent reach a run that `probe exec` opened.** `probe.init(description=..., intent=...)` now fills the ones the run has none of; before, both were dropped. The same text says nothing, and another text stays with one warning that names `probe exec --description` and `--intent`. Offline, or while Probe is down, they wait in the outbox and the server still decides. If the run has another text by then, or the server is too old to take them, `probe sync` or the running script says so; a script that has already ended is not told.
+- **A joining script's name, description and intent never hold up or fail a run.** They no longer delay the run's final status, and one the run does not take is no longer reported as a lost write.
+- **A config update an older Probe server drops is said when it was queued online too.** Before, only `probe sync` said so.
+- **A launch note or a W&B import note no longer puts an old intent back.** Both send the run's whole metadata again; an intent changed or cleared since it was read now stays as it is (on a Probe server with `run_text_if_absent`).
+
 ## 0.1086.0
 
 Use `probe experiment relations` and `probe paper relations` to list links, and `probe lineage add` or `probe lineage remove` to change them. Run `probe update` or `python -m pip install -U probe-research` and restart older clients.
