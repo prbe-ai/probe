@@ -24,7 +24,7 @@ import probe
 probe.init(
     name="Lower sampling temperature",
     slug="lower-sampling-temp",
-    description="Tests a lower sampling temperature",
+    description="Tests sampling temperature 0.2, down from 0.8",
     intent="Does a lower temperature improve DockQ?",
     run_type="sft",
     config=args,
@@ -34,8 +34,8 @@ probe.log({"train/loss": 0.42}, step=42)
 probe.finish()
 ```
 
-- `name`: at most 4 plain words saying what is different. No numbers, model names or dates. Never the same name twice: "High LR, second seed". The same goes for names a sweep script builds.
-- `description`: one line on what the run tests. Probe writes neither this nor the name. A project you create takes both too; an experiment takes a name and a `question`.
+- `name`: 3-4 plain words a newcomer understands ("Punish long answers"), up to 6 in a sweep. Say what each word is about, never "Medium fast clean". No numbers, model names or dates.
+- `description`: what it tests, with every setting that sets it apart and its value. No two runs share either. Probe writes neither; a sweep script builds both from its config. A project you create takes both too; an experiment takes a name and a `question`.
 - `run_type`: `sft`, `rl` (also for agent evals) or `general`. Always pass it.
 - `config`: everything the script was given, as it is (Hydra: don't resolve it). No passwords or keys.
 - `key_metrics`: the charts to show first, named as your script logs them.
@@ -50,7 +50,7 @@ probe.finish()
 - Only testing the code? Add `hidden=True, email_alerts=False`. Not sure? Leave both out.
 - Name a project or experiment only if the researcher named one: `project="SLUG"`, `experiment="SLUG"`.
 - Working on a plan step: add `stage="KEY"`. `probe plan show --project P` lists the keys.
-- Slug already taken? The script goes on as the first free `SLUG-N`, named in a warning: don't start it again. `probe exec` with a taken `--slug` starts nothing: rerun with a slug that says what is different. Tell the researcher which slug it got.
+- Slug already taken? The script goes on as the first free `SLUG-N`: don't start it again. `probe exec` with a taken `--slug` starts nothing: rerun with a slug that says what is different. Tell the researcher which slug it got.
 
 If `probe session status` says `on (inline)`, follow `track-work` first: `probe session project set PROJECT`. The script still names no project, and you set no `PROBE_PROJECT`.
 
@@ -64,7 +64,7 @@ Probe saves your last pushed commit and what changed since. No git: no code save
 Read `launch.md` first. Also:
 
 - The job needs Probe installed, the run's id and epoch, and the run's key. `probe exec --name 'TITLE' --job-token -- CMD` makes the last three.
-- Call `probe.init()` in the process that logs. Its settings don't reach processes it starts, or come from the one that started it.
+- Call `probe.init()` in the process that logs. Its settings don't pass between processes.
 - Never copy your Probe sign-in to another machine, and never keep a run's key where other jobs can read it.
 - The team has its own job tool? Put Probe in that tool once, not in your job only.
 
@@ -73,14 +73,14 @@ Read `launch.md` first. Also:
 - Register the GPU machine before its first job: `compute-setup`. Don't ask.
 - Rent only when the job can start at once. Set up and test on the cheapest machine that works, and keep what it makes where the GPUs can use it.
 - Download in parallel. Start each job once its files are ready.
-- Check that auto-stop works and is on before the job starts.
+- Before the job starts, check that auto-stop is on and works.
 - Copy the results off and check them. Then release the GPUs.
 - An order that fills later: never place it before the researcher has given you the most it may cost and when to cancel. Check within 10 minutes that it filled. Still waiting when you finish? Say so.
 
 ## 6. Check it recorded
 
 - `probe run check RUN` says what is missing.
-- Fix whatever a `probe:` warning names. It never stops the job. A run kept on this machine goes out with `probe sync`, once you are signed in.
+- Fix whatever a `probe:` warning names. It never stops the job. A run kept on this machine goes out with `probe sync`, once signed in.
 - RL: test two steps first, then `probe samples capture RUN`.
 
 ## What Probe saves

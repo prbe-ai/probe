@@ -147,10 +147,10 @@ import art
 import probe.samples
 from probe.integrations.art import track
 
-# WANDB_API_KEY must be unset: ART opens a W&B run whenever it is, so track() refuses to start
+# WANDB_API_KEY must be unset: ART opens a W&B run whenever it is, so track() refuses
 model = art.TrainableModel(name="gsm-rl", project="gsm", base_model="Qwen/Qwen2.5-0.5B-Instruct",
                            report_metrics=[])
-tracker = track(model, name="GRPO training", scenario=["set", "as_of"])   # + trainer=pipeline_trainer
+tracker = track(model, name="Punish long answers", description="Length penalty 0.2", scenario=["set", "as_of"])   # + trainer=pipeline_trainer
 await model.register(backend)              # LocalBackend
 # ... your loop: model.log(groups, split="train" | "val"), backend.train(model, groups)
 tracker.finish()                           # or let the process exit
@@ -174,7 +174,7 @@ tracker.finish()                           # or let the process exit
 export PROBE_SKYRL_SCENARIO=set,as_of     # + PROBE_PROJECT=<slug> on a cluster, never in a daemon chat
 uv run --isolated --extra fsdp --with 'probe-research>=0.990.0' -m skyrl.train.entrypoints.main_base \
   trainer.override_entrypoint=probe.integrations.skyrl.entrypoint trainer.logger=console \
-  trainer.project_name=gsm 'trainer.run_name="GRPO training"' <your overrides...>   # the run's name: its own per job
+  trainer.project_name=gsm 'trainer.run_name="Punish long answers"' <your overrides...>   # its own per job
 # fully async: the same entrypoint plus trainer.fully_async.enabled=true
 ```
 
@@ -200,7 +200,7 @@ uv run --isolated --extra fsdp --with 'probe-research>=0.990.0' -m skyrl.train.e
 pip install "probe-research>=0.990.0"     # in the verl image
 # on a cluster: export PROBE_PROJECT=<slug>; with a Probe daemon beside you, set none
 python -m probe.integrations.verl.launch -- python3 -m verl.trainer.main_ppo \
-  trainer.project_name=gsm 'trainer.experiment_name="GRPO training"' <your overrides...>   # the run's name: its own per job
+  trainer.project_name=gsm 'trainer.experiment_name="Punish long answers"' <your overrides...>   # its own per job
 # also -m verl.experimental.fully_async_policy.fully_async_main, -m verl.experimental.one_step_off_policy.main_ppo
 ```
 
@@ -222,7 +222,7 @@ from probe.integrations.trl import track
 
 args = GRPOConfig(output_dir="out/grpo", report_to="probe", ...)
 trainer = GRPOTrainer(model=model, reward_funcs=rewards, args=args, train_dataset=ds)  # + task_id, scenario columns
-track(trainer, name="GRPO training")       # the samples, on the same run
+track(trainer, name="Punish long answers", description="Length penalty 0.2")   # samples, same run
 trainer.train()
 ```
 

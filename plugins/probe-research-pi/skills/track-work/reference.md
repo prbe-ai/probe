@@ -84,20 +84,20 @@ changes the answer.
 | conclusion | the answer in plain words: "weight decay improves dev F1"; "dead end: runs out of GPU memory". Never a plan or a guess |
 
 Explain acronyms. Use product or milestone names only when given - never
-invent or expand a codename. Checkpoints, paths, commands and parameters go in
+invent or expand a codename. Checkpoints, paths and commands go in
 config or notes.
 
 **Tags** at creation, 1-3 lowercase-kebab from a short vocabulary: `baseline`,
 `ablation`, `sweep`, `debug`, `smoke-test`, `prod-candidate`, `infra`. Retag
 when the meaning changes.
 
-**Names**: a plain title, always set, never the slug with capitals.
+**Names**: a plain title, always set, never the slug with capitals. A run's: `SKILL.md`, Runs.
 
 **Exact, never reworded**: ids from other systems, `probe run outside-ids` keys, configs,
 specs, an artifact's name (its relative path), a paper's real title. Digits that
 are part of a name stay (CIFAR-10, Llama 3 8B). Everything else a person reads
 has no hashes, uuids, timestamps, ticket numbers, command lines, lists of
-settings, bare counters or private short forms.
+settings (but a run's description), bare counters or private short forms.
 
 ## 3. RUN
 

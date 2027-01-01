@@ -8,8 +8,8 @@ program's own language from this page, then prove it with `probe client check`.
 1. Sign in (below), then find the project by its slug (lowercase words joined by `-`); create it,
    with a `kind` (`general` when unsure), when none has it. A `409` on that create means another
    process made it first: find it again.
-2. Create the run once, with a `creation_key` and its `run_type`. To pin its key metrics (`SKILL.md`),
-   `PUT /v1/runs/{run_ref}/key-metrics` once after the create; `applied: false` means a person's list stands.
+2. Create the run once, with its `creation_key`, `run_type`, `name` and `description`. To pin its key metrics
+   (`SKILL.md`), `PUT /v1/runs/{run_ref}/key-metrics` once after the create; `applied: false` means a person's list stands.
    Name each pin with `PUT /v1/runs/{run_ref}/chart-title` (four words max).
 3. Heartbeat once the run exists, then every 60 s until the run ends.
 4. Send metric points and agent calls as they happen. Every metrics `POST` carries
