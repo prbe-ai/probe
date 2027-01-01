@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1092.0
+
+- **The launcher gets a Probe that knows a shared sign-in link.** With an older Probe installed, a second chat waiting on a
+  link the first chat had already finished was told that no sign-in was waiting. `npx -y probe-research@latest sign-in` now
+  gets a newer one first (launcher 0.87.0), unless your own server pins an older Probe.
+- **Computers that already have the capture plugin get its changes since 2026-12-26** (tap 0.10.119). New installs had them
+  already. Among them: a secret inside a JSON string is hidden too, and sign-in messages say that the agent runs the command
+  and you only click the link.
+
 ## 0.1091.0
 
 - **Your coding agent runs Probe's commands itself.** It used to hand you a line to paste for `probe outbox
