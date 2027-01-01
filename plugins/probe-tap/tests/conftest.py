@@ -17,14 +17,28 @@ macOS keychain.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
 
-from tap.transcripts.capture_gate import sessions_dir
+#: The monorepo's throwaway home for the whole run (agent/test_home). Loaded from here, not from pyproject.toml: the
+#: public mirror carries these tests without it.
+_TEST_HOME = Path(__file__).resolve().parents[3] / "test_home"
+if (_TEST_HOME / "probe_test_home.py").is_file():
+    sys.path.append(str(_TEST_HOME))
+    import probe_test_home  # noqa: F401 -- HOME moves here, before `tap` reads it
 
-#: Read before any test moves HOME.
-DEVELOPER_SESSIONS = sessions_dir()
+    pytest_plugins = ("probe_test_home",)
+else:
+    @pytest.fixture
+    def children_without_home() -> None:
+        """The plugin's fixture; without it no child's HOME is filled in."""
+
+from tap.transcripts.capture_gate import sessions_dir  # noqa: E402
+
+#: The run's own chat switches, read before any test moves HOME.
+RUN_SESSIONS = sessions_dir()
 
 #: Real Kimi Code 2.1.1 sessions, recorded once for the whole monorepo
 #: (agent/tests/fixtures/kimi_code/README.md). Not copied here: two copies of
@@ -34,9 +48,9 @@ KIMI_FIXTURES = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "ki
 
 @pytest.fixture(autouse=True)
 def _no_real_probe_service(monkeypatch):
-    """The Probe service has no switch and these tests keep the developer's HOME:
-    no `tap watch` under test may reach (or start) the real one. Service link tests
-    build `ServiceLink` themselves."""
+    """No `tap watch` under test may start a Probe service: these tests share one home, so
+    a service would outlive its test into the next. Service link tests build
+    `ServiceLink` themselves."""
     from tap import service_link
 
     monkeypatch.setattr(service_link, "start", lambda session_id, **_: None)
@@ -48,9 +62,8 @@ def _no_real_probe_service(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _probe_on_unless_a_test_says_otherwise(monkeypatch):
-    """These tests keep the developer's HOME, whose Probe config may make `off`
-    the machine's default (`defaults.session_state`): every session would then
-    be held off by the tap's own gate (`tap/capture_gate.py`). The environment
+    """A chat nobody decided about is off by default, so every session would be held
+    off by the tap's own gate (`tap/capture_gate.py`). The environment
     override sits above that default and below a session's own `.state`, so
     a test of Probe off still writes its session's `.state` (or sets this)."""
     monkeypatch.setenv("PROBE_SESSION_STATE", "full")
@@ -59,14 +72,14 @@ def _probe_on_unless_a_test_says_otherwise(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _keep_hidden_records_out_of_real_state(monkeypatch, tmp_path_factory):
-    """A batch that hides a value writes `<sid>.hidden` beside the chat's switch: elsewhere while a test keeps the
-    developer's HOME."""
+    """A batch that hides a value writes `<sid>.hidden` beside the chat's switch: one folder a test, where the test
+    keeps the run's home."""
     from tap.transcripts.hidden_values import hidden_values
 
     get_sessions, own = hidden_values._get_sessions, tmp_path_factory.mktemp("sessions")
     monkeypatch.setattr(
         hidden_values, "_get_sessions",
-        lambda given: own if get_sessions(given) == DEVELOPER_SESSIONS else get_sessions(given),
+        lambda given: own if get_sessions(given) == RUN_SESSIONS else get_sessions(given),
     )
 
 

@@ -985,8 +985,9 @@ def test_each_session_thread_gets_its_own_tls_trust(tmp_path, monkeypatch):
             seen[name] = (len(httpclient.tls_context().get_ca_certs()),
                           len(session_journal._env_context().get_ca_certs()))
 
-    threads = [threading.Thread(target=session, args=("custom", {"SSL_CERT_FILE": str(one)})),
-               threading.Thread(target=session, args=("plain", {}))]
+    home = {"HOME": str(tmp_path)}  # with none, a thread's home is the account's own
+    threads = [threading.Thread(target=session, args=("custom", {**home, "SSL_CERT_FILE": str(one)})),
+               threading.Thread(target=session, args=("plain", home))]
     for t in threads:
         t.start()
     for t in threads:

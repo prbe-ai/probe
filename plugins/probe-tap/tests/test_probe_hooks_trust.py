@@ -235,7 +235,7 @@ def test_an_approval_that_rewrites_the_config_keeps_it_while_probe_is_on(codex):
     assert "systemMessage" in _nudge(codex)
 
 
-def test_no_home_no_error(codex):
+def test_no_home_no_error(codex, children_without_home):
     """ensure-daemon.sh runs under `set -u`: an unset HOME must not end it."""
     env = {k: v for k, v in os.environ.items() if k not in ("HOME", "XDG_STATE_HOME", "CODEX_HOME")}
     result = subprocess.run(["/bin/bash", "-c", f'set -u; . "{TRUST}"; probe_hooks_nudge "{SID}" "{codex["tap"]}"; echo rc=$?'],
