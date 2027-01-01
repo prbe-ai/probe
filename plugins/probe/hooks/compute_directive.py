@@ -1,14 +1,14 @@
 """EXPERIMENT (research-os app/capture/sessions/compute_messages.py, round 2): the ONE standing line a
 session start adds when the team's admins let Probe compute direct members' agents about GPU jobs.
 
-NO NETWORK. The Probe daemon's message poll (`GET /v1/sessions/{id}/messages`, every ~30 s) carries
-the team's switch as a boolean (`org_directives`), and the daemon keeps it in
+NO NETWORK. The Probe service's check-in (`POST /v1/sessions/check-in`, every minute) carries the
+team's switch as a boolean (`org_directives`), and the service keeps it in
 `~/.local/state/probe/compute-directives/<account key>.json` (`{"org_directives", "at"}`,
-`probe.daemon.lanes.session_messages.keep_org_directives`, which spells the same folder and key: the
+`probe.shared.session_inbox.keep_org_directives`, which spells the same folder and key: the
 daemon's API and its own key, `read_daemon_account`).
 This hook reads that file: the line only while it says true and is younger than FRESH_S. The words
 are this file's, so no server text reaches the agent's instructions. So the first session after an
-admin flips the switch may start without the line, until a daemon of the account has polled once.
+admin flips the switch may start without the line, until a check-in with the daemon's key was answered.
 Anything else (no file, a stale or unreadable one, no account, Probe off) adds nothing.
 `PROBE_COMPUTE_DIRECTIVE_LINE=off`, or the file `~/.config/probe/no-compute-directive-line`,
 suppresses it (the experiment's ablation). STDLIB ONLY, PYTHON 3.9, FAIL-OPEN.
@@ -23,10 +23,10 @@ import os
 import sys
 import time
 
-#: The daemon's folder for the kept switch (`session_messages.ORG_DIRECTIVES_DIRNAME`), never under
+#: The folder for the kept switch (`session_inbox.ORG_DIRECTIVES_DIRNAME`), never under
 #: `$XDG_STATE_HOME` (the service starts without it).
 STATE_DIRNAME = "compute-directives"
-#: A kept switch older than this reads as off (the daemon rewrites it at least hourly while it polls).
+#: A kept switch older than this reads as off (rewritten at least hourly while the service checks in).
 FRESH_S = 24 * 3600.0
 SWITCH_ENV = "PROBE_COMPUTE_DIRECTIVE_LINE"
 #: The daemon's own key, before the context's machine key and `companion_token` (`model.ENV_KEY`).
@@ -74,7 +74,7 @@ def read_daemon_account() -> "tuple[str, str] | None":
 
 
 def get_state_path(base_url: str, token: str) -> str:
-    """The daemon's kept switch for this account (`session_messages.get_org_directives_path`)."""
+    """The kept switch for this account (`session_inbox.get_org_directives_path`)."""
     key = hashlib.sha256((base_url.rstrip("/") + "\n" + token).encode("utf-8")).hexdigest()[:24]
     return os.path.join(os.path.expanduser("~"), ".local", "state", "probe", STATE_DIRNAME, key + ".json")
 

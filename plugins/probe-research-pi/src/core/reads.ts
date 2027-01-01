@@ -222,6 +222,12 @@ export const INBOX_ID_PREFIX = "s";
 /** `probe.sdk.settings.settings.DEFAULT_BASE_URL`. */
 export const DEFAULT_BASE_URL = "https://api.prbe.ai";
 
+/** An agent process: its pid and when the kernel says it started. */
+interface Reader {
+  pid: number;
+  start: string;
+}
+
 export interface Message {
   id: string;
   kind: string;
@@ -233,6 +239,8 @@ export interface Message {
   /** ORIGIN_WRITER for the daemon writer's messages, ORIGIN_HINT for the Probe
    * service's hints; null for the reader's. */
   origin: string | null;
+  /** A thread comment's readers: the chat's agent processes when it came; null for every other message. */
+  readers?: Reader[] | null;
   /** A server message's contracts `Severity` / `Audience`; null for every other kind (and for a file an
    * older service wrote: then a refusal's, blocking and both). */
   severity?: string | null;
@@ -280,7 +288,33 @@ function parseMessage(data: Record<string, unknown> | null): Message | null {
   return {
     id: data.id, kind: data.kind, text: typeof data.text === "string" ? data.text : "", ask, question, reason,
     expiresAt: Number(data.expires_at) || 0, origin, severity, audience, partial: data.partial === true,
+    readers: Array.isArray(data.readers)
+      ? data.readers.map((one) => ({ pid: Number(one?.pid), start: String(one?.start_time ?? "") })).filter((one) => one.pid > 1)
+      : null,
   };
+}
+
+/** `mailbox.is_left_behind`: a thread comment whose every reader is gone. The chat closed without showing it. */
+function isLeftBehind(msg: Message): boolean {
+  return !!msg.readers?.length && !msg.readers.some(isRunning);
+}
+
+/** `procid.alive`: that very process, where /proc says when it started. A container started again gives its new agent the
+ * pid the old one had. */
+function isRunning({ pid, start }: Reader): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
+  }
+  let stat: string;
+  try {
+    stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+  } catch {
+    return true; // no /proc (macOS)
+  }
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/);
+  return fields.length < 20 || (fields[0] !== "Z" && fields[19] === start);
 }
 
 /** `Message.is_partial`: the reader's partial answer to an ask. */
@@ -480,7 +514,7 @@ export class Mailbox {
     for (const name of names) {
       const path = join(this.dir("messages"), name);
       const msg = parseMessage(readJson(path));
-      if (msg && !(msg.expiresAt && msg.expiresAt < now)) out.push([path, msg]);
+      if (msg && !(msg.expiresAt && msg.expiresAt < now) && !isLeftBehind(msg)) out.push([path, msg]);
     }
     return out;
   }

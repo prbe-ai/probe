@@ -102,6 +102,7 @@ Fail-soft: any error prints nothing and exits 0; a hook never breaks a session.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -1302,10 +1303,33 @@ def _orphan(path: Path, now: float) -> bool:
         return False
 
 
+def _is_its_reader(readers: object) -> bool:
+    """Does `readers` (`Message.readers`, a thread comment's) name an agent process this hook runs under? A chat closed
+    and opened again has a new one. False where it cannot be told (a sandbox hides the process)."""
+    above = _get_processes_above(os.getpid(), os.environ.get("PROBE_HOOK_PARENT_PID"))
+    return isinstance(readers, list) and any(
+        isinstance(one, dict) and (one.get("pid"), _spell_start(one.get("start_time"))) in above for one in readers)
+
+
+@functools.lru_cache(maxsize=4)
+def _get_processes_above(_pid: int, _hosted: "str | None") -> "frozenset[tuple[int, str]]":
+    """Each process this hook runs under: (pid, start time). Read once for a hook (macOS: a `ps`), whose waiter looks
+    again and again. The arguments are the hook's own: a hook host forks."""
+    chain = _hook_harness().load_sibling("_session_marker")._ancestors()
+    return frozenset((pid, _spell_start(start)) for pid, start, _title in chain)
+
+
+def _spell_start(start: object) -> str:
+    """A start time however it is joined: macOS's is a date, with spaces in one place and dashes in the other."""
+    return re.sub(r"[^A-Za-z0-9]", "", str(start))
+
+
 def deliver_orphans(sid: str, by: str, wanted=None) -> "list[dict]":
     """Deliver the service claims whose callers gave up (`_orphan`), oldest
     first, each through its receipt: so of two deliverers, one shows it. Only
-    those `wanted(msg)` accepts (the Stop waiter wakes for what it would)."""
+    those `wanted(msg)` accepts (the Stop waiter wakes for what it would). A
+    comment whose readers are not the agent asking is left alone (`_is_its_reader`):
+    the service settles it (`mailbox.return_unshown_inbox`)."""
     folder = _claimed_dir(sid)
     if not folder.is_dir():
         return []
@@ -1314,10 +1338,13 @@ def deliver_orphans(sid: str, by: str, wanted=None) -> "list[dict]":
     for path in sorted(folder.glob("*.*.json")):
         if not _orphan(path, now):
             continue
+        data = _read_json(path)
         if wanted is not None:
-            peek = _message(_read_json(path))
+            peek = _message(data)
             if peek is None or not wanted(peek):
                 continue
+        if data and data.get("readers") and not _is_its_reader(data["readers"]):
+            continue
         msg = receive(sid, path, by, ledger=True)
         if msg is not None:
             out.append(msg)
@@ -1576,13 +1603,13 @@ def _opener():
     return _hook_harness().load_sibling("_host_backoff").build_opener(NoRedirect)
 
 
-def _post(request: dict, timeout: float) -> None:
+def _post(opener, request: dict, timeout: float) -> None:
     import urllib.request  # noqa: PLC0415
 
     try:
         req = urllib.request.Request(request["url"], data=request["body"].encode("utf-8"),
                                      headers=request["headers"], method="POST")
-        with _opener().open(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             resp.read()
     except Exception:  # noqa: BLE001 -- best effort (a redirect too): the daemon says it again
         pass
@@ -1594,14 +1621,16 @@ def report_delivered(sid: str, message_ids: "list[str]", budget: float = REPORT_
     still out then is left to finish or die with the hook. Never raises."""
     try:
         requests = receipt_requests(sid, message_ids)
+        # Before the threads: a file beside this one loads once, and a second thread would meet it half loaded.
+        opener = _opener() if requests else None
     except Exception:  # noqa: BLE001 -- a hook never breaks the session
         return
-    if not requests:
+    if opener is None:
         return
     import threading  # noqa: PLC0415
 
     deadline = time.monotonic() + budget
-    threads = [threading.Thread(target=_post, args=(request, budget), daemon=True) for request in requests]
+    threads = [threading.Thread(target=_post, args=(opener, request, budget), daemon=True) for request in requests]
     for thread in threads:
         thread.start()
     for thread in threads:

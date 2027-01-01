@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -69,6 +70,20 @@ afterEach(() => {
 });
 
 describe("pi delivery of the daemon's messages", () => {
+  it("never shows a thread comment written for a chat that closed", () => {
+    const gone = spawnSync("true").pid;
+    const text = "[Probe] Message from Ada's agent: done";
+    const isLinux = process.platform === "linux";
+    const started = isLinux ? readFileSync("/proc/self/stat", "utf8").split(") ").pop()?.split(" ")[19] : "unread here";
+    publish("t1", "message", { text, origin: ORIGIN_INBOX, keep: true, readers: [{ pid: gone, start_time: "1" }] }, 1);
+    publish("t2", "message", { text, origin: ORIGIN_INBOX, keep: true, readers: [{ pid: process.pid, start_time: started }] }, 2);
+    publish("t3", "message", { text, origin: ORIGIN_INBOX, keep: true, readers: [] }, 3);
+    publish("t4", "message", { text, origin: ORIGIN_INBOX, keep: true }, 4);
+    // A container started again gives the new agent the old one's pid.
+    if (isLinux) publish("t5", "message", { text, origin: ORIGIN_INBOX, keep: true, readers: [{ pid: process.pid, start_time: "1" }] }, 5);
+    expect(box.waiting().map(([, msg]) => msg.id)).toEqual(["t2", "t3", "t4"]);
+  });
+
   it("serves only a session whose reader wrote a status file", () => {
     expect(box.served()).toBe(false);
     status("ok");
