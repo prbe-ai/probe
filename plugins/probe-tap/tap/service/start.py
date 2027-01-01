@@ -275,6 +275,15 @@ def is_retired(*, should_clear_stale: bool = False) -> bool:
         return True
 
 
+def is_off_here() -> bool:
+    """Is a retired computer off by its own uninstall, its login never refused? Never raises; False in the tap's copy,
+    which has no `probe` to import."""
+    try:
+        return bool(importlib.import_module("probe.foundation.retired_mark").is_uninstalled_here())
+    except Exception:  # noqa: BLE001 -- the refused-login words then
+        return False
+
+
 # -- starting the service ------------------------------------------------------
 
 #: Services this process spawned, polled on every later `ensure` so a

@@ -100,9 +100,14 @@ AGENT_COMMAND = "npx -y probe-research@latest"
 #: How a message sends someone to fix this device from the chat (fixes-1107b): the
 #: command the agent runs itself, never the wizard or "a terminal"
 #: (tests/test_no_terminal_handoff.py). Here because every surface reaches this file
-#: (the SDK imports it, the hooks vendor it); the tap, the pi extension, safe_warn and
-#: two shell scripts copy SIGN_IN_HINT (tests/test_sign_in_hint_sync.py).
-SIGN_IN_HINT = f"run `{AGENT_COMMAND} sign-in --json`"
+#: (the SDK imports it, the hooks vendor it). The commands and hints copy `probe.foundation.agent_command`'s; the tap, the pi extension and two shell scripts copy SIGN_IN_AGAIN_HINT (tests/test_sign_in_hint_sync.py).
+SIGN_IN_COMMAND = "probe login" if sys.platform == "win32" else f"{AGENT_COMMAND} sign-in --if-needed --json"
+SIGN_IN_AGAIN_COMMAND = "probe login" if sys.platform == "win32" else f"{AGENT_COMMAND} sign-in --json"
+#: The link is all the person gets; Windows' `probe login` opens the browser itself.
+_LINK_TAIL = "" if sys.platform == "win32" else " yourself now; it gives you a link for the person to click"
+SIGN_IN_HINT = f"run `{SIGN_IN_COMMAND}`{_LINK_TAIL}"
+#: For the MCP's and capture's own keys: `--if-needed` changes nothing while the sign-in itself works.
+SIGN_IN_AGAIN_HINT = f"run `{SIGN_IN_AGAIN_COMMAND}`{_LINK_TAIL}"
 UPDATE_HINT = f"run `{AGENT_COMMAND} update --json`"
 #: The install, keeping every choice: it re-pairs capture and re-points the agents' MCP.
 INSTALL_HINT = f"run `{AGENT_COMMAND} install --yes --json`"
@@ -2281,20 +2286,23 @@ NOT_RUN = "Not run: "
 OFF_DENY = NOT_RUN + "Probe is off in this chat."
 READ_DENY = NOT_RUN + "Probe is read-only in this chat, so nothing can be written."
 #: ...where the agent moves the switch itself. `{switch}`: `inline`, or `on` where no daemon runs, which is the same there.
-_SWITCH_AND_BACK = (" If the task requires this command, run `probe session state {switch}` first, then `{mode}` again. "
-                    "Otherwise skip it.")
+_SWITCH_AND_BACK = " If the task requires this command, run `probe session state {switch}` first, then `{mode}` again. "
+#: How that ends, and on Runs only, whose rules say chats are not recorded: 2 of 3 agents left the switch alone for it.
+_OR_SKIP, _RECORDS_NOTHING = "Otherwise skip it.", "That never records this chat."
 #: ...and where a person typed the mode. `{state}`: `on`, or `read` for a lookup.
-_ASK_RESEARCHER = " If the task requires this command, ask the researcher to type `/probe {state}`."
+_ASK_RESEARCHER = " If the task requires it, ask, then run `probe session state {state} --manual`."
 #: A write in `on`. Its last two sentences alone while the daemon is down (`get_daemon_down_deny`).
 _MANUAL_RETRY = "If the task requires this command, run it again with `--manual`. Probe stays on."
 DAEMON_RECORDS_DENY = (
     NOT_RUN + "the Probe daemon is recording this chat and makes these changes itself. " + _MANUAL_RETRY)
-KEYS_DENY = (
-    NOT_RUN + "`{command}` touches this computer's Probe setup or keys, so it needs the researcher's yes. Once you have "
-    "it, run it again with `--manual`.")
-BULK_DENY = (
-    NOT_RUN + "`{command}` brings in or removes a lot at once, so it needs the researcher's yes. Once you have it, run "
-    "it again with `--manual`.")
+#: What needs the researcher's yes (GROUP_KEYS, GROUP_BULK), and what deletes data for it (`DATA_DELETES`): the same two
+#: lines wherever a command is refused for want of one (`get_yes_deny`).
+YES_DENY = NOT_RUN + "ask the researcher, then run it again with `--manual`."
+DELETE_DENY = NOT_RUN + "this deletes data. Show the researcher what goes, ask, then run it again with `--manual`."
+#: The commands of those groups that delete data.
+DATA_DELETES = frozenset({"artifact gc-uploads", "outbox discard", "session delete", "workspace delete"})
+#: Of those, the one that is refused by the command itself, which then shows what would go: it runs as far as that look.
+SHOWS_WHAT_GOES = frozenset({"session delete"})
 EVERY_PAGE_DENY = NOT_RUN + "`{offender}` reads every page at once. Drop it and page with `--cursor`."
 NEVER_DENY = NOT_RUN + "`{command}` is Probe's own or the researcher's to run, never an agent's."
 #: The head of a write's refusal while the Probe daemon is down, or inline was never opened.
@@ -2350,7 +2358,7 @@ def check_command(args: "list[str]", mode: str, *, is_daemon_chat: bool = False)
     if group in (GROUP_RUN, GROUP_ABOUT):
         return None
     if group in (GROUP_KEYS, GROUP_BULK):
-        return None if carries_directed(args) else ModeRefusal(group, name)
+        return None if carries_directed(args) or name in SHOWS_WHAT_GOES else ModeRefusal(group, name)
     is_over_files = is_daemon_chat and name in READS_OVER_FILES and _names_flag(args, READS_OVER_FILES[name])
     if group == GROUP_LOOKUP and not is_over_files:
         if mode == MODE_OFF:
@@ -2375,17 +2383,24 @@ def make_refusal_text(refusal: ModeRefusal, args: "list[str]", session_id: "str 
         return _make_write_in_on_text(refusal, session_id)
     if refusal.why in (MODE_OFF, MODE_READ):
         return (OFF_DENY if refusal.why == MODE_OFF else READ_DENY) + _make_way_out(refusal, session_id)
-    text = {GROUP_KEYS: KEYS_DENY, GROUP_BULK: BULK_DENY, GROUP_NEVER: NEVER_DENY, WHY_EVERY_PAGE: EVERY_PAGE_DENY,
-            WHY_UPKEEP_FLAG: UPKEEP_FLAG_DENY}[refusal.why]
+    if refusal.why in (GROUP_KEYS, GROUP_BULK):
+        return get_yes_deny(refusal.command)
+    text = {GROUP_NEVER: NEVER_DENY, WHY_EVERY_PAGE: EVERY_PAGE_DENY, WHY_UPKEEP_FLAG: UPKEEP_FLAG_DENY}[refusal.why]
     command = "probe " + refusal.command
     return text.format(command=command, matched=command, offender=refusal.offender)
+
+
+def get_yes_deny(command: str) -> str:
+    """What `probe <command>`, which needs the researcher's yes, is refused with from an agent without `--manual`."""
+    return DELETE_DENY if command in DATA_DELETES else YES_DENY
 
 
 def _make_way_out(refusal: ModeRefusal, session_id: "str | None") -> str:
     """The second half of an `off` or `read` refusal: the agent's own move of the switch and back, or the researcher's."""
     if session_id and is_auto_chat(session_id):
         switch = INLINE_WORD if session_profile(session_id) == RECORDER_DAEMON else MODE_ON
-        return _SWITCH_AND_BACK.format(switch=switch, mode=refusal.why)
+        is_runs_only = _load_setting_value(SCOPE_PROFILE) == LOWERED_RUNS_ONLY
+        return _SWITCH_AND_BACK.format(switch=switch, mode=refusal.why) + (_RECORDS_NOTHING if is_runs_only else _OR_SKIP)
     return _ASK_RESEARCHER.format(state=MODE_READ if refusal.is_lookup else MODE_ON)
 
 
@@ -3299,8 +3314,8 @@ APPROVALS_DIRNAME = "approvals"
 DENY_REASON_APPROVALS = (
     "`{tool}` would touch {path}, where the Probe daemon keeps the questions it holds for the "
     "researcher and their answers, so it was refused before it ran. Only the researcher answers "
-    "them: through your question tool, word for word, or `probe approvals` in their own "
-    "terminal. Do not write there, and do not route around this."
+    "them: through your question tool, word for word (no question tool: `probe approvals` in "
+    "their own terminal). Do not write there, and do not route around this."
 )
 
 #: Tools that write a file named by one input field.
@@ -3414,8 +3429,8 @@ DENY_REASON_MAILBOX = (
     "`Bash` would call the Probe service's `{matched}` itself, so it was refused before it ran. The service's "
     "mailbox is where the Probe daemon's questions for the researcher are answered and its messages to you are "
     "delivered, and only Probe's own hooks and daemon call it. Only the researcher answers the daemon's "
-    "questions: through your question tool, word for word, or `probe approvals` in their own terminal. Do not "
-    "call it, and do not route around this."
+    "questions: through your question tool, word for word (no question tool: `probe approvals` in their own "
+    "terminal). Do not call it, and do not route around this."
 )
 
 #: The guard hook's refusal of a coding-agent shell command that registers or
@@ -4594,7 +4609,7 @@ DAEMON_REASON_WORDS = {
     "expired": "not responding",
     "gateway": "unable to reach its model",
     "budget": "out of budget",
-    "unauthorized": "not authorized",
+    "unauthorized": "signed out of Probe",
     "error": "hitting an error",
     "disk_full": "out of disk space",
     DAEMON_SERVICE_DOWN: "not running because the Probe service isn't running",
@@ -4628,9 +4643,7 @@ DAEMON_FIXES = {
     DAEMON_NOT_STARTED: _RESTART_FIX,
     "expired": _RESTART_FIX,
     "error": _RESTART_FIX,
-    "unauthorized": (
-        f"approve a new key with `{PROBE_LAUNCHER} install --yes --json --who-records daemon --manual`, then type "
-        "`/probe on`"),
+    "unauthorized": "ask your agent to sign in to Probe",
     "gateway": "none needed, it retries by itself once its model answers",
     "disk_full": "free disk space, then it retries by itself",
     "budget": "none needed: this chat switches to inline by itself while the team's Probe daemon allowance is spent",
@@ -4647,6 +4660,13 @@ DAEMON_STOPPED_TEXT = (
     "to inline now: type `/probe inline` and your agent records and files them; `/probe on` hands back once the "
     "Probe daemon is fixed."
 )
+#: ...while it is signed out: their agent signs in, so no command here (12-31: a person was handed the agent's).
+DAEMON_SIGNED_OUT_TEXT = (
+    "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Your agent can fix it: ask it to "
+    "sign in to Probe.")
+#: The agent's own text then, whoever sets the chat's switch: it signs in, and hands nobody a line.
+DAEMON_SIGNED_OUT_AGENT = (
+    "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). To fix it, {fix}.")
 #: The line the agent ends its reply with, as written (D4: at most 260 characters without `{waiting}`).
 DAEMON_FOOTER_FIX = " Fix: {fix}."
 DAEMON_FOOTER_FILED = (
@@ -4703,6 +4723,22 @@ def get_daemon_words(reason: "str | None") -> str:
     return DAEMON_REASON_WORDS.get(reason or "", DAEMON_REASON_WORDS[DAEMON_NOT_STARTED])
 
 
+def _is_sign_in_the_fix(reason: "str | None") -> bool:
+    """Does a sign-in on this computer end outage `reason`? Never on Windows (`DAEMON_WINDOWS_FIX`)."""
+    return reason == "unauthorized" and os.name != "nt"
+
+
+def get_daemon_agent_fix(reason: "str | None", session_id: "str | None" = None, is_auto: "bool | None" = None) -> str:
+    """`get_daemon_down_fix` for an agent to run: signed out, its own sign-in, then the chat's switch (`--manual` in
+    a chat whose switch is the researcher's, D7)."""
+    if not _is_sign_in_the_fix(reason):
+        return get_daemon_down_fix(reason, session_id)
+    if is_auto is None:
+        is_auto = session_id is None or is_auto_chat(session_id)
+    return rewrite_manual_flag(
+        f"{SIGN_IN_AGAIN_HINT}; then run `probe session state on{'' if is_auto else ' --manual'}`")
+
+
 def get_daemon_down_fix(reason: "str | None", session_id: "str | None" = None) -> str:
     """The fix for `reason` (`DAEMON_FIXES`); an unknown reason gets the restart's. `/probe on` for chat `session_id`
     when that brings it back (`can_probe_on_restart`); `DAEMON_WINDOWS_FIX` on Windows. (`get_daemon_fix` is the status
@@ -4727,7 +4763,9 @@ def quote_run_names(names: "list[str]") -> str:
 
 
 def make_daemon_down_line(reason: "str | None", names: "list[str]", session_id: "str | None" = None) -> str:
-    """The researcher's line while the Probe daemon is down (`DAEMON_STOPPED_TEXT`)."""
+    """The researcher's line while the Probe daemon is down (`DAEMON_STOPPED_TEXT`, `DAEMON_SIGNED_OUT_TEXT`)."""
+    if _is_sign_in_the_fix(reason):
+        return DAEMON_SIGNED_OUT_TEXT.format(reason=get_daemon_words(reason), waiting=describe_waiting_runs(names))
     return _drop_handback(DAEMON_STOPPED_TEXT).format(reason=get_daemon_words(reason),
                                                       waiting=describe_waiting_runs(names),
                                                       fix=get_daemon_down_fix(reason, session_id))
@@ -4762,7 +4800,11 @@ def make_daemon_down_footer(reason: "str | None", names: "list[str]", is_switche
 def make_daemon_down_agent_text(reason: "str | None", names: "list[str]", is_auto: bool,
                                 should_switch: "bool | None" = None, session_id: "str | None" = None) -> str:
     """The agent's text while the Probe daemon is down: switch itself in an auto chat that needs it (`should_switch`,
-    by default `is_auto`; D7: `is_auto and needs_person(...)`), wait in any other auto chat, tell in a manual one."""
+    by default `is_auto`; D7: `is_auto and needs_person(...)`), wait in any other auto chat, tell in a manual one. Signed out,
+    it signs in, in either."""
+    if _is_sign_in_the_fix(reason):
+        return DAEMON_SIGNED_OUT_AGENT.format(reason=get_daemon_words(reason), waiting=describe_waiting_runs(names),
+                                              fix=get_daemon_agent_fix(reason, session_id, is_auto))
     is_switched = is_auto if should_switch is None else is_auto and should_switch
     if is_switched:
         text = DAEMON_DOWN_AGENT_AUTO if names else DAEMON_DOWN_AGENT_AUTO_NONE_WAITING
@@ -4784,9 +4826,9 @@ def get_outage_agent_text(session_id: str, reason: "str | None" = None) -> "str 
 
 
 def make_daemon_down_banner(reason: "str | None", name: str, session_id: "str | None" = None) -> str:
-    """The boxed stderr banner for run `name`, waiting while the Probe daemon is down."""
+    """The boxed stderr banner for run `name`, waiting while the Probe daemon is down. Its chat's agent reads it."""
     body = _drop_handback(DAEMON_DOWN_BANNER_BODY).format(reason=get_daemon_words(reason), name=name,
-                                                          fix=get_daemon_down_fix(reason, session_id))
+                                                          fix=get_daemon_agent_fix(reason, session_id))
     return make_banner(DAEMON_DOWN_BANNER_TITLE, body)
 
 
@@ -5201,6 +5243,13 @@ def get_daemon_outage(session_id: str, state: "str | None" = None, now: "float |
     if reason == DAEMON_NOT_STARTED and not companion_key_held():
         return "unauthorized"
     return reason
+
+
+def is_signed_out_here(session_id: str) -> bool:
+    """Is this `on` chat with no worker on a computer with no key? None ever comes, whatever its start's grace: what
+    session start tells the person, told to the agent with the sign-in to run."""
+    status = daemon_status(session_id)
+    return status is not None and status[1] == DAEMON_NOT_STARTED and not companion_key_held()
 
 
 def needs_person(session_id: str, reason: "str | None") -> bool:
@@ -5896,7 +5945,7 @@ def is_agent_recording(session_id: str, state: "str | None" = None, profile: "st
 #: `probe session status`'s `next_step` for a daemon-profile `full` with no open inline stretch (anthrogen
 #: T15 D7b): no daemon records it and the agent may not, until inline opens. `_AUTO`: the chat is in auto.
 INLINE_NOT_OPEN = ("No daemon records this chat and inline was never opened, so your Probe writes are refused. "
-                   "Ask the researcher to type `/probe inline`.")
+                   "Ask, then run `probe session state inline --manual`.")
 INLINE_NOT_OPEN_AUTO = ("No daemon records this chat and inline was never opened, so your Probe writes are "
                         "refused. Run `probe session state inline`.")
 
@@ -8665,7 +8714,7 @@ DAEMON_REASON_FIXES = {
     "expired": "see probe doctor",
     "gateway": "check the network, then see probe doctor",
     "budget": "see probe doctor",
-    "unauthorized": DAEMON_HINT,
+    "unauthorized": "ask your agent to sign in to Probe",
     "error": "see probe doctor",
     "disk_full": "free some disk space",
     DAEMON_SERVICE_DOWN: "run probe service start",

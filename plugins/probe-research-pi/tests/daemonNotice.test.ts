@@ -171,10 +171,7 @@ describe("daemonNotice", () => {
     writeLease({ expires_at: now / 1000 - 1 });
     daemonNotice(SID, true, deps());
     writeLease({});
-    const outage = { ...realOutageDeps(deps().env), platform: "linux" as const };
-    for (const text of [daemonNotice(SID, true, deps()), makeDaemonDownLine("unauthorized", [], SID, outage)]) {
-      expect(text?.match(/--(?:manual|directed)\b/g)).toEqual([flag]);
-    }
+    expect(daemonNotice(SID, true, deps())?.match(/--(?:manual|directed)\b/g)).toEqual([flag]);
   });
 
   it("clears its record when the session leaves the daemon state", () => {

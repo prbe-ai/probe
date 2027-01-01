@@ -234,9 +234,8 @@ unless it is over 64 MiB or you ask for async.
   the close behind it.
 - **Failures surface** as a stderr `outbox:` banner and in `probe outbox
   status` / `probe doctor`. `probe outbox status --failed` says what each
-  dead-lettered write needs and who acts. The main agent or the researcher
-  runs `probe outbox retry` (requeues them); only the researcher runs
-  `discard`; the Probe daemon runs neither.
+  dead-lettered write needs and who acts. `probe outbox retry` sends them
+  again. `probe outbox discard --manual` deletes them: ask first.
 
 Relaunch, rewind and fork: `instrument-code/relaunch.md`.
 

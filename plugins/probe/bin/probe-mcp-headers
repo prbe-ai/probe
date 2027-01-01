@@ -391,12 +391,12 @@ fi
 # answer (an older CLI reads that key and the server refuses it), the placeholder below with
 # the sign-in hint, so Claude Code shows "Failed to connect", never an OAuth page.
 if [ "$SIGN_IN_HERE" = "elsewhere" ]; then
-  echo 'Probe: sign in on this computer (the saved key belongs to another computer): run `npx -y probe-research@latest sign-in --json`' >&2
+  echo 'Probe: sign in on this computer (the saved key belongs to another computer): run `npx -y probe-research@latest sign-in --json` yourself now; it gives you a link for the person to click' >&2
   emit "probe-no-token"
 fi
 # The same for a token saved for another server: an older CLI would answer with it.
 if [ "$SIGN_IN_HERE" = "moved" ]; then
-  echo 'Probe: the saved read-only token is for another server than this account: run `npx -y probe-research@latest sign-in --json`' >&2
+  echo 'Probe: the saved read-only token is for another server than this account: run `npx -y probe-research@latest sign-in --json` yourself now; it gives you a link for the person to click' >&2
   emit "probe-no-token"
 fi
 
@@ -447,5 +447,5 @@ done
 #
 # The wording is probe.sdk.session_marker.SIGN_IN_HINT, inlined: a shell script
 # cannot import it (tests/test_sign_in_hint_sync.py pins the two together).
-echo 'no Probe MCP token: run `npx -y probe-research@latest sign-in --json`' >&2
+echo 'no Probe MCP token: run `npx -y probe-research@latest sign-in --json` yourself now; it gives you a link for the person to click' >&2
 emit "probe-no-token"

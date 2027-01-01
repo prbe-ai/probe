@@ -84,7 +84,7 @@ export const DAEMON_REASON_WORDS: Readonly<Record<string, string>> = {
   [DaemonReason.Expired]: "not responding",
   [DaemonReason.Gateway]: "unable to reach its model",
   [DaemonReason.Budget]: "out of budget",
-  [DaemonReason.Unauthorized]: "not authorized",
+  [DaemonReason.Unauthorized]: "signed out of Probe",
   [DaemonReason.Error]: "hitting an error",
   [DaemonReason.DiskFull]: "out of disk space",
   [DaemonReason.ServiceDown]: "not running because the Probe service isn't running",
@@ -110,7 +110,7 @@ export const DAEMON_FIXES: Readonly<Record<string, string>> = {
   [DaemonReason.NotStarted]: RESTART_FIX,
   [DaemonReason.Expired]: RESTART_FIX,
   [DaemonReason.Error]: RESTART_FIX,
-  [DaemonReason.Unauthorized]: "approve a new key with `npx -y probe-research@latest install --yes --json --who-records daemon --manual`, then type `/probe on`",
+  [DaemonReason.Unauthorized]: "ask your agent to sign in to Probe",
   [DaemonReason.Gateway]: "none needed, it retries by itself once its model answers",
   [DaemonReason.DiskFull]: "free disk space, then it retries by itself",
   [DaemonReason.Budget]: "none needed: this chat switches to inline by itself while the team's Probe daemon allowance is spent",
@@ -124,6 +124,10 @@ export const NONE_WAITING = "none waiting yet";
 /** `session_marker.DAEMON_STOPPED_TEXT`: the researcher's line while this chat's Probe daemon is down. */
 export const DAEMON_STOPPED_TEXT =
   "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Fix: {fix}. Or switch this chat to inline now: type `/probe inline` and your agent records and files them; `/probe on` hands back once the Probe daemon is fixed.";
+
+/** `session_marker.DAEMON_SIGNED_OUT_TEXT`: the same line while it is signed out. Their agent signs in, so no command here. */
+export const DAEMON_SIGNED_OUT_TEXT =
+  "The Probe daemon is {reason}, so it can't file this chat's runs ({waiting}). Your agent can fix it: ask it to sign in to Probe.";
 
 /** `session_marker.describe_waiting_runs`: `2 waiting: "a", "b"`, or `NONE_WAITING`. */
 export function describeWaitingRuns(names: readonly string[]): string {
@@ -148,7 +152,8 @@ export function makeDaemonDownLine(
   };
   // `session_marker._drop_handback`: no `/probe on` way back on Windows, where none comes (F4); on the template, so a
   // run's name is never cut.
-  const text = isWindows ? DAEMON_STOPPED_TEXT.replace(PROBE_ON_HANDBACK, "") : DAEMON_STOPPED_TEXT;
+  const text = isWindows ? DAEMON_STOPPED_TEXT.replace(PROBE_ON_HANDBACK, "")
+    : reason === DaemonReason.Unauthorized ? DAEMON_SIGNED_OUT_TEXT : DAEMON_STOPPED_TEXT;
   return text.replace(/\{(reason|waiting|fix)\}/g, (_match, key: string) => values[key]);
 }
 

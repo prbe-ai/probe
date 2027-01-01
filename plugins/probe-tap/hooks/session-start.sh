@@ -256,7 +256,7 @@ PYEOF
 )
     fi
     if [ -z "$HAS_TOKEN" ]; then
-        echo "[$(date -u +%FT%TZ)] probe-research-tap: no token configured; run 'python3 -m tap pair <token>' (or "'run `npx -y probe-research@latest sign-in --json`'"); skipping" >>"$LOG_FILE"
+        echo "[$(date -u +%FT%TZ)] probe-research-tap: no token configured; run 'python3 -m tap pair <token>' (or "'run `npx -y probe-research@latest sign-in --json` yourself now; it gives you a link for the person to click'"); skipping" >>"$LOG_FILE"
         printf '{"continue": true}\n'
         exit 0
     fi

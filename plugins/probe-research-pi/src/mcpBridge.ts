@@ -55,7 +55,7 @@ import { defaultOAuthStorageDeps, isLoginFor, loadSavedLogin, ProbeOAuthClientPr
 import { jsonSchemaToTypeBox, prefixToolName } from "./mcpSchema.js";
 import { packageVersion } from "./packageVersion.js";
 import { MCP_URL_ENV, type PathEnv } from "./core/paths.js";
-import { SIGN_IN_HINT } from "./core/signInHint.js";
+import { SIGN_IN_AGAIN_HINT } from "./core/signInHint.js";
 
 const CLIENT_INFO = { name: "probe-research-pi", version: packageVersion() };
 
@@ -362,7 +362,7 @@ export function mcpToolDeclarations(transport: McpTransport, deps: McpToolDeps):
         if (!fresh) {
           throw new Error(
             `Probe MCP tool "${tool.name}" failed: not authorized, and credentials could not be re-resolved. ` +
-              `To fix it, ${SIGN_IN_HINT}, or run \`/probe-mcp-login\` for an interactive re-authentication.`,
+              `To fix it, ${SIGN_IN_AGAIN_HINT}, or run \`/probe-mcp-login\` for an interactive re-authentication.`,
           );
         }
         return await callMcpTool(fresh, tool.name, params, getCallTimeoutMs(tool.name, deps.timeouts));
@@ -448,7 +448,7 @@ export async function connectMcp(deps: McpBridgeDeps): Promise<{ transport: McpT
       return {
         skipped:
           `the read token (${bearer.source}) is from your team's own Probe server, so it was not sent to ` +
-          `${bearerUrl.host} — ${SIGN_IN_HINT}.`,
+          `${bearerUrl.host} — ${SIGN_IN_AGAIN_HINT}.`,
       };
     }
     url = bearerUrl;
@@ -468,7 +468,7 @@ export async function connectMcp(deps: McpBridgeDeps): Promise<{ transport: McpT
     if (!saved.hasTokens || !isLoginFor(saved.serverUrl, url)) {
       return {
         skipped:
-          `no Probe MCP token found — run \`/probe-mcp-login\` to authenticate interactively, or ${SIGN_IN_HINT}.`,
+          `no Probe MCP token found — run \`/probe-mcp-login\` to authenticate interactively, or ${SIGN_IN_AGAIN_HINT}.`,
       };
     }
     try {
@@ -551,7 +551,7 @@ export async function interactiveOAuthConnect(
       status: "requires-interactive",
       message:
         "No Probe MCP token found, and this session has no interactive UI to complete OAuth login. " +
-        `To fix it, ${SIGN_IN_HINT}, or retry \`/probe-mcp-login\` from an interactive pi session.`,
+        `To fix it, ${SIGN_IN_AGAIN_HINT}, or retry \`/probe-mcp-login\` from an interactive pi session.`,
     };
   }
 

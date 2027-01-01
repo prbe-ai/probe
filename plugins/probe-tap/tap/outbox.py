@@ -324,7 +324,7 @@ def drain_once(
             token_fingerprint(token),
         )
         raise HaltError(
-            f"ingest token rejected (401) — fix PROBE_INGEST_TOKEN or {cfg.SIGN_IN_HINT}"
+            f"ingest token rejected (401) — fix PROBE_INGEST_TOKEN or {cfg.SIGN_IN_AGAIN_HINT}"
         )
 
     if 300 <= resp.status < 400:

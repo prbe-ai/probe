@@ -29,7 +29,7 @@ import { getTokenFingerprint, loadMachineKey } from "./machineKey.js";
 import { readActiveProbeContext } from "./mcpAuth.js";
 import { isSameServer } from "./mcpServer.js";
 import { pluginDir, SOURCE_ID, tokenFile, TOKEN_ENV, type PathEnv } from "./paths.js";
-import { SIGN_IN_HINT } from "./signInHint.js";
+import { SIGN_IN_AGAIN_HINT } from "./signInHint.js";
 
 /** Where pi's capture token came from. */
 export const PairingSource = {
@@ -143,6 +143,6 @@ export function checkPairing(env: PathEnv = process.env): PairingResult {
     reason:
       `probe-research-pi: not paired — no device token at ${devicePath}, ` +
       `${TOKEN_ENV} is unset, and this computer's Probe sign-in has no key for pi. ` +
-      `Pair this device (see the probe-research-pi README) or ${SIGN_IN_HINT}; skipping capture for this session.`,
+      `Pair this device (see the probe-research-pi README) or ${SIGN_IN_AGAIN_HINT}; skipping capture for this session.`,
   };
 }

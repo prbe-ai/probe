@@ -1607,7 +1607,7 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
         # The outage's own stamp (the lease's `expires_at`), read BEFORE its reason: a renew between the two then
         # costs at most one more notice, never a later outage's (`session_marker.get_outage_stamp`).
         stamp = marker.get_outage_stamp(session_id)
-        reason = marker.get_daemon_outage(session_id)
+        reason = marker.get_daemon_outage(session_id) or ("unauthorized" if marker.is_signed_out_here(session_id) else None)
         names = marker.get_waiting_names(session_id)
         is_auto = marker.is_auto_chat(session_id)
         # D7: an auto chat switches only when its Probe daemon cannot come back without a person; else its runs wait.
@@ -1622,7 +1622,7 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
         last = marker.swap_waiting_told(session_id, key, should_create=not is_prompt or reason is not None or bool(names))
         if reason is None or last is None or key == last:
             return None
-        if not names and not should_switch:
+        if not names and not should_switch and reason != "unauthorized":  # signed out: only the agent's sign-in ends it
             return None
         return marker.make_daemon_down_agent_text(reason, names, is_auto, should_switch, session_id=session_id)
     except Exception:  # noqa: BLE001 -- an older marker, or an unwritable folder: the refusal still says it

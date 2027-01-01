@@ -87,12 +87,11 @@ When jobs start through a team tool (a submit command, a queue, a shared start s
 - Use the run's own key, from `probe exec --job-token` (a command that submits and returns, like `sbatch`, gets one without asking). It works until 30 days after the run's last sign of life, at most 365 days. A job that comes back later gets a new one: `probe run resume RUN --checkpoint none --print`.
 - That key stops working once the run is finished and everything is sent. Send files and numbers before `probe.finish()`, never from a timer or a script started later. An upload started before `finish()` may complete.
 - Never copy your Probe sign-in (`config.json`) to another machine or a secret. Every job would record as the researcher.
-- Only a job that opens runs of its own (a sweep controller, an array, a queue nobody is signed in to) needs an SDK key. The researcher runs this in their own terminal: `probe token create --name JOB --project SLUG --ttl 30d` (the job's length plus room).
-  - Keep the key in the platform's secret store, with every other line it prints.
-  - The job calls `probe.init()` with no project.
+- Only a job that opens runs of its own (a sweep controller, an array, a queue nobody is signed in to) needs an SDK key. Ask, then send it to the job's secret store, never the chat: `KEY=$(probe token create --name JOB --project SLUG --ttl 30d --json --manual | jq -er .secret) && printf %s "$KEY" | STORE` (the job's length plus room).
+  - Job env: the printed `env`. Call `probe.init()` with no project.
   - The key writes to that project only and reads what the researcher can. It lasts 90 days by default, at most 365. It can't create experiments.
   - `probe exec` under an SDK key gives the job that same key.
-- SDK key ran out mid-job? `probe token extend ID --ttl 30d` brings it back and queued numbers go out. If the job already ended, you or the researcher run `probe outbox retry --all --run RUN` on its machine. The Probe daemon can't.
+- SDK key ran out mid-job? `probe token extend ID --ttl 30d` brings it back and queued numbers go out. If the job already ended, run `probe outbox retry --all --run RUN` on its machine.
 - Recording from the launcher after the job ends loses its curves, its logs and what it read. Say so before you offer it.
 
 ## Starting a job here in tmux, nohup or a remote controller

@@ -74,9 +74,9 @@ REVOKE_REASON_UNINSTALL = "uninstall"
 REVOKE_REASON_REPAIR = "repair"
 
 #: How a missing or rejected credential is fixed from the chat (fixes-1107b). A copy of
-#: probe.sdk.session_marker.SIGN_IN_HINT, because this plugin is stdlib-only and cannot import
+#: probe.sdk.session_marker.SIGN_IN_AGAIN_HINT, because this plugin is stdlib-only and cannot import
 #: `probe`; agent/tests/test_sign_in_hint_sync.py fails when the two differ.
-SIGN_IN_HINT = "run `npx -y probe-research@latest sign-in --json`"
+SIGN_IN_AGAIN_HINT = "run `npx -y probe-research@latest sign-in --json` yourself now; it gives you a link for the person to click"
 
 # Env overrides for the credential pair. There is deliberately NO hardcoded
 # base-URL fallback: a baked-in default is exactly what silently broke the
@@ -386,7 +386,7 @@ def api_base_url() -> str:
     raise APIBaseURLUnset(
         "no backend base URL configured — pair this device with "
         "`python -m tap pair <token>` (the host is read from the token), "
-        f"{SIGN_IN_HINT}, or set {ENV_BASE_URL}"
+        f"{SIGN_IN_AGAIN_HINT}, or set {ENV_BASE_URL}"
     )
 
 

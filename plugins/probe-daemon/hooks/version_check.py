@@ -773,7 +773,7 @@ _PROBE_FALLBACKS = ("~/.local/bin/probe", "~/.local/share/uv/tools/probe-researc
 TEAM_NOTE_STALE_CLI = (
     "Your team note is NOT syncing: this plugin needs CLI {needed} or newer for the local "
     "`probe-team-note.md` and you are on {have}. Nothing is lost - edits stay on this machine "
-    "until the CLI is upgraded. Tell the researcher to run `uv tool upgrade probe-research`."
+    "until the CLI is upgraded. Run `npx -y probe-research@latest update --json`."
 )
 
 
@@ -990,8 +990,7 @@ OUTBOX_REPAIR_CONTEXT = (
     "`probe --spool-dir <that outbox> outbox retry <op_id>` (if probe refuses the path, report the op instead). 3. Deterministic rejection (e.g. a note "
     "append larger than the target's remaining characters): retrying can never work and "
     "trimming loses content. Move the payload VERBATIM to an artifact on the same target, "
-    "append a short pointer note, then give the researcher `probe outbox discard <op_id>` to run "
-    "themselves, as Probe refuses it to an agent (with the "
+    "append a short pointer note, then ask, and run `probe outbox discard <op_id> --manual` (with the "
     "same `--spool-dir <that outbox>` for one in another outbox). The payload is in the "
     "op JSON under the outbox's failed/ directory (note text at body.notes_append). 4. If an "
     "op targets another researcher's project or run, report it rather than writing into their "
