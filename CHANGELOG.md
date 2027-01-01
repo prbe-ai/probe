@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1089.0
+
+Use machines and machine IDs in Compute commands, jobs, reporting and tools. Update Probe and restart existing clients to use the new endpoints.
+
 ## 0.1088.0
 
 - **Probe's own tests can no longer reach the real home.** A scratch test run without the suite's settings switched Probe
