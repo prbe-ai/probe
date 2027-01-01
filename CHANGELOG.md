@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1094.0
+
+- **`probe run get` shows the step alone for a run past its total**, `515` instead of `515 of 60`.
+
 ## 0.1093.0
 
 - **`probe exec <run> -- cmd` counts as the run's launcher.** Wrapping a command into a run that already exists (or the one in `PROBE_RUN_ID`) no longer keeps that run Live after the machine at the other end of an `ssh` is gone. The command says which launcher started it (`PROBE_LAUNCH_ID`), so two unrelated commands on one run are never taken for each other's. A job stopped by a signal now always says so, and a process that only sends RL samples says that too, so neither is taken for the job's own end.
