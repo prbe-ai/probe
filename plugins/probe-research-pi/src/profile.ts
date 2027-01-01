@@ -27,7 +27,7 @@ import { join } from "node:path";
 
 import { TOOL_NAME_PREFIX } from "./mcpSchema.js";
 
-/** The skills a daemon-profile prompt keeps of this package's: the lean plugin's eight. */
+/** The skills a daemon-profile prompt keeps of this package. */
 export const DAEMON_PROFILE_SKILLS: ReadonlySet<string> = new Set([
   "instrument-code",
   "probe",
@@ -35,6 +35,7 @@ export const DAEMON_PROFILE_SKILLS: ReadonlySet<string> = new Set([
   "visualize-progress",
   // A pane is the coding agent's own visual, never the daemon's (run compare + panes R10).
   "write-pane",
+  "artifact-design",
   // Fix, update, settings, past work, account or uninstall, by asking (install-one-go D21).
   "manage-probe",
   // Connect a team's GPU machines or cluster (compute for every team, 11-27).
@@ -103,7 +104,7 @@ export function daemonSkillDir(extensionDir: string, name: string): string {
  * path is a no-op.
  */
 export const DAEMON_ADDED_SKILLS: readonly string[] = [
-  "plan-research-review", "write-pane", "manage-probe", "compute-setup", "inspect-rl-runs",
+  "plan-research-review", "write-pane", "artifact-design", "manage-probe", "compute-setup", "inspect-rl-runs",
 ];
 
 /** Every skill path `resources_discover` adds in the daemon profile. */

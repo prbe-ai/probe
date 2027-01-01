@@ -2,7 +2,10 @@
 
 SKILL.md's rules hold too. Read the section you need.
 
-## A score per group, as a built-in chart
+## Built-in views
+
+For a ratio or gap between metrics, use `probe metrics view create` (see `overview-visuals`) or
+`probe ask --writer --wait 'REQUEST'` where the daemon records.
 
 A score per group that no run has logged yet is still a built-in chart, never a pane:
 
@@ -43,6 +46,8 @@ shell, `probe timeline add` prints the event ID; `probe artifact add` can attach
   {"id": "after", "source": "files", "prefix": "eval/", "name": "*.png", "event_type": "rollout"},
   {"id": "results", "source": "files", "name": "*.jsonl"}]}
 ```
+
+Read these entries with `PROBE.runs('variants')`, `PROBE.samples('tasks')`, `PROBE.files('after')` and `PROBE.files('results')`.
 
 `runs` is `"scope"` or a list of run ids. `"runs": "scope"` is the runs in view: an experiment's, a project's newest 50, or the runs someone
 picked to compare. A pane about one run goes on that run (`id:<run-id>`) and reads it alone.
@@ -107,8 +112,9 @@ what it has; say it was cut.
   })();
   ```
 
-## Code and look in detail
+## Frame and controls
 
+- Show at most 10 rows per table.
 - The frame also blocks `eval`, `new Function`, `postMessage` and cookies. Load a library as one
   exact-version cdnjs build (if push names another host, use it),
   `<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>`. A
@@ -128,10 +134,7 @@ what it has; say it was cut.
   for fills and marks, never text. Tint with `color-mix(in srgb, var(--ov-bad) 12%, transparent)`.
   A colour of your own (`#hex`, `rgb()`, `white`, a Tailwind class, also in script) or a `<canvas>`
   drawing stays a light card in dark mode.
-- Type: the sans `--ov-font` the frame sets; numbers, ids and code in `--ov-mono` (class `num` on a
-  cell sets it and right-aligns). No fonts of your own.
-- A divider only when nothing else separates: a table has no outer border, header fill or row
-  lines (the frame fills a row on hover); lists and sections separate by space.
+- The frame sets `--ov-font`. Use `--ov-mono` for numbers, ids and code.
 
 ## Live runs
 
@@ -173,7 +176,7 @@ PROBE.onStep(function (cursor) { drawGrid(cursor ? nearestStep(cursor.step) : la
 
 A metric (a value per step or per run) is logged with `probe.log` and the built-in charts draw it.
 Rows that are not metrics (a value per frame, sentence, prompt or sample) go to
-`PROBE.chart(el, spec)`: Probe's own chart, with the dashboard's theme, tooltip and run colours.
+`PROBE.chart(el, spec)`. Never draw a custom chart or load a chart library.
 `kind` is `line`, `bar` or `scatter`; each series is `{name, run, points: [[x, y], ...]}` (`run`, a
 run id from the pane's data, colours it as that run; a string `x` is a category; `y` null is a gap;
 a line or bar takes one `y` per `x`); `x` and `y` take `{name, log}`; `height` is in pixels
@@ -190,7 +193,7 @@ PROBE.chart(document.getElementById('pitch'), {
 
 ## PROBE.audio
 
-`PROBE.audio(el, row, {view})` mounts Probe's audio view in `el`, the one the Files tab shows.
+Use `PROBE.audio(el, row)` for audio. Pass `{view}` as the third argument to change the layout.
 `row` is a `files` row, an `eval_samples` row (its `files.audio`) or `[rowA, rowB]` for A/B on one
 playhead (`labels: ['step 0', 'step 5k']`). `view: 'full'` (default) has play, time and a
 Spectrogram toggle; `view: 'strip'` is one row's 24-40 px wave (`--pav-strip-height`) that plays
@@ -245,6 +248,7 @@ PROBE.eval_samples('ev').rows.forEach(function (row) {
 
 ## Width and run pages
 
+Reserve `--width full` for wide image grids or long timelines.
 Two `half` panes sit side by side; one with no partner fills its row. A re-push keeps a pane's
 width unless you name one; a pane saved before widths existed is `full`, so pick again when you
 edit it. An `each_run` pane, pushed to a project or experiment, uses recipe `"runs": "scope"` and
