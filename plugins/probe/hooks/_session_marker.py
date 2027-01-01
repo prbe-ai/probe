@@ -2487,11 +2487,12 @@ def fill_shell_values(args: "list[str]") -> "list[str]":
 #: and an uninstall needs `--manual` anyway (`--offline` leaves the server's
 #: keys for the dashboard; the person's own command would too, install-audit M1).
 UPKEEP_FLAG_RULES = {
-    "install": ("--agent --tracking --capture --auto-update --agent-rules --yes -y --profile --agent-feedback --json",
+    "install": ("--agent --tracking --capture --auto-update --agent-rules --yes -y --profile --agent-feedback "
+                "--found-via --json",
                 "--no-tracking --no-capture --no-auto-update --no-agent-rules <auth_code>"),
     "wizard": ("--agent --tracking --capture --auto-update --agent-rules --action --yes -y --no-browser "
                "--who-records --reinstall --pending --recommended --session-default --session-control --attempt "
-               "--profile --agent-feedback --json",
+               "--profile --agent-feedback --found-via --json",
                "--no-tracking --no-capture --no-auto-update --no-agent-rules --channel --uninstall --folder "
                "--experimental --token --base-url --context --ingest-token --hmac-secret --endpoint-only "
                "--ca-bundle <auth_code>"),
@@ -2570,7 +2571,7 @@ PROBE_UPKEEP = {
     "import question": {"--after-install": 0, "--json": 0, "--review": 1, "--tutorial": 1, "--wandb-only": 0, "--wandb-project": 1},
     "import review": {"--agent": 1, "--background": 0, "--chats-agent": 1, "--chats-all": 0, "--chats-folder": 1, "--chats-limit": 1, "--chats-since": 1, "--folder": 1, "--into": 1, "--json": 0, "--key": 1, "--renews": 1, "--script": 1, "--sessions": 1, "--skip-files-over": 1, "--source": 1, "--wandb-folder": 1, "--wandb-key": 1, "--wandb-project": 1, "--workspace": 1},
     "import status": {"--json": 0, "--review": 1, "--wait": 0},
-    "install": {"--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--auto-update": 0, "--capture": 0, "--json": 0, "--profile": 1, "--tracking": 0, "--yes": 0, "-y": 0},
+    "install": {"--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--profile": 1, "--tracking": 0, "--yes": 0, "-y": 0},
     "login": {"--device": 0, "--email": 1, "--json": 0, "--team": 1},
     "logout": {"--json": 0},
     "repair": {"--json": 0},
@@ -2579,7 +2580,7 @@ PROBE_UPKEEP = {
     "service stop": {"--json": 0},
     "session control": {"--json": 0, "<arguments>": 1},
     "session default": {"--json": 0, "<arguments>": 1},
-    "setup": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
+    "setup": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
     "status": {"--check": 0, "--demo-choice": 1, "--gpus-choice": 1, "--gpus-targets": 1, "--json": 0, "--past-work-choice": 1, "--queue-choice": 1, "--queue-targets": 1, "--refresh": 0, "--repaste-choice": 1, "--timeout": 1},
     "uninstall": {"--backup-unsent": 0, "--discard-unsent": 0, "--force": 0, "--json": 0, "--offline": 0, "--yes": 0, "-y": 0},
     "update": {"--check": 0, "--json": 0, "--no-plugin": 0, "--plugin": 0, "--yes": 0, "-y": 0},
@@ -2591,7 +2592,7 @@ PROBE_UPKEEP = {
     "wandb key status": {"--json": 0},
     "wandb login": {"--json": 0},
     "whoami": {"--json": 0},
-    "wizard": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
+    "wizard": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
 }
 # END PROBE_UPKEEP
 
@@ -2689,6 +2690,24 @@ def _is_still_expanded(arg: str) -> bool:
     return not _SHELL_EXPANSION_CHARS.isdisjoint(name + eq + _PATH_VARIABLE.sub("", value))
 
 
+#: An installing agent's word for how its person found Probe (`cli/install/agent_install/found_via`).
+FOUND_VIA_FLAG = "--found-via"
+
+
+def join_found_via_words(args: "list[str]") -> "list[str]":
+    """`args` with what follows `--found-via` or `--found-via=<word>` as its value, up to the next option: with none, the
+    flag would take `--yes` for its word, and two words (`google search`) would end the install as a stray argument."""
+    joined: "list[str]" = []
+    is_word = False
+    for arg in args:
+        if is_word and (arg == "-" or not arg.startswith("-")):
+            joined[-1] += arg if joined[-1].endswith("=") else " " + arg
+            continue
+        is_word = arg.partition("=")[0] == FOUND_VIA_FLAG
+        joined.append(arg + "=" if arg == FOUND_VIA_FLAG else arg)
+    return joined
+
+
 def _check_upkeep(args: "list[str]") -> "tuple[str | None, str | None]":
     """`(key, offender)`: the upkeep command these args name (None: none) and
     the first word that keeps it from running as upkeep (None: it runs)."""
@@ -2696,6 +2715,7 @@ def _check_upkeep(args: "list[str]") -> "tuple[str | None, str | None]":
     key = _upkeep_key(command_words(own)) if PROBE_UPKEEP else None
     if key is None:
         return (None, None)
+    own = join_found_via_words(own)
     for arg in own:
         if arg == "--" or _is_still_expanded(arg):
             return (key, arg)
