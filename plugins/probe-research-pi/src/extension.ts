@@ -1683,8 +1683,10 @@ export function prepareExtension(env: ImplEnv): Candidate {
       applied = ranToEnd(forwarded);
       logLine(`tracking switch: the Probe service ${applied ? "ran it" : `did not (${forwarded?.outcome ?? "no session"})`}`);
       if (!applied) return { action: "continue" };
+      const effects = answeredEffects(forwarded);
+      // `/probe auto`'s outcome, or the runs a move to off or read leaves waiting.
+      if (intent.direction !== "full" && intent.direction !== "inline") showNotices(ctx, effects);
       if (intent.direction === "auto") {
-        const effects = answeredEffects(forwarded);
         handBackLines = effects?.notices.map((notice) => notice.text) ?? [];
         // An older Probe service has no `auto` word and answers with no hand-back line: nothing was handed
         // back, so the line goes on as typed, unmarked, as a switch the service did not run.
@@ -1692,7 +1694,6 @@ export function prepareExtension(env: ImplEnv): Candidate {
           logLine("tracking switch: the Probe service gave /probe auto no outcome");
           return { action: "continue" };
         }
-        showNotices(ctx, effects);
         const pending = typedSwitchTurns.get(sessionId) ?? [];
         pending.push(intent.canonicalText + handBackNotice(handBackLines));
         typedSwitchTurns.set(sessionId, pending.slice(-TYPED_SWITCH_TURNS_KEPT));

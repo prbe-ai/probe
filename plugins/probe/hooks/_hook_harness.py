@@ -76,6 +76,9 @@ def _document() -> dict:
 #: shows a hook's `user_message` only for a refused prompt or tool call (CLI 2026.11.05), so the
 #: Probe service drops it too (`cursor_agent/replies.get_context`).
 PERSON_LINE_OUTPUTS = ("claude-json",)
+#: The hook outputs with no place for context after a tool call: Kimi Code runs its PostToolUse hooks and forgets them,
+#: and Antigravity's PostToolUse reply takes none (`dispatch.UNSHOWN` on both).
+NO_TOOL_CONTEXT_OUTPUTS = ("message-json", "antigravity-json")
 
 
 class Row:
@@ -99,6 +102,10 @@ class Row:
         """Does this harness show a hook's person-only line (`systemMessage`) to anyone? Where it
         does not, a notice meant for the person once is never spent here (`server_notices`)."""
         return (self._raw.get("hook_output") or "claude-json") in PERSON_LINE_OUTPUTS
+
+    def shows_tool_context(self) -> bool:
+        """Does the model see the context a hook adds after a tool call? Where it does not, nothing is told there."""
+        return self._raw.get("hook_output") not in NO_TOOL_CONTEXT_OUTPUTS
 
     def __getattr__(self, name):
         return getattr(registry().get(self.id), name)

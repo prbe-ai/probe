@@ -1558,14 +1558,26 @@ def _end_agents_inline(payload: dict, session_id: str, shape: str) -> bool:
     return True
 
 
+def _take_left_waiting_text(session_id: str, hook_event: str) -> "str | None":
+    """`_session_marker.take_left_waiting_text`: the runs a switch now off or read left waiting, where nobody could be
+    told as it moved. Nothing where the agent does not hear this hook, so the line is not spent there. Never raises; a
+    warm host may hold an older marker without it."""
+    take = getattr(_session_marker, "take_left_waiting_text", None)
+    return take(session_id) if take is not None and _skills_reach_model(hook_event) else None
+
+
 def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None":
     """The daemon profile's text for the agent while this chat's Probe daemon is down (daemon-files-runs B5, D15, D16;
     Q3: an auto chat switches itself when its Probe daemon needs a person, D7; a manual one tells the researcher),
     once per outage and waiting count. An auto chat that switches is told even with no run waiting (nobody records
     it until it switches); any other only once runs wait (the researcher's line already names the fix). After a tool
-    call it looks only when `<sid>.waiting` exists and it, the lease or the worker stamp is newer than its last look
-    (D25: a run just started waiting, the Probe daemon let go or was asked for), or that look is OUTAGE_LOOK_S old: a
-    chat with no run waiting costs one stat, one with runs waiting four; at a prompt, always. Never raises."""
+    call it looks only when `<sid>.waiting` exists and it, the lease, the worker stamp or the switch is newer than its
+    last look (D25: a run just started waiting, the Probe daemon let go or was asked for, the agent moved the switch),
+    or that look is OUTAGE_LOOK_S old: a chat with no run waiting costs one stat, one with runs waiting five; at a
+    prompt, always. Nothing where the agent does not hear this hook, so nothing is marked told there. Never raises."""
+    hook_event = "UserPromptSubmit" if is_prompt else "PostToolUse"
+    if not _skills_reach_model(hook_event):
+        return None
     try:
         marker = _session_marker
         waiting = marker.get_waiting_path(session_id)
@@ -1581,13 +1593,17 @@ def _daemon_down_notice(session_id: str, is_prompt: bool = False) -> "str | None
                 looked = told.stat().st_mtime
             except OSError:
                 looked = 0.0
-            for path in (marker.lease_path(session_id), marker.get_worker_stamp_path(session_id)):
+            for path in (marker.lease_path(session_id), marker.get_worker_stamp_path(session_id),
+                         marker.state_path(session_id)):
                 try:
                     changed = max(changed, path.stat().st_mtime)
                 except OSError:
                     continue
-            if looked >= changed and time.time() - looked < OUTAGE_LOOK_S:
+            if looked > changed and time.time() - looked < OUTAGE_LOOK_S:  # the same clock tick may hide a change
                 return None
+        left = _take_left_waiting_text(session_id, hook_event)
+        if left is not None:  # off or read: no outage to tell of, and its own key stays in the told file
+            return left or None
         # The outage's own stamp (the lease's `expires_at`), read BEFORE its reason: a renew between the two then
         # costs at most one more notice, never a later outage's (`session_marker.get_outage_stamp`).
         stamp = marker.get_outage_stamp(session_id)
@@ -1857,10 +1873,32 @@ def _inline_root() -> str:
 
 def _skills_reach_model(hook_event: str) -> bool:
     """Does context this hook adds reach the model, for the skills' parts? The
-    notice's own event (`_inline_reaches_model`), and every PostToolUse: each
-    harness that runs these hooks shows its context to the model (Kimi's
-    unshown one is QUIET_ENV)."""
-    return _inline_reaches_model(hook_event) or (hook_event == "PostToolUse" and os.environ.get(QUIET_ENV) != "1")
+    notice's own event (`_inline_reaches_model`), and every PostToolUse whose
+    context the harness shows the model (`shows_tool_context`: not Kimi's or
+    Antigravity's)."""
+    if _inline_reaches_model(hook_event):
+        return True
+    if hook_event != "PostToolUse" or os.environ.get(QUIET_ENV) == "1":
+        return False
+    try:
+        return _hook_harness().current().shows_tool_context()
+    except Exception:  # noqa: BLE001 -- unknown harness: as on Claude Code
+        return True
+
+
+def _make_left_waiting_lines(hook_event: str, session_id: str, landed: "str | None") -> "tuple[str | None, str | None]":
+    """`(agent's, person's)` line for the runs a move to off or read leaves waiting (`make_left_waiting_line`); the
+    person's only where the switch is theirs. Said once per change of the switch, and marked said only where the agent
+    hears this hook: Kimi and pi drop a typed switch's words, and the next hook tells it. A warm host may hold an older
+    `_session_marker` without it."""
+    make = getattr(_session_marker, "make_left_waiting_line", None)
+    line = make(session_id, landed) if make is not None else None
+    if line is None:
+        return None, None
+    if _skills_reach_model(hook_event) and _session_marker.claim_left_waiting(session_id) is False:
+        return None, None
+    return (_session_marker.make_left_waiting_agent_text(session_id, line),
+            None if _session_marker.is_auto_chat(session_id) else line)
 
 
 def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, session_id: str = "",
@@ -1869,7 +1907,8 @@ def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, se
     `daemon`: the lean plugin, whose sessions the daemon records and reads for:
     a move to on or read carries Probe's rules and the team note the chat is
     owed, a move to off sets them aside (`_rules_parts`). `told`: why the chat
-    is still not recorded, shown to the person too (`systemMessage`)."""
+    is still not recorded, shown to the person too (`systemMessage`), as are
+    the runs a move to off or read leaves waiting."""
     if landed == REFUSED_DAEMON:
         notice = _rewrite_manual_flag(_session_marker.DAEMON_SWITCH_REFUSAL)
     elif landed == INLINE:
@@ -1889,6 +1928,10 @@ def _announce(hook_event: str, landed: "str | None", *, daemon: bool = False, se
     parts = [notice] if notice else []
     if told:
         parts.append(told)
+    agent_line, person_line = _make_left_waiting_lines(hook_event, session_id, landed)
+    if agent_line:
+        parts.append(agent_line)
+    told = "\n\n".join(text for text in (told, person_line) if text) or None
     if daemon and landed and landed != REFUSED_DAEMON:
         parts += _rules_parts(hook_event, session_id, parts)
     elif not daemon and landed == _session_marker.STATE_FULL:
@@ -2956,7 +2999,7 @@ def _handle_agent_event(payload: dict, hook_event: str, session_id: str) -> None
         if direction is None:
             is_hand_back = _is_hand_back_block(payload.get("prompt"), shape, slug)
             said = [None if is_hand_back else _make_auto_line(payload, session_id),
-                    _daemon_notice(session_id, _payload_cwd(payload))]
+                    _daemon_notice(session_id, _payload_cwd(payload)), _take_left_waiting_text(session_id, hook_event)]
             said += _take_recording_parts(hook_event, session_id)
             said += _rules_parts("UserPromptSubmit", session_id, [text for text in said if text], _payload_cwd(payload))
             if any(said):
@@ -2988,7 +3031,9 @@ def _handle_agent_event(payload: dict, hook_event: str, session_id: str) -> None
         _announce("PostToolUse", landed, session_id=session_id, told=told)
         return
     if hook_event == "PostToolUse" and not _from_helper_agent(payload):
-        parts = _take_recording_parts(hook_event, session_id)
+        # The agent's own `probe session state off` left runs waiting: told here, right after it.
+        left = _take_left_waiting_text(session_id, hook_event)
+        parts = [left] if left else _take_recording_parts(hook_event, session_id)
         if parts:
             _emit_context(hook_event, parts[0])
             return

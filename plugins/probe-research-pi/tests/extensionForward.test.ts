@@ -290,6 +290,18 @@ describe("every turn goes to the service", () => {
     expect(ctx.notices).toContain(line);
   });
 
+  it.each(["/probe off", "/probe read", "/probe"])("tells the person of the runs a typed %s leaves waiting", async (text) => {
+    const line = '1 run of this chat still waits on this computer for its project: "Baseline".';
+    const fake = await serve((request) => (eventOf(request) === "input"
+      ? { result: answer({ actions: [{ kind: "notify", text: line, level: "info" }] }) }
+      : { result: answer({ actions: [] }) }));
+    const { on, ctx } = await start();
+    const typed = await on("input")({ text, source: "interactive" }, ctx);
+    expect(ctx.notices).toContain(line);
+    expect(typed.text).toContain("switch was just moved");
+    expect(forwarded(fake)).toContain("input");
+  });
+
   it("marks only the /probe auto line's own turn, never an earlier prompt still queued", async () => {
     const line = "Probe: auto mode again for this chat - the agent sets Probe by the work from your next request.";
     const fake = await serve((request) => (eventOf(request) === "input"
