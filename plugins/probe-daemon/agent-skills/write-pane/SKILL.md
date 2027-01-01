@@ -4,15 +4,15 @@ description: Create a live pane to clarify an experiment, project, or run. Pin a
 ---
 # Write a pane
 
-A pane is HTML and JS plus a recipe: the data it reads on each open. Make one only to help the researcher.
+A pane is HTML and JS with a data recipe resolved on every open.
 
 ## Keep it small
 
 - One question, one visual: a chart, an image grid, a list of players, or a table of at most 10 rows.
-- A short title, and at most 25 words outside the visual, none it already shows. The result only: no check lists, plan steps or evidence notes.
+- Use a short title and at most 25 words outside the visual. Skip repetition, checklists, plans and evidence notes.
 - At most 2 panes a page.
 - A plan never overrides these limits: tell the researcher.
-- Keep the result in the first 320 px: the rest folds under Show all.
+- Keep results and controls like Play in the first 320 px at half width, above long lists.
 
 ## Before you write one
 
@@ -47,7 +47,7 @@ A pane reads only what its runs hold: metrics, events and attached files. Attach
 - Images: make each `<img>` in script, with `src` from `PROBE.image(row)`.
 - `PROBE.image`, `.text`, `.json` and `.bytes` can fail: catch each one and draw a placeholder.
 - Charts: metrics go in the built-in charts, other rows in `PROBE.chart(el, spec)`. Sound: `PROBE.audio(el, row)`. Never your own, or a chart library.
-- Write plain markup: it already looks like the dashboard. Colors: only `--ov-fg` text, `--ov-muted` quiet text, `--ov-line` dividers, `--ov-accent` links, `--ov-c1` to `--ov-c8` marks. No shadows, borders, cards or inner scrollbars. Don't repeat the title.
+- Use plain `<table>` rows. For selection put `<button class="row-action" aria-pressed="false">` in the first `<td>`. Toggle `aria-pressed`. Colors: only `--ov-fg` text, `--ov-muted` quiet text, `--ov-line` dividers, `--ov-accent` links, `--ov-c1` to `--ov-c8` marks. No shadows, borders, cards or inner scrollbars. Don't repeat the title.
 
 ## Push it
 
