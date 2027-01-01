@@ -108,14 +108,14 @@ Without the header each write waits for the store (10-20 s on prod) and `probe c
 
 ## AGENT CALLS ARE ROLLOUTS
 
-- One agent call (one trace) is one rollout (an event of type `rollout`). Send the whole call in one request once its root span has
+- One agent call (one trace) is one rollout (an event of type `rollout`). Send the whole call in one request once its root event has
   ended; most calls fit in one.
 - Over a limit (Trace limits below) the answer is `413`: split the call, parents first. The first
   request holds the root (a request whose root is neither in it nor already stored is `422`), and a
   Mastra `model_step` travels with its `model_chunk` children (reasoning sent apart from its step is
   dropped).
 - Resending a call is safe: event ids come from (run, trace, event), so it rewrites the same rows.
-- `source`: `mastra` for Mastra's exported spans as they are; `generic` for events you shape
+- `source`: `mastra` for events in Mastra's native format; `generic` for events you shape
   yourself (the `generic` event table below): one `rollout` per trace with no parent, its `turn`s,
   each turn's `tool_call`s. A turn's `attributes`: `source` (`user` or `agent`), `message`,
   `reasoning`, `prompt_tokens`, `completion_tokens`, `trajectory_index` (its order from 0, the
@@ -129,7 +129,7 @@ ignores. A breaking change gets a new version, served beside the old one.
 
 ## MASTRA, THE WORKED EXAMPLE
 
-A Mastra exporter receives every span; this one sends each agent call when its root span ends
+A Mastra exporter receives every event; this one sends each agent call when its root event ends
 (Mastra ends children first). Spans go as Mastra exports them, prompts, tool arguments and results
 included: pass `{ customSpanFormatter }` as its config to scrub them first. Register it with
 `new Observability({ configs: { default: { serviceName, exporters: [new ProbeExporter(client, runId, mastraVersion)] } } })`.
@@ -137,7 +137,7 @@ Proven with `@mastra/core` 1.81.0 and `@mastra/observability` 1.23.0.
 
 - Create the run before building `Mastra`: the exporter needs its `runId`. `mastraVersion` is the
   `version` in `@mastra/core/package.json`.
-- At exit: `await mastra.shutdown()` (every span reaches the exporter), then the client's flush, then
+- At exit: `await mastra.shutdown()` (every event reaches the exporter), then the client's flush, then
   the finish.
 - Mastra sends thinking only when the model call turns it on (`providerOptions.anthropic.thinking`,
   or the provider's own reasoning option).
@@ -151,31 +151,31 @@ export interface ProbeClient {
   send(method: string, path: string, body?: unknown): Promise<number>;
 }
 
-const MAX_SPANS = 1000; // spans per request, from "Trace limits" below
+const MAX_EVENTS = 1000; // events per request, from "Trace limits" below
 const MAX_OPEN_CALLS = 100; // calls whose root has not ended; past it the oldest is dropped
 
-/** Each Mastra agent call becomes one Probe rollout, sent when its root span ends. */
+/** Each Mastra agent call becomes one Probe rollout, sent when its root event ends. */
 export class ProbeExporter extends BaseExporter {
   name = "probe";
-  private ended = new Map<string, AnyExportedSpan[]>(); // traceId -> its ended spans
+  private ended = new Map<string, AnyExportedSpan[]>(); // traceId -> its ended events
 
   constructor(private probe: ProbeClient, private runId: string, private mastraVersion: string,
-              config?: BaseExporterConfig) { // config.customSpanFormatter scrubs spans before they leave
+              config?: BaseExporterConfig) { // config.customSpanFormatter scrubs events before they leave
     super(config);
   }
 
   protected async _exportTracingEvent(event: TracingEvent): Promise<void> {
     if (event.type !== TracingEventType.SPAN_ENDED) return;
-    const span = event.exportedSpan;
-    if (!this.ended.has(span.traceId) && this.ended.size >= MAX_OPEN_CALLS) {
+    const exported = event.exportedSpan;
+    if (!this.ended.has(exported.traceId) && this.ended.size >= MAX_OPEN_CALLS) {
       this.ended.delete(this.ended.keys().next().value!); // a call whose root never ended
     }
-    const spans = this.ended.get(span.traceId) ?? [];
-    spans.push(span);
-    this.ended.set(span.traceId, spans);
-    if (span.parentSpanId) return; // Mastra ends children first and the root last
-    this.ended.delete(span.traceId);
-    for (const batch of splitParentFirst(spans, MAX_SPANS)) await this.post(batch);
+    const events = this.ended.get(exported.traceId) ?? [];
+    events.push(exported);
+    this.ended.set(exported.traceId, events);
+    if (exported.parentSpanId) return; // Mastra ends children first and the root last
+    this.ended.delete(exported.traceId);
+    for (const batch of splitParentFirst(events, MAX_EVENTS)) await this.post(batch);
   }
 
   private async post(units: AnyExportedSpan[][]): Promise<void> {
@@ -192,8 +192,8 @@ export class ProbeExporter extends BaseExporter {
 }
 
 /** Requests of units, parents before children; a model_chunk travels in its model_step's unit. */
-function splitParentFirst(spans: AnyExportedSpan[], max: number): AnyExportedSpan[][][] {
-  const byId = new Map(spans.map((s) => [s.id, s]));
+function splitParentFirst(events: AnyExportedSpan[], max: number): AnyExportedSpan[][][] {
+  const byId = new Map(events.map((s) => [s.id, s]));
   const depths = new Map<string, number>();
   const depth = (s: AnyExportedSpan): number => {
     const parent = s.parentSpanId ? byId.get(s.parentSpanId) : undefined;
@@ -201,13 +201,13 @@ function splitParentFirst(spans: AnyExportedSpan[], max: number): AnyExportedSpa
     return depths.get(s.id)!;
   };
   const units = new Map<string, AnyExportedSpan[]>();
-  for (const s of [...spans].sort((a, b) => depth(a) - depth(b))) {
+  for (const s of [...events].sort((a, b) => depth(a) - depth(b))) {
     const step = s.type === SpanType.MODEL_CHUNK && s.parentSpanId ? units.get(s.parentSpanId) : undefined;
     if (step) step.push(s);
     else units.set(s.id, [s]);
   }
   const batches: AnyExportedSpan[][][] = [[]];
-  let count = 0; // spans in the last batch
+  let count = 0; // events in the last batch
   for (const unit of units.values()) {
     if (count + unit.length > max && count > 0) { batches.push([]); count = 0; }
     batches[batches.length - 1].push(unit);
@@ -220,14 +220,14 @@ function splitParentFirst(spans: AnyExportedSpan[], max: number): AnyExportedSpa
 ## CHECK IT
 
 Write a short test program that uses your client as the real program will: create the run, log a
-few metric points, send one agent call of 2 or more spans (only when the program records agent
+few metric points, send one agent call of 2 or more events (only when the program records agent
 calls), finish, exit 0. Then run
 `probe client check -- <command>` (a CLI without `client check` needs `probe update`).
 It starts a local stand-in for the server and runs the command three times with `PROBE_BASE_URL`
 and a throwaway `PROBE_TOKEN` set (nothing reaches Probe):
 
 1. create: Probe answers one `409` (project create), `503` (run create), `500` (metrics), `503
-   data_pending` (the finish) and `413` (the first call of 2 or more spans) along the way, answers
+   data_pending` (the finish) and `413` (the first call of 2 or more events) along the way, answers
    `202` to a metrics write that carries `X-Probe-Async-Ack: 1`, and holds every other metrics
    and finish answer for 7 s, so a client that exits before them fails `metrics` or `finish`;
 2. join: `PROBE_RUN_ID` and a run token are set;
@@ -243,7 +243,7 @@ the finish again sooner than its `Retry-After`. Exit 0 means every rule passes.
 Which rules apply depends on the client. A client that records only runs and metrics (a training
 loop) sends no agent call: its `traces` rule reads `not used` and passes, and it needs no trace
 code and no `413` split. A client that sends even one agent call is judged by `traces` in full
-(the call of 2 or more spans, the `413`, the split, parents first). Every other rule applies to
+(the call of 2 or more events, the `413`, the split, parents first). Every other rule applies to
 both kinds. Fix every failure before the program ships.
 
 <!-- BEGIN GENERATED by tools/codegen/gen_client_protocol.py from schema/openapi.json: `make gen-client-protocol` -->
