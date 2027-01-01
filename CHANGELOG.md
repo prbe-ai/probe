@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.1091.0
+
+- **Your coding agent runs Probe's commands itself.** It used to hand you a line to paste for `probe outbox
+  pause|resume|rename|adopt|discard`, `probe session delete|undelete`, `probe token create` for a job, `ray up` and a
+  sign-in. Now it asks, and runs the command after your yes (`--manual`). Before anything is deleted it shows you what
+  goes. Your own terminal works as before, and the Probe daemon still runs none of these. An agent's `probe session delete` is
+  refused with the session's title, date and agent in the refusal, so it can show you before it asks.
+- **You sign in again with a link in the chat.** Every "sign in" message an agent reads now names a command that answers
+  with the link, never `probe login`, which waited on a link you could not see. Bare `probe login` in an agent's shell
+  ends at once with those steps. Each message says the agent runs the command and you only click the link; your own terminal
+  reads `probe login`. On Runs only, an agent that needs Probe for a lookup is told that turning it on never records the chat. On a computer that is signed out, you are told your agent can fix it, and your agent gets the command.
+- **Switched off is no longer "not reachable".** On a computer where Probe was uninstalled, `probe.init()` retried for 90
+  seconds and said the Probe API could not be reached. It now says at once that Probe is switched off on this computer
+  and how to turn it on; your script goes on and its writes stay queued. The service's log and every command say the same, `finish()` and `probe notes push` too. While the
+  service restarts after you sign in again, commands say so, not that your login was refused.
+- **Two chats, one sign-in link.** A second chat that signs in while a link waits gets that link, not a new one that
+  quietly killed the first. Approve it once and both chats go on, even when one asks while the other is still saving it.
+- **Long questions from the Probe daemon are answered in the chat.** A change too long for the question box is shown to
+  you whole, then you click the answer. It used to send you to `probe approvals` in a terminal; agents with no question
+  tool, like Codex, still do.
+- **`probe token create --json` prints the job's other variables.** `env` holds what the job needs beside the key (the
+  project, a self-hosted server's address and certificate), so a renamed project or a private server's job still records.
+- **A team-note edit that quotes a key changes the right line again.** `probe notes edit --team --old <text with a key>` hid the
+  key before it looked for it, so it could change another line that shows the same hidden text.
+- **A job whose Probe key was refused ends at once, in a container too.** Only the first run of a refused key said so; every
+  later one waited 10 minutes or more at its end as if another job held the key. It now stops and says how to sign in.
+- **A script stopped by a revoked sign-in says what to do.** `probe.init()` and every command ended on "invalid or revoked API
+  token" alone. They now add how to sign in again, when the refused key is this computer's own and not a job's.
+- **The Probe service on Linux uses about 0.5 MB less memory.** Its threads share one memory pool instead of keeping one each.
+
 ## 0.1090.0
 
 - **`probe timeline list` shows the whole story.** After the events a run sent, it lists its start, interruptions and end, what its machines reported, and its checkpoints. Agents read the same list with `view="trajectory"`. Use `--type run`, `--type machine` or `--type checkpoint` for one kind. When events are left out, `probe timeline list` says so on stderr, an agent's answer names it in `missing`, and `client.read_run_timeline(run)` says which part is cut.
