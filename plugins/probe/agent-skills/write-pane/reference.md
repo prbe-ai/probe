@@ -81,9 +81,10 @@ what it has; say it was cut.
 - **Eval rows.** `{"id": "ev", "source": "eval_samples", "steps": {"last": 1}, "order": "-wer"}`
   reads the runs' eval samples (`split="eval"`): one row per test item per checkpoint, `id`,
   `run_id`, `key`, `task_key`, `step`, `metrics{}`, `extras{}` and `files{"<role>": file row}`
-  (the files the sample logged, by their role: `samples.log(..., files={"audio": path})`).
-  `order` is one metric, highest first with a leading `-` (`-wer`: worst first); rows without it
-  come last. An extra past the cell cap is its JSON text's start, named in `cut`.
+  (files by role, e.g. `samples.log(..., files={"audio": path})`).
+  Within a run, match steps by `task_key`. Each sample has its own `key`.
+  `order` sorts by metric. Prefix `-` for descending (`-wer` ranks worst first). Missing values come last.
+  `cut` lists extras truncated to JSON prefixes.
 - **Steps.** `files` and `eval_samples` take one of `{"at": [1000, 2000]}`, `{"last": 3}` or
   `{"every": 5}` (every 5th logged step, the last one kept). They keep only steps the run logged,
   per run; a file with no step is left out once a filter is set.
