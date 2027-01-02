@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1106.0
+
+- **Sub-agent chats Codex converted come in with their text.** When Codex moves an old chat to its new file format, a
+  sub-agent's file says that all of it was copied from its parent, so its import came in empty. Probe now finds where
+  its own turns start, and still leaves the parent's out.
+- **Chats an earlier import brought in empty are repaired by themselves.** After the update, Probe's service looks at
+  the chat imports that ended on this computer and sends the affected sub-agent chats again, in the background. It tries
+  again at its next start when it could not, three times at most, and keeps to the size limit the import had. Importing
+  such a chat again repairs it too. It leaves alone chats you turned Probe off for, imports
+  you canceled or cleared, and chats sent from another computer.
+- **Messages from the Probe team reach chats whose agent records for itself.** Such a chat, with no Probe daemon, was never given one; nor was a chat of that kind that was resumed.
+- The generated API client describes optional SDK key pages, project choices, and counts for revocation previews.
+- Uninstall asks the server for this computer’s registration. It can still find the same computer
+  when the server only supports the full list.
+
 ## 0.1105.0
 
 - The generated API schema describes optional gallery labels and member pages in display order.
