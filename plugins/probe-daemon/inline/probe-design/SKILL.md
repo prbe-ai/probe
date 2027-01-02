@@ -4,19 +4,19 @@ description: Use Probe's dashboard styles when creating or editing visual artifa
 ---
 # Probe Design
 
-- Lead with the result. Use real labels, values and units.
-- Align labels and numbers. Group with space. Avoid nested cards, shadows and extra dividers.
-- Keep controls visible, hover targets padded and keyboard focus clear.
-- Check text and chart labels in both themes. Respect reduced motion.
+- Lead with real results, labels and units. Align numbers.
+- Group with space. Avoid nested cards, shadows and extra dividers.
+- Pad hover targets. Show keyboard focus. Respect reduced motion.
+- Keep text and charts legible in both themes.
 
 ## In Probe
 
-- Skip headings in panes. Inherit dashboard fonts and use `--ov-*` colors.
-- Keep shared table and control styles unchanged, including padding. Fit everything at 320px without horizontal scrolling.
-- Use `<table>` with `class="num"` on numbers.
-- Use shared selection fills. For selectable rows, toggle `aria-pressed` on `button.row-action` in the first cell.
-- A pill holds one label and an optional dot. Keep actions outside.
+- Start at 320px square. At every width, fit the main result and controls in the top 320px. Cap heights, shrink widths, wrap text. Never scroll sideways.
+- Skip pane headings. Inherit fonts and use `--ov-*` colors.
+- Keep shared tables, controls, padding and selection fills unchanged.
+- Use `<table>` and `class="num"` for numbers. Select rows with `aria-pressed` on `button.row-action` in the first cell.
+- Pills hold one label and an optional dot. Keep actions outside.
 
 ## Standalone HTML
 
-- Use system fonts and local styles for offline use.
+- Use system fonts and local styles offline.
