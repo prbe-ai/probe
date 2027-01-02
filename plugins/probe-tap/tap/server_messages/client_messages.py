@@ -20,6 +20,7 @@ __all__ = [
     "MAX_TEXT_LENGTH",
     "MessageCode",
     "NoticeDelivery",
+    "NoticeState",
     "Severity",
 ]
 
@@ -79,6 +80,14 @@ class NoticeDelivery(_StrEnum):
 
     SHOWN = "shown"
     UNTIL_READ = "until_read"
+
+
+class NoticeState(_StrEnum):
+    """Where a staff message is in its time."""
+
+    SCHEDULED = "scheduled"
+    RUNNING = "running"
+    ENDED = "ended"
 
 
 class AnswerReasonState(_StrEnum):
