@@ -1196,15 +1196,13 @@ def _get_seat_line() -> str | None:
 
 
 def _daemon_profile_notice() -> str | None:
-    """The daemon profile's `_start_context`: the same maintenance, and the
-    reports that would have gone to the agent as ONE line for the researcher.
-    `off` means off here too, maintenance included."""
+    """Run maintenance unless Probe is off and report issues to the researcher in one line."""
     if _probe_state() == _session_marker.STATE_OFF:
         return None
     stale_cli = _spawn_session_maintenance()
     if os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT:
         return None
-    tail = _profile_items(stale_cli)
+    notice = _get_maintenance_notice(stale_cli)
     state = _probe_state()
     if state == _session_marker.STATE_DAEMON and _get_seat_line() is None:
         # Nothing records if the daemon cannot run, and in this profile the agent
@@ -1223,8 +1221,8 @@ def _daemon_profile_notice() -> str | None:
             # The one owner's line (daemon-files-runs D24): the fix, and this chat's waiting runs.
             sid = os.environ.get(SESSION_ID_ENV) or ""
             stopped = _session_marker.make_daemon_down_line(reason, _session_marker.get_waiting_names(sid), session_id=sid)
-            return f"{stopped}\nProbe: {tail}. Run `probe doctor`." if tail else stopped
-    return f"Probe: {tail}. Run `probe doctor`." if tail else None
+            return f"{stopped}\n{notice}" if notice else stopped
+    return notice
 
 
 def _owed_rules(said: list) -> "str | None":
@@ -1247,18 +1245,20 @@ def _owed_rules(said: list) -> "str | None":
         return None
 
 
-def _profile_items(stale_cli: bool = False) -> str:
+def _get_maintenance_notice(stale_cli: str | None) -> str | None:
     items: list[str] = []
-    failed = _untold_dead_letters(TELL_RESEARCHER)
-    if failed:
-        items.append(f"{failed} writes stuck in the outbox")
     if stale_cli:
         items.append("the team note is not syncing (the CLI is too old)")
     if _render_failures():
         items.append("the team note could not be written into your instruction file")
     if _parked_copies():
         items.append("team-note copies are parked")
-    return "; ".join(items)
+    notices = [f"{'; '.join(items)}. Run `probe doctor`."] if items else []
+    failed = _untold_dead_letters(TELL_RESEARCHER)
+    if failed:
+        noun = "write" if failed == 1 else "writes"
+        notices.append(f"{failed} {noun} stuck in the outbox. Ask your agent to fix it.")
+    return f"Probe: {' '.join(notices)}" if notices else None
 
 
 def _directive_line() -> "str | None":
