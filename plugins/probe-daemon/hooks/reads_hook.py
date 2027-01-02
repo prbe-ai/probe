@@ -29,7 +29,7 @@ same files through both.
                        polls for it (an inline chat). Waits in the
                        background (Claude Code's `asyncRewake`) up to WAKE_ASK_MAX_S
                        for an open ask's end, and up to ALERT_WAKE_MAX_S for a
-                       run alert or an inbox message; claims what came, writes it to stderr and exits
+                       run alert or an inbox message (never the Probe team's); claims what came, writes it to stderr and exits
                        2, which wakes the model with it. Claude Code runs one waiter per kind of
                        message (GROUP_ENV: run alert, answer, message), so its chat line names
                        the kind. A new prompt, a tool call
@@ -95,7 +95,7 @@ following a redirect (the key goes to the configured API only): a daemon that
 dies before its own report never leaves the message for another machine to show
 again. No key, no holder named (an older worker's file), or no answer in time:
 nothing more. An inbox message whose output never went out goes back to waiting
-(`return_unshown`), so the next hook shows it; Probe is never told it was shown.
+(`_message_handover.settle`), so the next hook shows it; Probe is never told it was shown.
 
 Fail-soft: any error prints nothing and exits 0; a hook never breaks a session.
 """
@@ -146,12 +146,18 @@ HINT_PREFIX = "[Probe] "
 #: A message Probe held for this session (G7): delivered like a run alert, its
 #: text (the worker's whole delivered line) shown as it came.
 ORIGIN_INBOX = "inbox"
+#: A message of the Probe team's: delivered as those, but it wakes nobody. Its `allow_all_text` is shown in place of
+#: `text` to an agent that asks its person nothing (`_get_shown_text`).
+ORIGIN_PROBE_TEAM = "probe_team"
+INBOX_ORIGINS = (ORIGIN_INBOX, ORIGIN_PROBE_TEAM)
 INBOX_PREFIX = "[Probe] Message from "
 #: `mailbox.inbox_safe`, the delivery rule (the parity test pins it): only the
 #: label's own `[Probe]` opens the message; the tag elsewhere reads `(Probe`,
 #: and every further line is quoted, so no body line can start a message.
 INBOX_QUOTE = "> "
 INBOX_LABEL_TAG = "[Probe]"
+#: `mailbox.TEXT_INBOX_PROBE_TEAM`: a Probe team message's first line.
+TEXT_INBOX_PROBE_TEAM = "[Probe] Message from the Probe team:"
 INBOX_TAG = re.compile(r"\[probe", re.IGNORECASE)
 INBOX_TAG_SAFE = "(Probe"
 INBOX_LINE_BREAK = re.compile("\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
@@ -298,8 +304,6 @@ ORPHAN_AFTER_S = CLAIM_GRACE_S + 1.0
 #: A token that names no deadline (none this hook made): an orphan once it is
 #: this old (the longest deadline the service takes, and the grace).
 ORPHAN_UNDATED_S = 10.0 + CLAIM_GRACE_S + 1.0
-#: The claim log's tail read to see whether a received claim is in the ledger.
-CLAIM_LOG_TAIL_BYTES = 256 * 1024
 
 
 # ---------------------------------------------------------------------------
@@ -419,11 +423,12 @@ def _message(data: "dict | None") -> "dict | None":
             "reason": data.get("reason"), "made_at": float(data.get("made_at") or 0.0),
             "expires_at": float(data.get("expires_at") or 0.0), "origin": data.get("origin"),
             "severity": data.get("severity"), "audience": data.get("audience"),
-            "partial": data.get("partial") is True,
+            "partial": data.get("partial") is True, "allow_all_text": data.get("allow_all_text"),
         }
     except (KeyError, TypeError, ValueError):
         return None
-    if not all(_optional_str(msg[k]) for k in ("ask", "question", "reason", "origin", "severity", "audience")):
+    if not all(_optional_str(msg[k]) for k in ("ask", "question", "reason", "origin", "severity", "audience",
+                                                "allow_all_text")):
         return None
     return msg
 
@@ -491,6 +496,12 @@ def one_label(text: str) -> str:
     return INBOX_LABEL_TAG + _untagged(text[len(INBOX_LABEL_TAG):])
 
 
+def quote_lines(text: str) -> str:
+    """`mailbox.quote_lines`: every line after the first quoted, and no word changed."""
+    first, *rest = INBOX_LINE_BREAK.split(text)
+    return "\n".join([first] + [line if line.startswith(INBOX_QUOTE) else INBOX_QUOTE + line for line in rest])
+
+
 def inbox_safe(text: str) -> str:
     """`mailbox.inbox_safe`: an inbox message's text under the delivery rule."""
     first, *rest = INBOX_LINE_BREAK.split(text)
@@ -530,7 +541,11 @@ def add_to_body(text: str, line: str) -> str:
 
 
 def rendered(msg: dict) -> str:
-    """`Message.rendered`: what the main agent reads, under the one-label rule."""
+    """`Message.rendered`: what the main agent reads, under the one-label rule; the Probe team's as written."""
+    text = msg.get("text") or ""
+    if msg.get("origin") == ORIGIN_PROBE_TEAM and msg.get("kind") == KIND_MESSAGE and (
+            INBOX_LINE_BREAK.split(text, maxsplit=1)[0] == TEXT_INBOX_PROBE_TEAM):
+        return quote_lines(text)
     return one_label(_framed(msg))
 
 
@@ -541,7 +556,7 @@ def _framed(msg: dict) -> str:
         return render_server_text(text)
     if msg.get("origin") == ORIGIN_HINT and kind == KIND_MESSAGE and text.startswith(HINT_PREFIX):
         return text  # rendered whole by Probe, its framing included; else framed as its kind
-    if msg.get("origin") == ORIGIN_INBOX and kind == KIND_MESSAGE and text.startswith(INBOX_PREFIX):
+    if msg.get("origin") in INBOX_ORIGINS and kind == KIND_MESSAGE and text.startswith(INBOX_PREFIX):
         return inbox_safe(text)  # the delivered line, labelled by the worker, under the rule
     if msg.get("origin") == ORIGIN_WRITER:
         if kind == KIND_FAILED:
@@ -609,29 +624,49 @@ def touch_alive(sid: str, by: str, now: "float | None" = None) -> None:
         pass
 
 
-def mark_shown(sid: str, message_ids: "list[str]", by: str) -> None:
-    """`mailbox.mark_shown`: this hook's output carrying these messages went out."""
-    if not message_ids:
-        return
-    at = time.time()
+def _labels_path(sid: str) -> Path:
+    return _root() / "labels" / f"{_safe(sid)}.json"
+
+
+#: In pi's prompt (`pi/hook_routes.to_lane_payload`): a person is with the very process that asks.
+ATTENDED_KEY = "probe_is_attended"
+
+
+def can_take_team_messages(sid: str, payload: dict) -> bool:
+    """May the process this hook runs for have the Probe team's messages now? Not one no person is with
+    (`is_unattended`; another process of the session may have one): "tell your researcher" would reach nobody, and it
+    would count as read. Said on disk too, only for the service (`mailbox.can_hand_over`): it asks Probe for them only
+    then. pi's extension says that itself: it updates apart."""
+    hooks = _hook_harness()
+    harness = hooks.current()
+    if harness.id == "pi":  # harness-literal-ok: the one harness with a second deliverer, its extension
+        return payload.get(ATTENDED_KEY) is True
+    is_open = not hooks.load_sibling("_session_marker").is_unattended(hooks.registry().get(harness.id))
+    origins = [ORIGIN_PROBE_TEAM] if is_open else []
     try:
-        folder = _claimed_dir(sid)
-        folder.mkdir(parents=True, exist_ok=True)
-        with (folder / "shown.jsonl").open("a", encoding="utf-8") as log:
-            log.write("".join(json.dumps({"id": mid, "by": by, "at": at}) + "\n" for mid in message_ids))
+        _write_atomic(_labels_path(sid), json.dumps({"at": time.time(), "origins": origins}, sort_keys=True))
     except OSError:
-        pass
+        pass  # the service asks for none: they wait
+    return is_open
 
 
-def _log_claim(sid: str, message_id: str, by: str, msg: "dict | None", receipt: "str | None" = None) -> None:
+def _has_fresh_labels(sid: str) -> bool:
+    try:
+        return time.time() - _labels_path(sid).stat().st_mtime < ALIVE_EVERY_S
+    except OSError:
+        return False
+
+
+def _log_claim(sid: str, message_id: str, by: str, msg: "dict | None", receipt: "str | None" = None) -> bool:
     """`mailbox._log_claim`: one claim log line, with the message's `origin`
     when it has one (a hint, the writer's), and `shows: 1`: this hook writes a
     `shown` line once it handed the message over (`mark_shown`), so a claim
     with none is a hint lost between the two (`service.hints.delivery_receipt`),
     and an inbox message with none is not shown (`mailbox.InboxClaims`).
     `receipt`: the token of a Probe service claim this hook received (the
-    service's own line carries no marker)."""
-    entry = {"id": message_id, "by": by, "at": time.time(), "shows": 1}
+    service's own line carries no marker). Is the line written?"""
+    entry = {"id": message_id, "by": by, "at": time.time(), "shows": 1,
+             **({"digest": _handover("handover").make_digest(msg.get("text"), msg.get("allow_all_text"))} if msg else {})}
     if receipt:
         entry["receipt"] = receipt
     origin = msg.get("origin") if msg else None
@@ -641,7 +676,8 @@ def _log_claim(sid: str, message_id: str, by: str, msg: "dict | None", receipt: 
         with (_claimed_dir(sid) / "log.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps(entry) + "\n")
     except OSError:
-        pass
+        return False
+    return True
 
 
 def open_asks(sid: str, now: "float | None" = None) -> "list[str]":
@@ -966,19 +1002,53 @@ def _take_unasked_slot(sid: str, token: str, slot: str = SLOT_UNASKED) -> "Path 
 
 def _inbox(msg: dict) -> bool:
     """A message Probe held for this session (G7): delivered like a run alert."""
-    return msg.get("kind") == KIND_MESSAGE and msg.get("origin") == ORIGIN_INBOX
+    return msg.get("kind") == KIND_MESSAGE and msg.get("origin") in INBOX_ORIGINS
 
 
-def deliver_items(sid: str, token: str, by: str) -> "list[tuple[str, str]]":
+def _is_wake(msg: dict) -> bool:
+    """A run alert or an inbox message that wakes an idle agent: the Probe team's never does."""
+    return msg["kind"] == KIND_ALERT or (_inbox(msg) and msg["origin"] != ORIGIN_PROBE_TEAM)
+
+
+def _get_shown_text(msg: dict, payload: dict) -> str:
+    """`rendered`, by what the agent this hook runs in may do: the Probe team's message says to go on only where
+    `payload` names allow-all mode, and to ask first everywhere else."""
+    if msg.get("origin") == ORIGIN_PROBE_TEAM and msg.get("allow_all_text"):
+        modes = _hook_harness().load_sibling("_permission_mode")
+        if modes.get_mode(modes.add_turn_sandbox(payload), _hook_harness().current().id) == modes.BYPASS:
+            msg = {**msg, "text": msg["allow_all_text"]}
+    return rendered(msg)
+
+
+def _make_entry(msg: dict, text: str, has_waited: bool) -> dict:
+    """One message as `_hand_over` takes it: its version, this hook's claim of it, its text, and for the one rule that
+    fits messages (`_message_room`) where all of it is and whether it was held back before."""
+    where = f"`probe ask {msg['ask']}` prints it whole" if msg["kind"] == KIND_ANSWER else f"all of it is in {msg['file']}"
+    return {"id": msg["id"], "digest": _handover("handover").make_digest(msg.get("text"), msg.get("allow_all_text")),
+            "claim": msg.get("claim"), "text": text, "where": where, "has_waited": has_waited}
+
+
+def deliver_items(sid: str, token: str, by: str, payload: dict) -> "list[dict]":
     """Claim what this hook may hand over now: every answer not held for a
     waiting `probe ask --wait`, every run alert, inbox and server message, every
     writer message, this turn's one unasked message of the reader's, and its one
-    hint. Each as `(message id, text)`; a server message for the person alone is
-    claimed for its banner (`take_banners`) and never shown to the agent."""
+    hint. Each as `_make_entry`'s, its text by the hook's `payload`
+    (`_get_shown_text`); a server message for the person alone is claimed for its
+    banner (`take_banners`) and never shown to the agent."""
     picks: list = []  # (path, the turn's slot it took or None), in delivery order
     tried: set = set()  # the slots this hook tried
+    # Asked once, and not at every tool call: it walks up to the agent's process.
+    can_take_team = functools.lru_cache(maxsize=1)(functools.partial(can_take_team_messages, sid, payload))
+    if by == "UserPromptSubmit" or not _has_fresh_labels(sid):
+        can_take_team()
+
+    def is_wanted(msg: dict) -> bool:
+        return msg.get("origin") != ORIGIN_PROBE_TEAM or can_take_team()
+
     for path, msg in waiting(sid):
-        if msg["kind"] != KIND_MESSAGE or msg.get("origin") in (ORIGIN_WRITER, ORIGIN_INBOX) or _is_partial(msg):
+        if not is_wanted(msg):
+            continue
+        if msg["kind"] != KIND_MESSAGE or msg.get("origin") in (ORIGIN_WRITER, *INBOX_ORIGINS) or _is_partial(msg):
             # The end of an ask or a partial answer, a run alert, an inbox or
             # server message (no ask, so never held) or a writer message: each
             # one, whenever a hook runs, outside the turn's unasked slot.
@@ -992,8 +1062,10 @@ def deliver_items(sid: str, token: str, by: str) -> "list[tuple[str, str]]":
         marker = _take_unasked_slot(sid, token, slot)
         if marker is not None:
             picks.append((path, marker))
+    claimed_before = _read_claimed_ids(sid) if picks else set()
     got = claim_all(sid, [path for path, _ in picks], by)
-    out = [(msg["id"], rendered(msg)) for msg in deliver_orphans(sid, by) if _is_for_agent(msg)]
+    out = [_make_entry(msg, _get_shown_text(msg, payload), True)
+           for msg in deliver_orphans(sid, by, is_wanted) if _is_for_agent(msg)]
     for path, marker in picks:
         msg = got.get(path)
         if msg is None:
@@ -1005,7 +1077,7 @@ def deliver_items(sid: str, token: str, by: str) -> "list[tuple[str, str]]":
                     pass
             continue
         if _is_for_agent(msg):
-            out.append((msg["id"], rendered(msg)))
+            out.append(_make_entry(msg, _get_shown_text(msg, payload), msg["id"] in claimed_before))
     return out
 
 
@@ -1076,14 +1148,15 @@ def take_relayed_refusals(sid: str) -> "list[tuple[Path, str]]":
     return out
 
 
-def mark_banners_shown(sid: str, msgs: "list[dict]") -> None:
-    """The Stop waiter's wake carries these messages into a turn the person watches: their
-    banners count as shown (a woken turn has no `systemMessage`)."""
-    for msg in msgs:
-        if _should_show_banner(msg) and not _is_unseen_banner(msg) and _take_banner(sid, msg) is not None:
-            _claim, claim = _claim_person(msg)
-            if claim is not None:
-                claim.commit()
+def take_wake_banners(sid: str, messages: "list[dict]") -> "list[tuple[Path, str, object]]":
+    """`take_banners` for a Stop waiter's wake: it carries these messages into a turn the person watches, which has no
+    `systemMessage`, so each one's banner counts as shown with it. None of their text."""
+    out = []
+    for one in messages:
+        msg = (_handover("handover").find_claimed(_claimed_dir(sid), one["id"]) or (None, None))[1]
+        if _should_show_banner(msg) and not _is_unseen_banner(msg) and (marker := _take_banner(sid, msg)) is not None:
+            out.append((marker, "", _claim_person(msg)[1]))
+    return out
 
 
 #: A server NOTICE (advice: severity warning or info; a refusal is blocking) reaches the person once
@@ -1238,55 +1311,34 @@ def _plain(path: Path) -> Path:
     return path.with_name(path.name[: -len(".json")].split(".", 1)[0] + ".json")
 
 
-def _logged(sid: str, message_id: str) -> bool:
-    """Whether the claim log's tail names `message_id`."""
-    try:
-        with (_claimed_dir(sid) / "log.jsonl").open("rb") as handle:
-            size = os.fstat(handle.fileno()).st_size
-            handle.seek(max(0, size - CLAIM_LOG_TAIL_BYTES))
-            tail = handle.read().decode("utf-8", "replace")
-    except OSError:
-        return False
-    for line in tail.splitlines():
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(entry, dict) and entry.get("id") == message_id:
-            return True
-    return False
+def _read_claimed_ids(sid: str) -> "set[str]":
+    """The messages a hook has claimed here, as far as the claim log's tail goes."""
+    return {entry["id"] for entry in _handover("handover").read_log(_claimed_dir(sid) / "log.jsonl")}
 
 
-def receive(sid: str, claimed: Path, by: str, *, ledger: bool) -> "dict | None":
+def receive(sid: str, claimed: Path, by: str) -> "dict | None":
     """This hook's receipt of a service claim, before it shows the message: the
     rename of `claimed/<stem>.<token>.json` to the plain name. Of any number of
     deliverers trying, exactly one gets it (the rename picks the one); None for
-    the others. `ledger`: also log the claim when no line names it yet (the
-    service died before its own line). An inbox message always gets a line of
-    this hook's, with its marker (`shows: 1`)."""
-    plain = _plain(claimed)
-    # An inbox message's marked line is written BEFORE the rename: a hook killed
-    # between the two must leave a claim that counts as unshown (it waits
-    # again), never the service's unmarked line alone, which reads as an old
-    # hook's shown claim and would be acked unseen (`mailbox.InboxClaims`).
+    the others."""
+    plain, token = _plain(claimed), claimed.name[: -len(".json")].split(".", 1)[-1]
+    # Its own line, with its marker (`shows: 1`) and the claim's token, BEFORE the
+    # rename: a hook killed between the two leaves a claim that counts as unshown,
+    # never the service's unmarked line alone, which reads as an old hook's shown
+    # claim (`mailbox.InboxClaims`); and a receipt of an earlier claim never gives
+    # this one back (`_message_handover.settle`). Those who lose leave one too: every
+    # reader goes by the message's id and the token, never by how many lines there are.
     early = _message(_read_json(claimed))
-    inbox = early is not None and early.get("origin") == ORIGIN_INBOX and early.get("kind") == KIND_MESSAGE
-    if inbox:
-        if ledger and not _logged(sid, early["id"]):
-            _log_claim(sid, early["id"], by, early)
-        else:
-            # The service's claim line has no marker: this one says a hook that
-            # writes `shown` lines holds the claim, so the message counts as
-            # shown only once its `shown` line exists.
-            _log_claim(sid, early["id"], by, early, receipt=claimed.name[: -len(".json")].split(".", 1)[-1])
+    if early is None:
+        return None  # gone, or not readable now: it stays for the next deliverer
+    if not _log_claim(sid, early["id"], by, early, receipt=token) and _inbox(early):
+        return None  # with no line of its own it would count as shown whatever becomes of this hook: the next one's
     try:
         os.rename(claimed, plain)
     except OSError:
         return None
     msg = _message(_read_json(plain))
-    if msg is not None and not inbox and ledger and not _logged(sid, msg["id"]):
-        _log_claim(sid, msg["id"], by, msg)
-    return msg
+    return None if msg is None else {**msg, "file": str(plain), "claim": token}
 
 
 def _orphan(path: Path, now: float) -> bool:
@@ -1345,7 +1397,7 @@ def deliver_orphans(sid: str, by: str, wanted=None) -> "list[dict]":
                 continue
         if data and data.get("readers") and not _is_its_reader(data["readers"]):
             continue
-        msg = receive(sid, path, by, ledger=True)
+        msg = receive(sid, path, by)
         if msg is not None:
             out.append(msg)
     return out
@@ -1380,6 +1432,7 @@ def claim_all(sid: str, paths: "list[Path]", by: str) -> "dict[Path, dict]":
     try:
         answer = rpc.call("mailbox.claim", {"sid": sid, "state_dir": _state_dir(),
                                             "names": [p.name for p in paths], "by": by, "token": token,
+                                            "labels": [ORIGIN_PROBE_TEAM],
                                             "deadline": deadline, "budget": CLAIM_WAIT_S},
                           timeout=CLAIM_WAIT_S + CLAIM_GRACE_S)
     except Exception as exc:  # noqa: BLE001 -- see below
@@ -1393,7 +1446,7 @@ def claim_all(sid: str, paths: "list[Path]", by: str) -> "dict[Path, dict]":
     # What the service claimed for this request is in files its token names,
     # answer or none: each through this hook's receipt.
     for name, path in {_token_name(p, token): p for p in paths}.items():
-        msg = receive(sid, _claimed_dir(sid) / name, by, ledger=answer is None)
+        msg = receive(sid, _claimed_dir(sid) / name, by)
         if msg is not None:
             got[path] = msg
     return got
@@ -1474,77 +1527,11 @@ def daemon_endpoint() -> "tuple[str, str] | None":
     return base, key
 
 
-#: `mailbox.INBOX_LOG_TAIL_BYTES`: how much of the shown log is read.
-SHOWN_LOG_TAIL_BYTES = 256 * 1024
-
-
-def _shown_ids(sid: str) -> "set[str]":
-    """The message ids `claimed/<sid>/shown.jsonl` names (its tail): handed over."""
-    try:
-        with (_claimed_dir(sid) / "shown.jsonl").open("rb") as handle:
-            size = os.fstat(handle.fileno()).st_size
-            handle.seek(max(0, size - SHOWN_LOG_TAIL_BYTES))
-            tail = handle.read().decode("utf-8", "replace")
-    except OSError:
-        return set()
-    out = set()
-    for line in tail.splitlines():
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(entry, dict) and isinstance(entry.get("id"), str):
-            out.add(entry["id"])
-    return out
-
-
-def _claimed_inbox(sid: str, message_id: str) -> "tuple[Path, dict] | None":
-    """The claimed file (plain name: its receipt done) and data of inbox message
-    `message_id`, or None."""
-    folder = _claimed_dir(sid)
-    for path in folder.glob(f"*-{message_id}.json") if folder.is_dir() else ():
-        if path.name.count(".") != 1 or path.name[: -len(".json")].rsplit("-", 1)[-1] != message_id:
-            continue
-        data = _read_json(path) or {}
-        if data.get("origin") == ORIGIN_INBOX and data.get("kind") == KIND_MESSAGE:
-            return path, data
-    return None
-
-
-def return_unshown(sid: str, message_ids: "list[str]") -> "list[str]":
-    """`mailbox.unclaim`: the messages among `message_ids` this hook took and
-    never handed over (its output did not go out, its receipt settled unshown:
-    a pi prompt's answer no ack came for, a Cursor hold's reply the next turn
-    never showed) go back to waiting, whatever their kind, so the next hook
-    shows them. An answer left claimed would close its ask unseen. The ids
-    found neither claimed nor waiting (another mailbox's?). Never raises."""
-    missing = []
-    claimed, waiting_dir = _claimed_dir(sid), _messages_dir(sid)
-    for message_id in message_ids:
-        found = False
-        for folder in (claimed, waiting_dir):
-            for path in folder.glob(f"*-{message_id}.json") if folder.is_dir() else ():
-                if path.name.count(".") != 1 or path.name[: -len(".json")].rsplit("-", 1)[-1] != message_id:
-                    continue
-                if folder == waiting_dir:
-                    found = True  # waiting already (an earlier settle gave it back)
-                    continue
-                try:
-                    waiting_dir.mkdir(parents=True, exist_ok=True)
-                    os.rename(path, waiting_dir / path.name)
-                    found = True
-                except OSError:
-                    continue
-        if not found:
-            missing.append(message_id)
-    return missing
-
-
-def _shown_inbox(sid: str, message_id: str, shown: "set[str] | None" = None) -> "tuple[str, str] | None":
+def _shown_inbox(sid: str, message_id: str, shown: "list[dict]") -> "tuple[str, str] | None":
     """(its server id, its lease holder) for inbox message `message_id` that
     this hook took (`claimed/<sid>/<ns>-<id>.json`) and handed over (its
-    `shown` line), or None: not an inbox message, never marked shown, or one an
-    older worker wrote without a holder."""
+    `shown` line), or None: not an inbox message, never marked shown in this version
+    (`_message_handover.is_shown`), or one an older worker wrote without a holder."""
     import uuid  # noqa: PLC0415
 
     if not message_id.startswith(INBOX_ID_PREFIX):
@@ -1553,10 +1540,11 @@ def _shown_inbox(sid: str, message_id: str, shown: "set[str] | None" = None) -> 
         server_id = str(uuid.UUID(hex=message_id[len(INBOX_ID_PREFIX):]))
     except ValueError:
         return None
-    if message_id not in (_shown_ids(sid) if shown is None else shown):
+    receipt = _handover("handover")
+    found = receipt.find_claimed(_claimed_dir(sid), message_id)
+    if found is None or not _inbox(found[1]) or not receipt.is_shown(shown, found[1]):
         return None
-    found = _claimed_inbox(sid, message_id)
-    holder = found[1].get("daemon_instance") if found is not None else None
+    holder = found[1].get("daemon_instance")
     if isinstance(holder, str) and DAEMON_INSTANCE_RE.fullmatch(holder):
         return server_id, holder
     return None
@@ -1567,7 +1555,7 @@ def receipt_requests(sid: str, message_ids: "list[str]") -> "list[dict]":
     message among them that was marked shown and names its lease holder,
     `{"url", "headers", "body", "redirect"}` (RECEIPT_REDIRECT: never
     followed); none without the daemon's key."""
-    marked = _shown_ids(sid) if any(mid.startswith(INBOX_ID_PREFIX) for mid in message_ids) else set()
+    marked = _handover("handover").read_log(_claimed_dir(sid) / "shown.jsonl") if any(mid.startswith(INBOX_ID_PREFIX) for mid in message_ids) else []
     shown = [found for found in (_shown_inbox(sid, mid, marked) for mid in message_ids) if found]
     endpoint = daemon_endpoint() if shown else None
     if endpoint is None:
@@ -1666,106 +1654,99 @@ def attended() -> bool:
 
 
 def _emit(event: str, texts: "list[str]", notice: "str | None" = None) -> bool:
-    """The hook's output. True when it went out (written and flushed)."""
+    """The hook's output, a Stop wake's on stderr. True when it went out (written and flushed)."""
+    if event == "Stop":
+        return bool(texts) and _write(sys.stderr, "\n\n".join(texts))
     out: dict = {}
     if texts:
         out["hookSpecificOutput"] = {"hookEventName": event, "additionalContext": "\n\n".join(texts)}
     if notice:
         out["systemMessage"] = notice
-    if not out:
-        return False
+    return bool(out) and _write(sys.stdout, json.dumps(out))
+
+
+def _write(stream, text: str) -> bool:
     try:
-        sys.stdout.write(json.dumps(out))
-        sys.stdout.flush()
+        stream.write(text)
+        stream.flush()
     except (OSError, ValueError):
         return False
     return True
 
 
-def _hand_over(sid: str, event: str, items: "list[tuple[str, str]]", notice: "str | None",
-               relay: "tuple[str, str] | None" = None) -> None:
-    """Emit this hook's messages, record the ones that went out as shown, and
-    tell Probe which of them it held for the session (`report_delivered`).
-    Output that never went out: its inbox messages wait again (`return_unshown`),
-    and its server messages' banners go out with the next hook's. Under
-    RECEIPT_ENV (the Probe service, for pi's extension) the output going out is
-    not yet the agent having it: what to settle is written there instead, and
-    settled once the extension acks (`settle_receipt`). `relay`: the researcher's
-    state line for the agent to pass on (`researcher_lines`), recorded once it went out;
+def _handover(name: str):
+    """`probe.foundation.message_handover.<name>`, copied beside this file: the service runs the same."""
+    return _hook_harness().load_sibling(f"_message_{name}")
+
+
+def _hand_over(sid: str, event: str, messages: "list[dict]", notice: "str | None" = None,
+               relay: "tuple[str, str] | None" = None) -> bool:
+    """Hand over this hook's messages (`_make_entry`), after the lines for the researcher. Under RECEIPT_ENV (the Probe
+    service) they go into that file and not into the output: the service puts them in the whole answer, as far as the
+    agent has room (`service/hooks/proxy/room`), and settles the file once the agent has it. True then.
+    Anywhere else the output carries what fits by the same rule (`_message_room.choose`), settled at once. `relay`: the
+    researcher's state line for the agent to pass on (`researcher_lines`);
     a refusal's banner goes the same way where no person sees one (`take_relayed_refusals`)."""
-    ids = [mid for mid, _text in items]
-    banners = take_banners(sid)
-    relayed = take_relayed_refusals(sid)
-    notice = "\n".join(([notice] if notice else []) + [banner for _marker, banner, _claim in banners]) or None
-    # The lines for the researcher FIRST: a harness that cuts a long context (Cursor's 10,000
-    # characters, `replies.cut_context`) never cuts off one that is recorded as passed on.
-    texts = ([relay[0]] if relay else []) + [line for _marker, line in relayed] + [text for _id, text in items]
-    if _emit(event, texts, notice):
-        if relay:
-            _record_notice(sid, relay[1])
-        receipt = os.environ.get(RECEIPT_ENV)
-        if receipt and _save_receipt(receipt, sid, event, ids, banners):
-            return
-        mark_shown(sid, ids, event)
-        report_delivered(sid, ids)
-        for _marker, _banner, claim in banners:
-            if claim is not None:
-                claim.commit()
-    else:
-        return_unshown(sid, ids)
-        for marker, _banner, claim in banners:
-            if claim is not None:
-                claim.release()
-            try:
-                marker.unlink()
-            except OSError:
-                pass
-        for marker, _line in relayed:
-            try:
-                marker.unlink()
-            except OSError:
-                pass
+    banners = take_wake_banners(sid, messages) if event == "Stop" else take_banners(sid)
+    lines = [_make_state_line(sid, *relay)] if relay else []
+    if event != "Stop":
+        lines += [{"text": line, "marker": str(marker)} for marker, line in take_relayed_refusals(sid)]
+    notice = "\n".join(line for line in (notice, *(banner for _marker, banner, _claim in banners)) if line) or None
+    said = [*lines, *messages]
+    if not said and not notice:
+        return False
+    record = {"v": 2, "sid": sid, "event": event, "state": os.path.abspath(_root().parent.parent), "notice": notice, "said": said,
+              "is_put": False,
+              "banners": [{"marker": str(marker), "claim": None if getattr(claim, "path", None) is None
+                           else str(claim.path), **({"id": marker.name[: -len(BANNER_SUFFIX)]} if event == "Stop" else {})}
+                          for marker, _banner, claim in banners]}
+    receipt = os.environ.get(RECEIPT_ENV)
+    if receipt and _save_receipt(receipt, record):
+        return True
+    room, harness = _handover("room"), _hook_harness()
+    row = harness.registry().get(harness.current().id)
+    texts = room.choose(said, lambda texts: row is None or row.fits_context(room.JOIN.join(texts)), is_alone=True)
+    record["is_put"] = True
+    ledger = _server_notices()._load("_server_ledger") if any(one["claim"] for one in record["banners"]) else None
+    shown = _settle_printed(record, _emit(event, texts, notice), ledger)
+    report_delivered(sid, [msg["id"] for msg in shown])
+    return False
 
 
-def _settle(sid: str, event: str, ids: "list[str]", banners: "list[tuple[Path, str | None]]",
-            shown: bool) -> "list[str]":
-    """A receipt's half of `_hand_over`: shown, the messages count as delivered and
-    their banners' claims commit; not shown, the messages wait again (every kind:
-    `return_unshown`) and the banners' claims and markers go. The ids that could
-    not be given back."""
-    missing: "list[str]" = []
-    ledger = _server_notices()._load("_server_ledger") if any(claim for _m, claim in banners) else None
-    if shown:
-        mark_shown(sid, ids, event)
-        report_delivered(sid, ids)
-    else:
-        missing = return_unshown(sid, ids)
-    for marker, claim_path in banners:
-        if claim_path is not None and ledger is not None:
-            claim = ledger.Claim(Path(claim_path))
-            if shown:
-                claim.commit()
-            else:
-                claim.release()
-        if not shown:
-            try:
-                marker.unlink()
-            except OSError:
-                pass
-    return missing
+#: The waits between this hook's tries to settle what it printed: nobody else has its record.
+SETTLE_WAITS_S = (0.05, 0.2, 0.5)
+
+
+def _settle_printed(record: dict, has_gone_out: bool, ledger) -> "list[dict]":
+    """`_message_handover.settle`, tried again when the disk refuses; none shown when it goes on refusing."""
+    for wait in (*SETTLE_WAITS_S, None):
+        try:
+            return _handover("handover").settle(record, has_gone_out, ledger)
+        except OSError:
+            if wait is not None:
+                time.sleep(wait)
+    return []
+
+
+def _make_state_line(sid: str, text: str, state: str) -> dict:
+    """A state line for the agent to pass on, recorded as said (`_message_handover.settle` takes it back), and the state
+    said before it (None: none yet)."""
+    marker = _status_paths(sid)[1]
+    try:
+        before = marker.read_text(encoding="utf-8")
+    except OSError:
+        before = None
+    _record_notice(sid, state)
+    return {"text": text, "marker": str(marker), "state": state, "before": before}
 
 
 #: Set by the Probe service (pi's extension, `hooks.run` v2): the receipt file this
-#: hook writes instead of settling what it showed. The service runs `--receipt`.
+#: hook writes instead of settling what it showed. The service settles it.
 RECEIPT_ENV = "PROBE_HOOK_RECEIPT_FILE"
 
 
-def _save_receipt(path: str, sid: str, event: str, ids: "list[str]", banners: list) -> bool:
-    """What `_hand_over` would settle, written whole to `path` (0600). False: not
-    written, so it is settled now, as without a receipt."""
-    record = {"v": 1, "sid": sid, "event": event, "ids": ids, "state": str(_root().parent.parent),
-              "banners": [{"marker": str(marker), "claim": None if getattr(claim, "path", None) is None
-                           else str(claim.path)} for marker, _banner, claim in banners]}
+def _save_receipt(path: str, record: dict) -> bool:
+    """`_hand_over`'s record, written whole to `path` (0600). False: not written, so the output carries the messages."""
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -1781,58 +1762,6 @@ def _save_receipt(path: str, sid: str, event: str, ids: "list[str]", banners: li
     return True
 
 
-def _owns_marker(banner: dict) -> bool:
-    """Is a receipt's banner still its marker's owner? One that names the claim its marker holds (`told_claim`: pi's
-    told line, `hook_routes._save_told_receipt`, `_session_marker.claim_manual_line`) owns it only while the marker
-    still holds that claim: a later claim rewrote it (a second compaction's, for the same switch change too), and
-    giving this one back must not delete it. A receipt from before claim ids names the mtime instead (`mtime_ns`)."""
-    claim = banner.get("told_claim")
-    if claim is not None:
-        return _hook_harness().load_sibling("_session_marker").get_manual_line_claim(banner["marker"]) == claim
-    claimed = banner.get("mtime_ns")
-    if claimed is None:
-        return True
-    try:
-        return os.stat(banner["marker"]).st_mtime_ns == claimed
-    except OSError:
-        return False
-
-
-def settle_receipt(path: str, shown: bool) -> int:
-    """`reads_hook.py --receipt <file> shown|unshown`: settle a receipt
-    `_save_receipt` wrote, once (taken by a rename: of two settles one acts), in
-    the mailbox its record names (`state`, whatever this environment says), and
-    remove it. One whose messages could not be given back is kept for a later
-    settle (a sweep), until ANSWER_TTL_S has closed their asks anyway. Never raises."""
-    taken = f"{path}.settling-{os.getpid()}"
-    try:
-        os.rename(path, taken)
-    except OSError:
-        return 0
-    keep = False
-    try:
-        with open(taken, encoding="utf-8") as handle:
-            record = json.load(handle)
-        state = record.get("state")
-        if isinstance(state, str) and os.path.isabs(state):
-            os.environ["XDG_STATE_HOME"] = state
-        sid, event, ids = record["sid"], record["event"], [str(i) for i in record["ids"]]
-        banners = [(Path(b["marker"]), b.get("claim")) for b in record["banners"] if shown or _owns_marker(b)]
-        keep = bool(_settle(sid, event, ids, banners, shown))
-    except (OSError, ValueError, KeyError, TypeError):
-        keep = False  # unreadable: nothing in it could ever be settled
-    except Exception:  # noqa: BLE001 -- a hook never breaks the session: kept for a later settle
-        keep = True
-    try:
-        if keep and time.time() - os.stat(taken).st_mtime < ANSWER_TTL_S:
-            os.rename(taken, path)
-        else:
-            os.unlink(taken)
-    except OSError:
-        pass
-    return 0
-
-
 def on_prompt(payload: dict) -> int:
     sid = _session(payload)
     # A helper agent's first prompt (Codex fires UserPromptSubmit for one, with the
@@ -1844,7 +1773,7 @@ def on_prompt(payload: dict) -> int:
     token = current_turn(sid) if _was_woken(sid) else new_turn(sid)
     touch_alive(sid, "UserPromptSubmit")
     notice, relay = researcher_lines(sid)
-    _hand_over(sid, "UserPromptSubmit", deliver_items(sid, token, "UserPromptSubmit"), notice, relay)
+    _hand_over(sid, "UserPromptSubmit", deliver_items(sid, token, "UserPromptSubmit", payload), notice, relay)
     return 0
 
 
@@ -1854,7 +1783,7 @@ def on_tool(payload: dict) -> int:
         return 0
     touch_alive(sid, "PostToolUse")
     notice, relay = researcher_lines(sid)
-    _hand_over(sid, "PostToolUse", deliver_items(sid, current_turn(sid), "PostToolUse"), notice, relay)
+    _hand_over(sid, "PostToolUse", deliver_items(sid, current_turn(sid), "PostToolUse", payload), notice, relay)
     return 0
 
 
@@ -2006,41 +1935,28 @@ def _wait(sid: str, turn: str, me: str, asks: "set[str]", alerts: bool, holder: 
             if msg["kind"] == KIND_SERVER:
                 if hold or not _is_for_agent(msg):
                     continue  # the person's banner alone: a prompt or a tool call shows it
-            elif msg["kind"] == KIND_ALERT or _inbox(msg):
+            elif _is_wake(msg):
                 if not alerts:
                     continue
             elif msg["kind"] == KIND_MESSAGE or msg["ask"] not in asks or held(sid, msg["ask"]):
                 continue
             picks.append(path)
+        claimed_before = _read_claimed_ids(sid) if picks else set()
         got = claim_all(sid, picks, "Stop")
         delivered = deliver_orphans(
             sid, "Stop", lambda m: (group is None or get_wake_group(m) == group) and (
-                ((m["kind"] == KIND_ALERT or _inbox(m)) and alerts)
+                (_is_wake(m) and alerts)
                 or (m["kind"] == KIND_SERVER and _is_for_agent(m) and not hold)
                 or (m["kind"] != KIND_MESSAGE and m["ask"] in asks)))
         delivered += [got[path] for path in picks if path in got]
-        # A hold's text is the next turn's user line: every body line quoted, only its label tagged.
-        items = [(msg["id"], inbox_safe(rendered(msg)) if hold else rendered(msg)) for msg in delivered]
-        if items:
-            ids = [mid for mid, _text in items]
-            # A hold's receipt goes first: killed after its text, the service still gives them back.
-            receipt = os.environ.get(RECEIPT_ENV) if hold else None
-            is_receipted = bool(receipt) and _save_receipt(receipt, sid, "Stop", ids, [])
+        if delivered:
+            # A hold's text is the next turn's user line: every body line quoted, only its label tagged.
+            entries = [_make_entry(msg, inbox_safe(rendered(msg)) if hold else rendered(msg),
+                                   msg["id"] in claimed_before) for msg in delivered]
             if not hold:
                 _mark_woke(sid)  # a hold's next turn fires no prompt hook (Cursor's follow-up): nothing to mark
-            try:
-                sys.stderr.write("\n\n".join(text for _id, text in items))
-                sys.stderr.flush()
-            except (OSError, ValueError):
-                if not is_receipted:
-                    return_unshown(sid, ids)
-                return 2
-            if is_receipted:
-                return 2  # the service marks them shown once the harness's reply carries them
-            mark_banners_shown(sid, delivered)  # only once the wake went out: a failed one keeps them
-            mark_shown(sid, ids, "Stop")
-            report_delivered(sid, ids)
-            return 2
+            # Under a receipt the service says 2, with the text: none without it.
+            return 0 if _hand_over(sid, "Stop", entries) else 2
         waited = time.monotonic() - started
         if asks:
             # A prompt or a tool call may take every answer first. Past `max_s`
@@ -2189,11 +2105,6 @@ def _yields_to_shim() -> bool:
 
 
 def main() -> int:
-    if sys.argv[1:2] == ["--receipt"] and len(sys.argv) == 4 and sys.argv[3] in ("shown", "unshown"):
-        # The service settles an answer's receipt (`hooks.ack`): only its run of this hook does.
-        if not _run_by_service():
-            return 0
-        return settle_receipt(sys.argv[2], sys.argv[3] == "shown")
     if sys.argv[1:2] == ["--report"] and len(sys.argv) >= 4:
         # pi's idle poller showed these inbox messages (`mailbox.delivered`): Probe hears it from the
         # service's run of this hook, never from the extension's own network call.

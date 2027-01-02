@@ -83,6 +83,7 @@
       "statusline": "claude-settings",
       "reasoning_setting": "settings-json",
       "hook_output": "claude-json",
+      "hook_context_max": {"count": 10000, "unit": "utf-16"},
       "session_id_prefix": null,
       "process_title": null,
       "app_paths": {
@@ -176,6 +177,7 @@
       "statusline": null,
       "reasoning_setting": "config-toml",
       "hook_output": "claude-json",
+      "hook_context_max": {"count": 9000, "unit": "utf-8"},
       "session_id_prefix": null,
       "process_title": null,
       "app_paths": {
@@ -256,6 +258,7 @@
       "statusline": null,
       "reasoning_setting": null,
       "hook_output": "claude-json",
+      "hook_context_max": null,
       "session_id_prefix": null,
       "process_title": null
     },
@@ -341,6 +344,7 @@
       "statusline": "kimi-tui-toml",
       "reasoning_setting": null,
       "hook_output": "message-json",
+      "hook_context_max": null,
       "session_id_prefix": "session_",
       "process_title": "kimi-code"
     },
@@ -422,6 +426,7 @@
       "statusline": "cursor-cli-config",
       "reasoning_setting": null,
       "hook_output": "cursor-json",
+      "hook_context_max": {"count": 10000, "unit": "utf-16"},
       "session_id_prefix": null,
       "process_title": null,
       "hook_payload_marker": "cursor_version"
@@ -507,6 +512,7 @@
       "statusline": "antigravity-cli-settings",
       "reasoning_setting": null,
       "hook_output": "antigravity-json",
+      "hook_context_max": null,
       "session_id_prefix": null,
       "process_title": null,
       "hook_payload_marker": "artifactDirectoryPath"

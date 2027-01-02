@@ -146,27 +146,8 @@ def _harness() -> str:
     return _hook_harness().current().id
 
 
-FULL_ACCESS = "danger-full-access"
-
-
-def _sandbox(policy: object) -> "str | None":
-    if isinstance(policy, dict):
-        policy = policy.get("type") or policy.get("mode")
-    return policy if isinstance(policy, str) else None
-
-
 def _mode(payload: dict) -> "str | None":
-    mode = payload.get("permission_mode")
-    policy = payload.get("approval_policy")
-    if not (isinstance(mode, str) and mode) and not (isinstance(policy, str) and policy):
-        return None
-    if _harness() == "codex":
-        # "never" alone is not bypass: inside a sandbox Codex still stops what it
-        # would have asked about. Only a payload that NAMES full access is bypass.
-        full = _sandbox(payload.get("sandbox_policy") or payload.get("sandbox")) == FULL_ACCESS
-        wants = policy == "never" or mode == "bypassPermissions"
-        return "bypass" if wants and full else "default"
-    return "bypass" if mode == "bypassPermissions" else "default"
+    return _hook_harness().load_sibling("_permission_mode").get_mode(payload, _harness())
 
 
 def _record_mode(payload: dict) -> None:

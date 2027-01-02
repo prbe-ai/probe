@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   DAEMON_START_GRACE_S, INBOX_PREFIX, KIND_ALERT, Mailbox, MSG_BACK_TO_NORMAL, MSG_READER_FAILING, ORIGIN_HINT,
-  ORIGIN_INBOX, SLOT_HINT, SLOT_UNASKED, inboxSafe, oneLabel, rendered,
+  ORIGIN_INBOX, ORIGIN_PROBE_TEAM, SLOT_HINT, SLOT_UNASKED, inboxSafe, oneLabel, rendered,
 } from "../src/core/reads.js";
 import { serviceLockFile } from "../src/core/hosted.js";
 
@@ -18,6 +18,7 @@ const RULE = JSON.parse(
 ) as {
   render: Array<{ text: string }>;
   safe: Array<{ text: string; safe: string }>;
+  as_written: Array<{ text: string; rendered: string }>;
   label: Array<{
     message: {
       kind: string; text: string; ask: string | null; question: string | null; reason: string | null; origin: string | null;
@@ -388,8 +389,8 @@ describe("the Probe service's hints (plan probe-hints R2)", () => {
 });
 
 describe("messages Probe held for the session (swarm visibility G7)", () => {
-  const PERSON = "[Probe] Message from Richard Wei (dashboard): stop the lr=3e-3 run";
-  const AGENT = '[Probe] Message from Richard Wei\'s agent session "Swarm orchestrator": start the next arm';
+  const PERSON = '[Probe] Message from "Richard Wei" (dashboard): stop the lr=3e-3 run';
+  const AGENT = '[Probe] Message from "Richard Wei"\'s agent session "Swarm orchestrator": start the next arm';
 
   it("delivers every one whenever it polls, idle or not, outside the turn's unasked slot, as it came", () => {
     status("ok");
@@ -410,6 +411,30 @@ describe("messages Probe held for the session (swarm visibility G7)", () => {
     expect(log.filter((e) => e.origin === ORIGIN_INBOX).map((e) => e.id)).toEqual(["s1", "s2"]);
   });
 
+  it("never wakes an idle pi with one from the Probe team, and shows it mid-run beside the turn's unasked slot", () => {
+    status("ok");
+    const token = box.newTurn();
+    const team = "[Probe] Message from the Probe team:\n> > update it\n> Tell your researcher, and ask them first.";
+    publish("m1", "message", { text: "team context" }, 1);
+    publish("s1", "message", { text: team, allow_all_text: "go on", origin: ORIGIN_PROBE_TEAM, keep: true }, 2);
+    expect(box.deliver(token, "pi poller", false, false, true)).toEqual([]);
+    expect(box.deliver(token, "pi poller", true, false, true)).toEqual(["[Probe] relevant info from daemon:\nteam context", team]);
+    expect(box.waiting()).toEqual([]);
+    box.markShown(box.lastClaimed, "pi poller");
+    const shown = readFileSync(join(tmp, "reads", "claimed", SID, "shown.jsonl"), "utf-8").trim().split("\n");
+    expect(shown.map((line) => JSON.parse(line).origin)).toEqual([undefined, ORIGIN_PROBE_TEAM]);
+  });
+
+  it("leaves one from the Probe team to the process a person is with, whichever wrote the labels last", () => {
+    status("ok");
+    publish("s1", "message", { text: "[Probe] Message from the Probe team:\n> > hi", origin: ORIGIN_PROBE_TEAM }, 1);
+    const other = new Mailbox(join(tmp, "reads"), join(tmp, "sessions"), SID);
+    box.sayLabels(true);
+    expect(other.deliver(box.newTurn(), "pi poller", true, false, false)).toEqual([]);
+    other.sayLabels(false);
+    expect(box.deliver(box.newTurn(), "pi poller", true, false, true)).toHaveLength(1);
+  });
+
   it("shows one as it came only when its text is Probe's label", () => {
     const base = { id: "s", ask: null, question: null, reason: null, expiresAt: 0, origin: ORIGIN_INBOX };
     expect(rendered({ ...base, kind: "message", text: PERSON })).toBe(PERSON);
@@ -424,6 +449,11 @@ describe("the inbox delivery rule (review of #3451)", () => {
     expect(RULE.safe.length).toBeGreaterThanOrEqual(12);
     for (const c of RULE.safe) expect(inboxSafe(c.text)).toBe(c.safe);
     for (const c of RULE.render) expect(inboxSafe(c.text)).toBe(c.text);
+  });
+
+  it("shows one from the Probe team as written, each line of it quoted", () => {
+    const base = { id: "s", ask: null, question: null, reason: null, expiresAt: 0, origin: ORIGIN_PROBE_TEAM, kind: "message" };
+    for (const c of RULE.as_written) expect(rendered({ ...base, text: c.text })).toBe(c.rendered);
   });
 
   it("never lets a body line start a message, however the file was written", () => {
@@ -476,6 +506,21 @@ describe("delivery receipts (plan hints-relevance T1)", () => {
     expect(lines.map((l) => [l.id, l.by])).toEqual([["h1", "pi poller"], ["a1", "pi poller"]]);
     expect(box.deliver(box.currentTurn(), "pi poller")).toEqual([]);
     expect(box.lastClaimed).toEqual([]);
+  });
+
+  it("speaks only for the version of a message it took", () => {
+    const text = "[Probe] Message from the Probe team:\n> > the \u00e9 old words";
+    const version = { text, allow_all_text: "go on", origin: ORIGIN_PROBE_TEAM };
+    publish("s1", "message", version);
+    expect(box.deliver(box.newTurn(), "before_agent_start", true, false, true)).toHaveLength(1);
+    rmSync(join(tmp, "reads", "claimed", SID, readdirSync(join(tmp, "reads", "claimed", SID)).find((n) => n.endsWith("-s1.json"))!));
+    publish("s1", "message", { ...version, text: text.replace("old", "new") }); // edited, and taken by another hook
+    expect(new Mailbox(join(tmp, "reads"), join(tmp, "sessions"), SID).deliver("t", "hook", true, false, true)).toHaveLength(1);
+    box.returnUnshown(["s1"]);
+    expect(box.waiting()).toEqual([]);
+    box.markShown(["s1"], "pi poller");
+    const line = JSON.parse(readFileSync(join(tmp, "reads", "claimed", SID, "shown.jsonl"), "utf8"));
+    expect(line).toMatchObject({ id: "s1", digest: "f6352152d3c4a64c", origin: ORIGIN_PROBE_TEAM }); // `mailbox.get_digest`'s
   });
 
   it("beats at most every ALIVE_EVERY_S", () => {
@@ -543,6 +588,19 @@ describe("every claim pi makes of an inbox message carries the marker (review of
     const lines = readFileSync(join(tmp, "reads", "claimed", SID, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     const last = lines.filter((l) => l.id === id).pop();
     for (const [key, value] of Object.entries(RECEIPT.claim_marker)) expect(last[key]).toEqual(value);
+  });
+
+  it("writes its line before the message's file is claimed: a file with no line counts as shown", () => {
+    const id = "s" + RECEIPT.server_id.replace(/-/g, "");
+    publish(id, "message", { text: "[Probe] Message from \"Ada\" (dashboard): ship it", origin: ORIGIN_INBOX, keep: true }, 1);
+    const waiting = join(tmp, "reads", "messages", SID);
+    chmodSync(waiting, 0o500); // as if pi died before the file moved
+    try {
+      expect(box.claim(box.waiting()[0][0], "pi poller")).toBeNull();
+    } finally {
+      chmodSync(waiting, 0o700);
+    }
+    expect(JSON.parse(readFileSync(join(tmp, "reads", "claimed", SID, "log.jsonl"), "utf8"))).toMatchObject({ id, shows: 1 });
   });
 });
 

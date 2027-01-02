@@ -603,7 +603,9 @@ def need_mailbox_claim(params: dict) -> dict:
     """`mailbox.claim`: `{sid, state_dir, deadline}`, `names` (the message
     files to take from `messages/<sid>/`, oldest first), `by` (the deliverer,
     as the claim log records it) and `token` (the request's own, logged beside
-    each claim so a caller that lost the answer finds what was claimed for it)."""
+    each claim so a caller that lost the answer finds what was claimed for it).
+    `labels`, optional: the origins it shows only under a label of their own
+    (`mailbox.ORIGIN_PROBE_TEAM`); a caller that names none is not handed them."""
     out = _need_mailbox(params)
     names = params.get("names")
     if (
@@ -618,7 +620,10 @@ def need_mailbox_claim(params: dict) -> dict:
         raise invalid_params("by must name the deliverer (at most 64 plain characters)")
     if not isinstance(token, str) or not MAILBOX_ID.fullmatch(token):
         raise invalid_params("token must be at most 64 letters, digits or underscores")
-    out.update(names=list(dict.fromkeys(names)), by=by, token=token)
+    labels = params.get("labels") or []
+    if not isinstance(labels, list) or not all(isinstance(one, str) for one in labels):
+        raise invalid_params("labels must be a list of message origins")
+    out.update(names=list(dict.fromkeys(names)), by=by, token=token, labels=labels)
     return out
 
 

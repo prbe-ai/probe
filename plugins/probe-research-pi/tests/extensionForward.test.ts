@@ -204,6 +204,24 @@ describe("every turn goes to the service", () => {
     expect(forwarded(fake).slice(asked)).toEqual(["session_start"]);
   });
 
+  it.each([[true, ["probe_team"]], [false, []]])("says before each prompt whether a person is there for the Probe team's messages (%s)", async (hasUI, origins) => {
+    let said: unknown;
+    let own: unknown; // the file may be another pi's by then: the prompt says it for this one
+    let path = "";
+    await serve((request) => {
+      if (eventOf(request) === "before_agent_start") {
+        said = JSON.parse(readFileSync(path, "utf8")).origins;
+        own = JSON.parse((request.params as Record<string, unknown>).payload as string).is_attended;
+      }
+      return { result: answer({ actions: [] }) };
+    });
+    const { on, ctx } = await start();
+    path = join(probeStateDir(process.env), "reads", "labels", `${ctx.sessionManager.getSessionId()}.json`);
+    await on("before_agent_start")({ prompt: "hi", systemPrompt: "BASE", systemPromptOptions: {} }, { ...ctx, hasUI });
+    expect(said).toEqual(origins);
+    expect(own).toBe(hasUI);
+  });
+
   it("asks the service's pre-tool routes, and only them: pi's own guard does not run", async () => {
     const fake = await serve((request) => (eventOf(request) === "tool_call"
       ? { result: answer({ actions: [{ kind: "block", text: "`bash` refused by the routes" }] }) }

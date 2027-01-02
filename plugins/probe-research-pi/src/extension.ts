@@ -1077,7 +1077,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
       // one unasked message per turn too, steered in after the current tool
       // calls.
       box.touchAlive("pi poller");
-      const texts = box.deliver(box.currentTurn(), "pi poller", !idle);
+      const texts = box.deliver(box.currentTurn(), "pi poller", !idle, false, live.hasUI === true);
       if (texts.length) {
         if (idle) box.markWoke(); // the turn this starts is the same turn going on
         try {
@@ -1399,8 +1399,9 @@ export function prepareExtension(env: ImplEnv): Candidate {
       showNotices(ctx, answeredEffects(late));  // its lines are marked told: shown here or never
     }
     await askHeldQuestions(ctx, sessionId, true);
+    mailboxFor(sessionId).sayLabels(ctx.hasUI === true);
     const wasInline = sessionIsInline(sessionId);
-    const answer = await forwarder.send(ForwardedEvent.BeforeAgentStart, ctx, promptFields(event, isTypedSwitch));
+    const answer = await forwarder.send(ForwardedEvent.BeforeAgentStart, ctx, promptFields(event, ctx, isTypedSwitch));
     // The guard's prompt route puts an auto chat back `on` once its Probe daemon can run (`end_agents_inline`): pi's
     // footer and turn signals read the switch it moved, not the one read at the start.
     if (wasInline && !sessionIsInline(sessionId)) await refreshTrackingStatus(s, footerClock, ctx, sessionId, ctx.cwd);
@@ -1427,7 +1428,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
    * the session-start context: nothing else of Probe rides an off chat's prompt.
    */
   async function forwardAutoLine(event: any, ctx: any, sessionId: string, isTypedSwitch: boolean) {
-    const answer = await forwarder.send(ForwardedEvent.BeforeAgentStart, ctx, promptFields(event, isTypedSwitch));
+    const answer = await forwarder.send(ForwardedEvent.BeforeAgentStart, ctx, promptFields(event, ctx, isTypedSwitch));
     if (!wasAccepted(answer)) return undefined;
     const effects = answeredEffects(answer);
     if (effects?.receipts.length) setImmediate(() => void forwarder.settle(effects, true));
@@ -1439,10 +1440,11 @@ export function prepareExtension(env: ImplEnv): Candidate {
   /**
    * The prompt's fields for the service. `typed_switch`: this turn's typed `/probe auto` ran (`onInput`), so its
    * prompt gets no auto line (`tracking_guard.TYPED_SWITCH_KEY`): the agent never moves the switch while
-   * answering the researcher's own `/probe auto`.
+   * answering the researcher's own `/probe auto`. `is_attended`: a person is with this process
+   * (`reads_hook.ATTENDED_KEY`).
    */
-  function promptFields(event: any, isTypedSwitch: boolean): Record<string, unknown> {
-    return { prompt: event.prompt, agent_dir: piConfigRoot(process.env), ...(isTypedSwitch ? { typed_switch: true } : {}) };
+  function promptFields(event: any, ctx: any, isTypedSwitch: boolean): Record<string, unknown> {
+    return { prompt: event.prompt, agent_dir: piConfigRoot(process.env), is_attended: ctx.hasUI === true, ...(isTypedSwitch ? { typed_switch: true } : {}) };
   }
 
   /**

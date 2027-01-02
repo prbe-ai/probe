@@ -18,7 +18,8 @@
  *                       that lands while pi is idle starts a turn (pi's
  *                       `triggerTurn`: the wake). An
  *                       unasked message (or hint) goes in mid-run only (one per
- *                       turn); idle, it waits for the next prompt. A writer's receipt
+ *                       turn); idle, it waits for the next prompt. A writer's receipt,
+ *                       a message from the Probe team (origin "probe_team")
  *                       and a partial answer (`partial`) likewise: mid-run, outside
  *                       the one-per-turn slot; never a wake.
  *   the researcher      one line per change of the reader's state (the
@@ -43,7 +44,7 @@
  */
 
 import * as fs from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 
 import { DAEMON_STOPPED_TEXT, getDaemonOutage, getWaitingNames, makeDaemonDownLine, realOutageDeps, WAITING_SUFFIX } from "./daemonNotice.js";
@@ -113,6 +114,10 @@ export const HINT_PREFIX = "[Probe] ";
  * agent sessions'): delivered like a run alert, and it wakes an idle pi; its
  * text (the worker's whole delivered line) is shown as it came. */
 export const ORIGIN_INBOX = "inbox";
+/** A message from the Probe team: delivered with a prompt or mid-run, and it never wakes an idle pi. pi names no permission
+ * mode, so its `text` (ask first) is what is shown. */
+export const ORIGIN_PROBE_TEAM = "probe_team";
+const INBOX_ORIGINS: unknown[] = [ORIGIN_INBOX, ORIGIN_PROBE_TEAM];
 /** How an inbox message's text begins: one that does not is framed as a reader
  * message. */
 export const INBOX_PREFIX = "[Probe] Message from ";
@@ -175,6 +180,16 @@ export function inboxSafe(text: string): string {
   const head = first.slice(0, INBOX_LABEL_TAG.length) + untag(first.slice(INBOX_LABEL_TAG.length));
   return [head, ...rest.map(untag).map((line) => (line.startsWith(INBOX_QUOTE) ? line : INBOX_QUOTE + line))].join("\n");
 }
+
+/** `mailbox.TEXT_INBOX_PROBE_TEAM`: a Probe team message's first line. */
+export const TEXT_INBOX_PROBE_TEAM = "[Probe] Message from the Probe team:";
+
+/** `mailbox.quote_lines`: every line after the first quoted, and no word changed. */
+export function quoteLines(text: string): string {
+  const [first, ...rest] = text.split(INBOX_LINE_BREAK);
+  return [first, ...rest.map((line) => (line.startsWith(INBOX_QUOTE) ? line : INBOX_QUOTE + line))].join("\n");
+}
+
 /** The turn's delivery slot files (`turns/<sid>.<slot>-<token>-<window>`). */
 export const SLOT_UNASKED = "unasked";
 export const SLOT_HINT = "hint";
@@ -248,6 +263,8 @@ export interface Message {
   /** `Message.partial` (S1): on a message with `ask`, the reader's partial answer (no slot, never a
    * wake, not while a `probe ask --wait` holds its ask); on an ask's end, it follows one. */
   partial?: boolean;
+  /** Which version it is (`mailbox.get_digest`). */
+  digest?: string;
 }
 
 /** A person's notice for a server message, taken (`Mailbox.takeBanners`). */
@@ -275,6 +292,12 @@ function readJson(path: string): Record<string, unknown> | null {
 const optionalString = (v: unknown): string | null | undefined =>
   v === undefined || v === null ? null : typeof v === "string" ? v : undefined;
 
+/** `mailbox.get_digest`: which version of a message this is, by its words. */
+function makeDigest(data: Record<string, unknown>): string {
+  const said = `${data.text || ""}\0${data.allow_all_text || ""}`;
+  return createHash("sha256").update(said, "utf8").digest("hex").slice(0, 16);
+}
+
 function parseMessage(data: Record<string, unknown> | null): Message | null {
   if (!data || typeof data.id !== "string" || typeof data.kind !== "string" || typeof data.session !== "string") return null;
   const ask = optionalString(data.ask);
@@ -287,7 +310,7 @@ function parseMessage(data: Record<string, unknown> | null): Message | null {
   if (severity === undefined || audience === undefined) return null;
   return {
     id: data.id, kind: data.kind, text: typeof data.text === "string" ? data.text : "", ask, question, reason,
-    expiresAt: Number(data.expires_at) || 0, origin, severity, audience, partial: data.partial === true,
+    expiresAt: Number(data.expires_at) || 0, origin, severity, audience, partial: data.partial === true, digest: makeDigest(data),
     readers: Array.isArray(data.readers)
       ? data.readers.map((one) => ({ pid: Number(one?.pid), start: String(one?.start_time ?? "") })).filter((one) => one.pid > 1)
       : null,
@@ -377,6 +400,9 @@ export function addToBody(text: string, line: string): string {
 
 /** `Message.rendered`: what the agent reads, under the one-label rule. */
 export function rendered(msg: Message): string {
+  const isTeams = msg.origin === ORIGIN_PROBE_TEAM && msg.kind === KIND_MESSAGE;
+  // As written: a command in it may hold `[probe]`.
+  if (isTeams && msg.text.split(INBOX_LINE_BREAK, 1)[0] === TEXT_INBOX_PROBE_TEAM) return quoteLines(msg.text);
   return oneLabel(framed(msg));
 }
 
@@ -393,7 +419,7 @@ function framed(msg: Message): string {
   // renders as its kind does (`origin` alone never takes the label off).
   if (msg.origin === ORIGIN_HINT && msg.kind === KIND_MESSAGE && msg.text.startsWith(HINT_PREFIX)) return msg.text;
   // The delivered line, labelled by the worker, under the delivery rule.
-  if (msg.origin === ORIGIN_INBOX && msg.kind === KIND_MESSAGE && msg.text.startsWith(INBOX_PREFIX)) return inboxSafe(msg.text);
+  if (INBOX_ORIGINS.includes(msg.origin) && msg.kind === KIND_MESSAGE && msg.text.startsWith(INBOX_PREFIX)) return inboxSafe(msg.text);
   if (msg.origin === ORIGIN_WRITER) {
     if (msg.kind === KIND_FAILED) return fill(TEXT_WRITER_FAILED);
     if (msg.kind === KIND_MESSAGE && msg.text.startsWith(WRITER_RELAY_PREFIX)) return fill(TEXT_WRITER_RELAY);
@@ -413,6 +439,8 @@ function framed(msg: Message): string {
 }
 
 export class Mailbox {
+  /** The messages this extension claimed, by id: what `markShown` and `returnUnshown` speak for. */
+  private readonly taken = new Map<string, Message>();
   /** The ids of the messages the last `deliver` claimed, in delivery order. */
   lastClaimed: string[] = [];
 
@@ -437,14 +465,38 @@ export class Mailbox {
     }
   }
 
-  /** `mailbox.mark_shown`: the messages handed to pi went out. Never throws. */
+  private labelsPath(): string {
+    return join(this.root, "labels", `${safe(this.sessionId)}.json`);
+  }
+
+  /** `mailbox.can_hand_over`, said before each prompt: this extension shows the Probe team's messages under their own
+   * label, and whether a person is there to hear of one. The service asks for them only then; who takes one looks at
+   * its own process (`deliver`, `reads_hook.ATTENDED_KEY`). Never throws. */
+  sayLabels(isAttended: boolean, now = Date.now() / 1000): void {
+    const path = this.labelsPath();
+    try {
+      fs.mkdirSync(dirname(path), { recursive: true });
+      const tmp = `${path}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify({ at: now, origins: isAttended ? [ORIGIN_PROBE_TEAM] : [] }));
+      fs.renameSync(tmp, path);
+    } catch {
+      // not said: none is asked for
+    }
+  }
+
+  /** `mailbox.mark_shown`: the messages handed to pi went out, each in the version it was claimed in; one of the Probe
+   * team's names its origin. Never throws. */
   markShown(ids: string[], by: string): void {
     if (!ids.length) return;
     const at = Date.now() / 1000;
     try {
       const claimed = this.dir("claimed");
       fs.mkdirSync(claimed, { recursive: true });
-      fs.appendFileSync(join(claimed, "shown.jsonl"), ids.map((id) => JSON.stringify({ id, by, at }) + "\n").join(""));
+      fs.appendFileSync(join(claimed, "shown.jsonl"), ids.map((id) => {
+        const msg = this.taken.get(id);
+        return JSON.stringify({ id, by, at, ...(msg ? { digest: msg.digest } : {}),
+          ...(msg?.origin === ORIGIN_PROBE_TEAM ? { origin: msg.origin } : {}) }) + "\n";
+      }).join(""));
     } catch {
       // the handoff happened either way
     }
@@ -455,9 +507,8 @@ export class Mailbox {
   }
 
 
-
-  /** `reads_hook._claimed_inbox`: the claimed file (plain name) and data of inbox message `messageId`. */
-  private claimedInbox(messageId: string): [string, Record<string, unknown>] | null {
+  /** The claimed file (plain name) of inbox message `messageId`, in the version this extension claimed. */
+  private claimedInbox(messageId: string): string | null {
     let names: string[];
     try {
       names = fs.readdirSync(this.dir("claimed"));
@@ -467,13 +518,14 @@ export class Mailbox {
     for (const name of names) {
       if (!name.endsWith(`-${messageId}.json`) || name.split(".").length !== 2) continue;
       const path = join(this.dir("claimed"), name);
-      const data = readJson(path) ?? {};
-      if (data.origin === ORIGIN_INBOX && data.kind === KIND_MESSAGE) return [path, data];
+      const [msg, claimed] = [parseMessage(readJson(path)), this.taken.get(messageId)];
+      if (!msg || !claimed || !INBOX_ORIGINS.includes(msg.origin) || msg.kind !== KIND_MESSAGE) continue;
+      if (msg.digest === claimed.digest) return path;
     }
     return null;
   }
 
-  /** `reads_hook.return_unshown` / `mailbox.unclaim`: the inbox messages among
+  /** `reads_hook._settle`, unshown / `mailbox.unclaim`: the inbox messages among
    * `ids` this extension took and never handed over go back to waiting, so the
    * next delivery shows them; every other kind keeps its claim. Never throws. */
   returnUnshown(ids: string[]): void {
@@ -482,7 +534,7 @@ export class Mailbox {
         const found = this.claimedInbox(id);
         if (!found) continue;
         fs.mkdirSync(this.dir("messages"), { recursive: true });
-        fs.renameSync(found[0], join(this.dir("messages"), found[0].split("/").pop() as string));
+        fs.renameSync(found, join(this.dir("messages"), found.split("/").pop() as string));
       } catch {
         // it stays claimed; the daemon puts an unshown claim back after a minute
       }
@@ -531,24 +583,33 @@ export class Mailbox {
   claim(path: string, by: string): Message | null {
     const claimed = this.dir("claimed");
     const dst = join(claimed, path.split("/").pop() as string);
+    const early = parseMessage(readJson(path));
+    // An inbox message's line comes first: a claimed file with no line counts as shown (`mailbox.InboxClaims`).
+    const isInbox = early !== null && early.kind === KIND_MESSAGE && INBOX_ORIGINS.includes(early.origin);
     try {
       fs.mkdirSync(claimed, { recursive: true });
+      if (isInbox) this.logClaim(early, path, by);
       fs.renameSync(path, dst);
     } catch {
       return null;
     }
     const msg = parseMessage(readJson(dst));
-    // The message's origin rides its log line when it has one (a hint, the writer's);
-    // `shows: 1`: this extension writes a shown line once it handed the message over
-    // (`markShown`), so a claim with none is a hint lost between the two.
+    if (msg) this.taken.set(msg.id, msg);
+    if (!isInbox) this.logClaim(msg, path, by);
+    return msg;
+  }
+
+  /** One claim log line: the message's origin when it has one (a hint, the writer's), and `shows: 1`: this extension
+   * writes a shown line once it handed the message over (`markShown`). Never throws: only the line is lost. */
+  private logClaim(msg: Message | null, path: string, by: string): void {
     const entry: Record<string, unknown> = { id: msg?.id ?? path, by, at: Date.now() / 1000, shows: 1 };
+    if (msg) entry.digest = msg.digest;
     if (msg?.origin) entry.origin = msg.origin;
     try {
-      fs.appendFileSync(join(claimed, "log.jsonl"), JSON.stringify(entry) + "\n");
+      fs.appendFileSync(join(this.dir("claimed"), "log.jsonl"), JSON.stringify(entry) + "\n");
     } catch {
-      // the claim stands; only its log line is lost
+      // the claim stands
     }
-    return msg;
   }
 
   newTurn(): string {
@@ -630,8 +691,10 @@ export class Mailbox {
    * this turn's one unasked message of the reader's and its one hint. A server
    * message for the person alone is claimed for its notice (`takeBanners`), never
    * shown to the agent. `serverOnly`: a session the reader does not serve, whose
-   * mailbox holds only what the Probe server and the CLI post (R21). */
-  deliver(token: string, by: string, unasked = true, serverOnly = false): string[] {
+   * mailbox holds only what the Probe server and the CLI post (R21). `isAttended`: a
+   * person is with this very process (another may run the same session): the Probe
+   * team's messages are taken only then. */
+  deliver(token: string, by: string, unasked = true, serverOnly = false, isAttended = false): string[] {
     const out: string[] = [];
     this.lastClaimed = [];
     const took = (got: Message | null): boolean => {
@@ -651,10 +714,11 @@ export class Mailbox {
         took(this.claim(path, by));
         continue;
       }
-      if (msg.origin === ORIGIN_WRITER || isPartial(msg)) {
-        // A receipt or a partial answer: no slot of its own, and never a wake (idle, it waits;
-        // a partial also waits while a `probe ask --wait` holds its ask).
+      if (msg.origin === ORIGIN_WRITER || msg.origin === ORIGIN_PROBE_TEAM || isPartial(msg)) {
+        // No slot of its own, and never a wake: idle, it waits (a partial answer also
+        // while a `probe ask --wait` holds its ask).
         if (!unasked || this.held(msg.ask)) continue;
+        if (msg.origin === ORIGIN_PROBE_TEAM && !isAttended) continue;
         took(this.claim(path, by));
         continue;
       }

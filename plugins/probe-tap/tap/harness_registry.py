@@ -121,6 +121,8 @@ HOOK_OUTPUT_CURSOR_JSON = "cursor-json"
 HOOK_OUTPUT_ANTIGRAVITY_JSON = "antigravity-json"
 HOOK_OUTPUTS = (HOOK_OUTPUT_CLAUDE_JSON, HOOK_OUTPUT_MESSAGE_JSON, HOOK_OUTPUT_CURSOR_JSON,
                 HOOK_OUTPUT_ANTIGRAVITY_JSON)
+#: How a harness counts a hook's text (`hook_context_max`), as Python spells the encoding -> the bytes of one unit.
+CONTEXT_UNITS = {"utf-16": 2, "utf-8": 1}
 
 #: How Probe's read-only MCP reaches a harness (`mcp`): each kind has ONE
 #: credential resolver (`probe.cli.capabilities.MCP_RESOLVERS`), and
@@ -245,6 +247,9 @@ class Harness:
     package_dir: str | None = None
     #: How this harness's hooks hand text to the model (HOOK_OUTPUT_*).
     hook_output: str = HOOK_OUTPUT_CLAUDE_JSON
+    #: The longest text of one hook answer its model is given whole (`{"count", "unit"}`), None: no limit found.
+    #: Claude Code puts a longer one in a file, Codex cuts its middle (9,000 went out whole), Cursor drops it all.
+    hook_context_max: Mapping[str, Any] | None = None
     #: A prefix the harness puts before the UUID in its own session ids
     #: (Kimi Code: "session_"). Probe always stores the bare UUID.
     session_id_prefix: str | None = None
@@ -297,6 +302,14 @@ class Harness:
         """Does the harness process with this argv run threads no terminal shows (headless, or a server)?
         A line queued for one would start a turn with no person in front of it. No argv read: unwatched."""
         return not argv or any(arg in self.headless_args or arg in self.unwatched_args for arg in argv[1:])
+
+    def fits_context(self, text: str) -> bool:
+        """Does a hook's text reach the model whole (`hook_context_max`)?"""
+        most = self.hook_context_max
+        if most is None:
+            return True
+        encoding = "utf-16-le" if most["unit"] == "utf-16" else most["unit"]
+        return len(text.encode(encoding, "surrogatepass")) <= most["count"] * CONTEXT_UNITS[most["unit"]]
 
     def can(self, capability: str) -> bool:
         """Whether this harness has a CAPABILITY_* (unknown means no)."""
@@ -504,6 +517,9 @@ def _harness(row: Any, index: int) -> Harness:
     hook_output = row.get("hook_output", HOOK_OUTPUT_CLAUDE_JSON)
     if hook_output not in HOOK_OUTPUTS:
         raise RegistryError(f"{where}.hook_output must be one of {HOOK_OUTPUTS}")
+    context_max = _object_or_none(row.get("hook_context_max"), f"{where}.hook_context_max", ("unit",))
+    if context_max is not None and (context_max["unit"] not in CONTEXT_UNITS or type(context_max.get("count")) is not int):
+        raise RegistryError(f"{where}.hook_context_max must be null or a count of {tuple(CONTEXT_UNITS)}")
     mcp = _str_or_none(row.get("mcp"), f"{where}.mcp")
     if mcp is not None and mcp not in MCP_KINDS:
         raise RegistryError(f"{where}.mcp must be null or one of {MCP_KINDS}")
@@ -557,6 +573,7 @@ def _harness(row: Any, index: int) -> Harness:
         reasoning_setting=_str_or_none(row.get("reasoning_setting"), f"{where}.reasoning_setting"),
         package_dir=_str_or_none(row.get("package_dir"), f"{where}.package_dir"),
         hook_output=hook_output,
+        hook_context_max=context_max,
         session_id_prefix=_str_or_none(row.get("session_id_prefix"), f"{where}.session_id_prefix"),
         process_title=_str_or_none(row.get("process_title"), f"{where}.process_title"),
         pid_env=_str_or_none(row.get("pid_env"), f"{where}.pid_env"),
