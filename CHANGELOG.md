@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1100.0
+
+- **Probe Design.** Agents get clearer guidance on shared spacing, fitting panes at 320px and matching samples across checkpoints.
+- **Project list pages** expose the continuation cursor, group and team pin state in the generated
+  models. Existing offset requests still work.
+
 ## 0.1099.0
 
 - **`probe compute machines` and `probe compute clusters` no longer ask you to update a cluster that updates itself.** From probe-node 0.1.37 on
