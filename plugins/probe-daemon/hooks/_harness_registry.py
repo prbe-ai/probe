@@ -54,10 +54,13 @@ WAKE_BY_STOP_HOOK = "stop-hook"
 WAKE_BY_QUEUE = "queue"  # the Probe service queues one line into the open session with the agent's own CLI
 WAKE_BY_EXTENSION = "extension"  # its extension starts a turn itself
 WAKE_BYS = (WAKE_BY_STOP_HOOK, WAKE_BY_QUEUE, WAKE_BY_EXTENSION)
+#: Person-facing notices appear as popups. Reserve them for updates that need attention.
+CAPABILITY_NOTICE_POPUPS = "notice_popups"
 #: The capability keys a row may set (`capabilities`): any other key is refused, so a
 #: misspelt one never silently reads as False.
 CAPABILITY_KEYS = (
     "prompt_context", "wake", "root_skills", "gated_skills", "follows_updates", "loaded_records", "scoped_installs",
+    CAPABILITY_NOTICE_POPUPS,
 )
 #: Probe's skills go in the agent's OWN skills folder, so they carry no plugin
 #: prefix (`cli/root_skills.py`). Claude Code only: Codex and Kimi read the

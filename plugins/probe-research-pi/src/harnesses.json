@@ -167,6 +167,7 @@
       "attribution_requires_pairing": true,
       "capabilities": {
         "root_skills": false, "gated_skills": true, "prompt_context": true,
+        "notice_popups": true,
         "wake": true,
         "follows_updates": false,
         "scoped_installs": false

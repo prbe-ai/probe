@@ -3,8 +3,8 @@
 
 Prints a Claude Code hook JSON to stdout:
   - up to date, or no data        -> {"continue": true}
-  - a newer version is available   -> {"systemMessage": ...,
-                                       "hookSpecificOutput": {additionalContext}}
+  - a newer version is available   -> additionalContext and a systemMessage
+    (only urgent updates get a systemMessage in Codex)
 
 WHY PRECOMPACT TOO.
 
@@ -1927,11 +1927,11 @@ def main() -> None:
     # Never on PreCompact: it shows no notice (below), so its fetch only refreshed the cache, and pi's
     # `session_compact` lane waits 1 s for this hook (`forwarding.ts`): a slow fetch slipped its line to the next prompt.
     if os.environ.get(HOOK_EVENT_ENV) != PRECOMPACT and not version_policy.cache_is_fresh(fetched_at, ok):
-        # Single-flight. If a CLI invocation is already refreshing, reuse what we
-        # have instead of making the identical request a second time.
+        # Reuse the cache if another check is already refreshing it.
         if version_policy.claim_refresh():
             try:
                 manifest = _fetch(_base_url() + version_policy.MANIFEST_PATH)
+                fetched_at = time.time()
                 version_policy.write_cache(manifest, True)
             except Exception:
                 # Keep the last-good manifest; record the attempt for backoff.
@@ -2135,7 +2135,6 @@ def main() -> None:
         lines.append("Probe updates automatically in the background. You can also ask your agent to update it.")
     else:
         lines.append(run_line)
-    sys_msg = "\n".join(lines)
 
     # THE AGENT IS TOLD THE TIER TOO, because its standing instruction is not to
     # nag -- correct for housekeeping, wrong when a known breakage is in front of
@@ -2161,15 +2160,16 @@ def main() -> None:
     if os.environ.get(HOOK_EVENT_ENV) == PRECOMPACT:
         _final({"continue": True})
 
-    _final(
-        {
-            "systemMessage": sys_msg,
-            "hookSpecificOutput": {
-                "hookEventName": "SessionStart",
-                "additionalContext": ctx,
-            },
-        }
-    )
+    # Skip only the routine popup. Keep failed checks and the notices _final adds.
+    try:
+        hooks = _hook_harness()
+        popups = hooks.current().can(hooks.load_sibling("_harness_registry").CAPABILITY_NOTICE_POPUPS)
+    except Exception:
+        popups = False
+    message = "\n".join(lines) if urgent or not popups else stale_notice
+    output = {"systemMessage": message} if message else {"continue": True}
+    output["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": ctx}
+    _final(output)
 
 
 if __name__ == "__main__":
