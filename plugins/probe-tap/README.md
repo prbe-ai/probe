@@ -49,8 +49,11 @@ or MCP login: it gates hook execution.
 
 The dashboard authorization creates a source-bound device: a Codex credential
 cannot post to the Claude Code route, and a Claude Code credential cannot post
-to the Codex route. Re-running setup rotates the device credential. Use
-`probe capture off --uninstall` to revoke capture and remove the plugin.
+to the Codex route. Re-running setup rotates the device credential.
+
+Streaming has no switch of its own: with the plugin installed and this computer
+signed in, its chats stream. `probe uninstall` or `probe logout` stops all of
+them; `/probe off` keeps one chat out.
 
 ## Data flow
 
@@ -106,7 +109,7 @@ compatible `PRBE_CODEX_TAP_PLUGIN_DIR` for Codex.
 |---|---|
 | `.token` | Mode-0600 source-bound device token |
 | `.config` | Backend origin and optional cadence overrides |
-| `.disabled` | Local all-session killswitch |
+| `.disabled` | Probe's own stop (signed out, uninstalled, Runs only). It says since when and every reason. Probe lifts it once this computer may stream; made by hand, it does not last |
 | `.disabled_paths` | Newline-separated cwd prefixes to skip |
 | `.python` | The interpreter the last SessionStart ran the tap on, for SessionEnd's `tap finish` |
 | `.python-missing` | Left by SessionStart when no Python 3.11+ was found to run the tap on (what it found instead); `probe doctor` reads it |
@@ -124,10 +127,10 @@ empty ticks. Configure `active_interval_seconds` and `idle_interval_seconds`
 in `.config`, or set `sync_interval_seconds` to use one fixed interval.
 
 Server-side ingestion status is polled every five minutes and fails open on a
-status-check network error. Local killswitches are immediate:
+status-check network error. To keep a folder's chats out, name it in
+`.disabled_paths`; that is immediate:
 
 ```bash
-touch ~/.codex/state/probe-research-tap/.disabled
 echo "/Users/me/private-repo" >> ~/.codex/state/probe-research-tap/.disabled_paths
 ```
 

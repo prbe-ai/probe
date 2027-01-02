@@ -9,7 +9,7 @@
     check_now() ensure the service (waiting for it), then update.check_now:
                 what the CLI and the plugin hook do instead of spawning an
                 updater of their own while the switch is on (plan Q4)
-    finish_recorders()  recorders.finish: `probe capture off` for one agent
+    finish_recorders()  recorders.finish: one agent's streaming stops (`capture.turn_off`)
     hold_run() / release_run()  run.hold / run.release: a `probe exec`'s run
     add_tunnel() / remove_tunnel() / get_tunnels()  tunnel.add / .remove / .state:
                 the loopback forwards to queue servers (IQ E5a)

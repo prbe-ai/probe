@@ -78,7 +78,7 @@ class Method:
     #: pi's session state, as `probe session initialize` gives it, run by the service (service-only
     #: task 16): the extension spawns no CLI of its own.
     SESSION_INITIALIZE = "session.initialize"
-    #: `probe capture off` for one agent: finish every recorder this service
+    #: One agent's streaming stops (`capture.turn_off`): finish every recorder this service
     #: runs for that harness, as `session.finish` does for one session.
     RECORDERS_FINISH = "recorders.finish"
     #: A `probe exec` names the run it wraps, and itself as its owner: the

@@ -25,7 +25,7 @@ A change deletes nothing and never backfills anything. What was said in `off` st
 
 ## Settings for this computer
 - When the researcher asks to change what new chats start as, run `npx -y probe-research@latest session default <on|read|off>` (add `--manual` for `read` or `off`, once they said yes) and say it applies to new chats only. `session status` shows it as `machine_default_state`.
-- They want this computer's chats kept out of Probe, and the rest of Probe on: `probe capture off --manual`, once they said yes. Undo: `probe capture on` (they click its link). Never an install's `--no-capture`. Already off? Someone chose it: `probe status` says who and when.
+- They want chats kept out of Probe: `/probe off` for one chat, `npx -y probe-research@latest uninstall` for all (ask first).
 
 ## Who records
 

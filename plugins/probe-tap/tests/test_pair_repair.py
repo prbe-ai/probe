@@ -454,7 +454,7 @@ def test_revoke_refuses_a_key_that_is_not_its_own_pairing(_isolated_plugin_dir: 
         assert run() == 1
     err = capsys.readouterr().err
     if where == "cli_config":
-        assert "This key belongs to the Probe CLI; run `probe capture off`." in err
+        assert "This key belongs to the Probe CLI; run `probe logout`." in err
     else:
         assert "$PROBE_INGEST_TOKEN" in err
 

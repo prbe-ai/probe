@@ -218,7 +218,7 @@ def test_lines_from_before_this_computer_timed_off_are_left_out(machine):
 
 
 def test_lines_from_a_capture_off_never_go(machine):
-    """`probe capture off`, then on: the chat's bytes are sealed, its sub-agents' lines are held back by time."""
+    """Chats off, then on: the chat's bytes are sealed, its sub-agents' lines are held back by time."""
     sid = machine.add_chat()
     # Off from its first line and timed, so the seal's gap, which starts at 0 too, says nothing new.
     off_times.save_off_time(sid, off_at=NOW - 9500, mark=0)
@@ -232,7 +232,7 @@ def test_lines_from_a_capture_off_never_go(machine):
 
 
 def test_lines_from_before_capture_offs_were_timed_are_left_out(machine):
-    """An earlier `probe capture off` left no time: the chats sealed then may show no trace of it any more."""
+    """An earlier off left no time: the chats sealed then may show no trace of it any more."""
     capture_off_times._get_file().unlink()
     sid = machine.add_chat()
     chat = machine.write(sid, "a1", ("maybe while capture was off", NOW - 6000), quiet_for=0)

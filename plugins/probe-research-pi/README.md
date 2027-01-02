@@ -357,17 +357,13 @@ against a SQLite file this package has no dependency to read, and
 duplicating `tap/status.py`'s precedence logic a third time is exactly the
 kind of drift its own docstrings warn against.
 
-## Killswitch
+## Probe's own stop
 
-Same file, same semantics as Claude Code/Codex:
-
-```bash
-touch ~/.pi/agent/state/probe-research-tap/.disabled
-```
-
-Checked first, before pairing — a session starting while this file exists
-never spawns a daemon, and the daemon itself (`tap watch`) also checks it
-independently if ever started another way.
+`~/.pi/agent/state/probe-research-tap/.disabled`, the same file as for Claude Code and Codex, is how Probe stops
+the chats of a computer that signed out, was uninstalled or is on Runs only. It is checked first, before pairing: a
+session starting while it exists never spawns a daemon, and the daemon itself (`tap watch`) checks it too. Probe
+lifts it once this computer may stream, so made by hand it does not last. To keep one chat out, type `/probe off`
+in it; to stop all of them, run `probe uninstall` or `probe logout`.
 
 ## Team note
 

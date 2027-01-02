@@ -70,7 +70,7 @@ def run() -> int:
 def _name_foreign_key(origin: str) -> str:
     if origin != "cli":
         return f"This key comes from ${origin}, not a pairing of this plugin; revoke it in the dashboard."
-    return "This key belongs to the Probe CLI; run `probe capture off`."
+    return "This key belongs to the Probe CLI; run `probe logout`."
 
 
 def _not_own(why: str) -> int:

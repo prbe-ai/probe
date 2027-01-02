@@ -146,7 +146,7 @@ def test_another_teams_keys_or_a_switch_not_on_keeps_the_token(isolated, asked, 
     cfg.write_token(PAIRED)
     assert cfg.load_token() == PAIRED
     assert cfg.load_token() == PAIRED and len(calls) == 1  # kept for a while, never asking the .token
-    state["owner"], state["state"] = "same", "on"  # turned on later (`probe capture on`)
+    state["owner"], state["state"] = "same", "on"  # turned on later
     later = machine_key.time.time() + machine_key.OWNER_RETRY_SECONDS + 1
     monkeypatch.setattr(machine_key.time, "time", lambda: later)
     assert cfg.load_token() == MACHINE
@@ -265,7 +265,7 @@ def test_tap_revoke_leaves_the_machine_key_to_the_cli(isolated, capsys):
 
     _write_cli_config(isolated, _machine_context())
     assert revoke.run() == 1
-    assert "probe capture off" in capsys.readouterr().err
+    assert "probe logout" in capsys.readouterr().err
 
 
 def test_an_unkept_or_garbled_verdict_neither_crashes_nor_asks_every_time(isolated, asked, monkeypatch):

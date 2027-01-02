@@ -549,7 +549,7 @@ def get_unowned_token_origin() -> str | None:
     token_env = current_source().token_env
     if os.environ.get(token_env, "").strip():
         return token_env
-    if machine_key.has_machine_key():  # the CLI's machine key uploads for every agent; `probe capture off` stops it
+    if machine_key.has_machine_key():  # the CLI's machine key uploads for every agent; `probe logout` stops it
         return "cli"
     if not sources.harness(current_source()).capture.cli_token_fallback:
         return None

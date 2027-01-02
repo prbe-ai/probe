@@ -210,9 +210,8 @@ describe("renderFooter", () => {
     expect(renderFooter({ tracking: true, daemonLive: false, inline: true })).toBe("● on (inline)");
   });
 
-  it("carries one note, in the status line's order: capture down, daemon, lowering, transcripts off", () => {
+  it("carries one note, in the status line's order: capture down, daemon, lowering", () => {
     const down = { running: false, reason: "halted" };
-    const off = { running: false, reason: "turned off" };
     const lowered = "Probe: new chats off";
     expect(renderFooter({ tracking: true, capture: down, daemonLive: false, lowered })).toBe(
       "● on | session transcript not recorded: halted",
@@ -221,10 +220,11 @@ describe("renderFooter", () => {
       "● on (inline) | session transcript not recorded: halted",
     );
     expect(renderFooter({ tracking: true, daemonLive: false, lowered })).toBe("● on | daemon not recording");
-    expect(renderFooter({ tracking: true, daemonLive: true, capture: off, lowered })).toBe("● on | new chats off");
-    // Transcripts turned off on purpose explain a daemon that records nothing: no fault, no `daemon not recording`.
-    expect(renderFooter({ tracking: true, daemonLive: false, capture: off })).toBe("● on | transcripts off");
-    expect(renderFooter({ tracking: true, capture: off })).toBe("● on (inline) | transcripts off");
+    expect(renderFooter({ tracking: true, daemonLive: true, lowered })).toBe("● on | new chats off");
+    // Streaming has no switch: an off is a chat not recorded, like any other stop.
+    expect(renderFooter({ tracking: true, capture: { running: false, reason: "turned off" } })).toBe(
+      "● on (inline) | session transcript not recorded: turned off",
+    );
   });
 
   it("shows no note while Probe is still taking the chat, and `not started` once that grace ends (2026-11-21)", () => {

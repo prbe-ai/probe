@@ -1,6 +1,6 @@
 {
   "name": "probe-tap",
-  "version": "0.10.119",
+  "version": "0.10.120",
   "description": "Ships sanitized per-session Kimi Code transcripts to Probe.",
   "author": {
     "name": "Probe",

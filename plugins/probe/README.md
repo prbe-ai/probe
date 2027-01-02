@@ -125,7 +125,6 @@ plugin is added to the central prbe-ai marketplace, the install becomes `probe-r
   | `session transcript not recorded` | `probe statusline show` names the reason and its fix (often `probe wizard`) |
   | `daemon not recording` | `probe doctor`; a missing daemon key: allow the daemon in `probe wizard` |
   | `runs only`, `new chats off`, … | the agent turned this down; change it back in the wizard or `/probe` |
-  | `transcripts off` | chosen; `probe capture on` turns them back on |
   | `service updating`, `starting`, `busy` | nothing: it ends by itself |
   | `service not responding`, `service down`, `status unavailable` | `probe doctor`; `probe statusline show` says what the line saw |
   | `signed out of Probe` | `probe login` |

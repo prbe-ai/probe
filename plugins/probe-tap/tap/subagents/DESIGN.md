@@ -23,7 +23,7 @@ parent is always the top chat: the one that is captured, and the one a person de
   byte gaps of the parent's file say nothing about another file. A line with no time takes the latest one before it;
   before the first, it is left out. Left out the same way:
   - lines from before this computer kept off times;
-  - lines from while transcripts were off for Claude Code (`probe capture off`). The lift seals the chats by byte
+  - lines from while Claude Code's chats did not stream (`.disabled`). The lift seals the chats by byte
     and keeps the time of the off in `capture-off-times.json` (`capture_off_times`). Nothing says when an earlier off
     was, so lines from before that file began (this version's first run) are left out too: what sub-agents wrote
     before it is the import's, with its own consent;

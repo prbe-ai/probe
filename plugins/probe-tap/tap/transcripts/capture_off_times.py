@@ -1,4 +1,4 @@
-"""When transcripts were switched off on this machine (`probe capture off`), per agent: the capture plugin leaves
+"""When an agent's chats did not stream from this machine (`capture.turn_off`), per agent: the capture plugin leaves
 out what a chat's sub-agents wrote then. The chats' own lines are sealed by byte (`cli/capture/seal.py`), which
 says nothing about another file."""
 

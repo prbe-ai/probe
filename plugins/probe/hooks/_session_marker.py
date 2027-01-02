@@ -128,11 +128,9 @@ _GLYPH_WIDTH = 2  # the dot plus its trailing space
 #: The segment's fields, joined: `● <state words> | <title> | <note>` (Richard 2026-11-07; no `Probe |` prefix, 11-08).
 STATUS_DIVIDER = " | "
 
-#: The one note a line carries, most serious first. Problems only, plus `transcripts off`, which is why a daemon chat
-#: records nothing. Failure lines carry the status alone, never a command (Richard 2026-11-07).
+#: The one note a line carries, most serious first. Problems only. Failure lines carry the status alone, never a command (Richard 2026-11-07).
 NOTE_TRANSCRIPT_NOT_RECORDED = "session transcript not recorded"
 NOTE_DAEMON_NOT_RECORDING = "daemon not recording"
-NOTE_TRANSCRIPTS_OFF = "transcripts off"
 NOTE_STATUS_UNAVAILABLE = "Probe status unavailable"
 NOTE_SERVICE_DOWN = "Probe service down"
 NOTE_SIGNED_OUT = "signed out of Probe"
@@ -140,8 +138,8 @@ NOTE_SIGNED_OUT = "signed out of Probe"
 NOTE_SIGN_IN_HERE = "Probe: sign in on this computer"
 NOTE_NOTHING_FILED = "nothing filed yet"  # the notice's, when the chat has filed nothing
 
-#: The capture reason for transcripts turned off on purpose (`capture_state.TURNED_OFF_REASON`).
-_CHOSEN_OFF_REASON = "turned off"
+#: The capture reason of a stop somebody made (`capture_state.TURNED_OFF_REASON`): Runs only, a sign-out.
+_STOPPED_REASON = "turned off"
 _MAX_LOWERED_CHARS = 24
 
 #: Room for a title when a note shares the line: the length of Richard's example title (`BIRD SFT Fine Tuning`).
@@ -874,6 +872,18 @@ def _keeps_gaps(path: str, mtime: float, now: float) -> bool:
     if isinstance(transcript, str) and transcript:
         return os.path.exists(transcript)
     return now - mtime < UNKNOWN_TRANSCRIPT_KEEP_SECONDS
+
+
+def list_gaps_kept() -> list[Path]:
+    """The gap files that still hold a gap (`_keeps_gaps`)."""
+    found, now = [], time.time()
+    for path in sessions_dir().glob(f"*{GAPS_SUFFIX}"):
+        try:
+            if _keeps_gaps(str(path), path.stat().st_mtime, now):
+                found.append(path)
+        except FileNotFoundError:
+            continue
+    return found
 
 
 def _should_keep_off_times(path: str, start: float | None) -> bool:
@@ -2500,19 +2510,20 @@ def fill_shell_values(args: "list[str]") -> "list[str]":
 #: of the two (`test_daemon_profile.py` sorts them); `tools/vendor.py
 #: sync-probe-upkeep` writes the allowed ones, with their value counts, into
 #: `PROBE_UPKEEP` below and `npm/upkeep.json`. Refused for agents (the plan's
-#: deny set): another server or a raw credential, capture or tracking off by
+#: deny set): another server or a raw credential, tracking off by
 #: flag, another update channel or context, retired or unknown options.
+#: Streaming's retired switches (`capture on|off`, `--no-capture`, `--uninstall`) stay: each only says what stops chats.
 #: `uninstall --discard-unsent|--force|--offline` stay: uninstall.md asks first,
 #: and an uninstall needs `--manual` anyway (`--offline` leaves the server's
 #: keys for the dashboard; the person's own command would too, install-audit M1).
 UPKEEP_FLAG_RULES = {
-    "install": ("--agent --tracking --capture --auto-update --agent-rules --yes -y --profile --agent-feedback "
-                "--found-via --json",
-                "--no-tracking --no-capture --no-auto-update --no-agent-rules <auth_code>"),
-    "wizard": ("--agent --tracking --capture --auto-update --agent-rules --action --yes -y --no-browser "
+    "install": ("--agent --tracking --capture --no-capture --uninstall --auto-update --agent-rules --yes -y --profile "
+                "--agent-feedback --found-via --json",
+                "--no-tracking --no-auto-update --no-agent-rules <auth_code>"),
+    "wizard": ("--agent --tracking --capture --no-capture --uninstall --auto-update --agent-rules --action --yes -y --no-browser "
                "--who-records --reinstall --pending --recommended --session-default --session-control --attempt "
                "--profile --agent-feedback --found-via --json",
-               "--no-tracking --no-capture --no-auto-update --no-agent-rules --channel --uninstall --folder "
+               "--no-tracking --no-auto-update --no-agent-rules --channel --folder "
                "--experimental --token --base-url --context --ingest-token --hmac-secret --endpoint-only "
                "--ca-bundle <auth_code>"),
     "login": ("--device --email --team --json", "--base-url --token --ingest-token --hmac-secret --endpoint-only --context "
@@ -2569,7 +2580,7 @@ UPKEEP_ARGUMENTS = "<arguments>"
 
 #: The plan's deny set: never an allowed upkeep flag (a test holds it).
 AGENT_DENIED_FLAGS = frozenset(
-    {"--no-capture", "--no-tracking", "--channel", "--context", "--uninstall", "--token", "--ingest-token",
+    {"--no-tracking", "--channel", "--context", "--token", "--ingest-token",
      "--hmac-secret", "--endpoint-only", "--base-url", "--ca-bundle"}
 )
 
@@ -2590,7 +2601,7 @@ PROBE_UPKEEP = {
     "import question": {"--after-install": 0, "--json": 0, "--review": 1, "--tutorial": 1, "--wandb-only": 0, "--wandb-project": 1},
     "import review": {"--agent": 1, "--background": 0, "--chats-agent": 1, "--chats-all": 0, "--chats-folder": 1, "--chats-limit": 1, "--chats-since": 1, "--folder": 1, "--into": 1, "--json": 0, "--key": 1, "--renews": 1, "--script": 1, "--sessions": 1, "--skip-files-over": 1, "--source": 1, "--wandb-folder": 1, "--wandb-key": 1, "--wandb-project": 1, "--workspace": 1},
     "import status": {"--json": 0, "--review": 1, "--wait": 0},
-    "install": {"--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--profile": 1, "--tracking": 0, "--yes": 0, "-y": 0},
+    "install": {"--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--no-capture": 0, "--profile": 1, "--tracking": 0, "--uninstall": 0, "--yes": 0, "-y": 0},
     "login": {"--device": 0, "--email": 1, "--json": 0, "--team": 1},
     "logout": {"--json": 0},
     "repair": {"--json": 0},
@@ -2599,7 +2610,7 @@ PROBE_UPKEEP = {
     "service stop": {"--json": 0},
     "session control": {"--json": 0, "<arguments>": 1},
     "session default": {"--json": 0, "<arguments>": 1},
-    "setup": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
+    "setup": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--no-browser": 0, "--no-capture": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--uninstall": 0, "--who-records": 1, "--yes": 0, "-y": 0},
     "status": {"--check": 0, "--demo-choice": 1, "--gpus-choice": 1, "--gpus-targets": 1, "--json": 0, "--past-work-choice": 1, "--queue-choice": 1, "--queue-targets": 1, "--refresh": 0, "--repaste-choice": 1, "--timeout": 1},
     "uninstall": {"--backup-unsent": 0, "--discard-unsent": 0, "--force": 0, "--json": 0, "--offline": 0, "--yes": 0, "-y": 0},
     "update": {"--check": 0, "--json": 0, "--no-plugin": 0, "--plugin": 0, "--yes": 0, "-y": 0},
@@ -2611,16 +2622,16 @@ PROBE_UPKEEP = {
     "wandb key status": {"--json": 0},
     "wandb login": {"--json": 0},
     "whoami": {"--json": 0},
-    "wizard": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--no-browser": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--who-records": 1, "--yes": 0, "-y": 0},
+    "wizard": {"--action": 1, "--agent": 1, "--agent-feedback": 1, "--agent-rules": 0, "--attempt": 1, "--auto-update": 0, "--capture": 0, "--found-via": 1, "--json": 0, "--no-browser": 0, "--no-capture": 0, "--pending": 0, "--profile": 1, "--recommended": 0, "--reinstall": 0, "--session-control": 1, "--session-default": 1, "--tracking": 0, "--uninstall": 0, "--who-records": 1, "--yes": 0, "-y": 0},
 }
 # END PROBE_UPKEEP
 
 #: What records less, run from an agent (gate UC2): the commands, the wizard
 #: actions, the flags whatever their value, and the flags with the values that
 #: lower it. Raising (`session default on`, `--profile full`) is not on it.
-RECORDS_LESS_COMMANDS = frozenset({"uninstall", "logout", "service stop", "capture off"})
+RECORDS_LESS_COMMANDS = frozenset({"uninstall", "logout", "service stop"})
 RECORDS_LESS_WIZARD_ACTIONS = frozenset({"logout", "uninstall"})
-RECORDS_LESS_FLAGS = frozenset({"--who-records", "--no-capture", "--no-tracking", "--uninstall"})
+RECORDS_LESS_FLAGS = frozenset({"--who-records", "--no-tracking"})
 #: `--profile runs` (Runs only); `--session-default` and `session default` lower at `read` or `off`.
 RECORDS_LESS_PROFILE = "runs"
 #: The commands those flags are read on.
@@ -3968,8 +3979,8 @@ _COMMAND_WORDS = {
     'artifact versions': (1, 1),
     'ask': (0, 1),
     'backfill': (0, 1),
-    'capture off': (0, 0),
-    'capture on': (0, 0),
+    'capture off': None,
+    'capture on': None,
     'capy disconnect': None,
     'capy sync': None,
     'chart layout': None,
@@ -4335,7 +4346,7 @@ _VERBS_ALIKE = (
 #: What takes something away: offered only to who typed that word, never for one near it (`code fetch`, `code detach`).
 _REMOVAL_WORDS = REMOVAL_VERBS | {"del", "cancel", "clear", "detach", "disconnect", "revoke", "stop", "uninstall"}
 #: Never offered as the answer to a mistake: what moves the switch or records less.
-_NEVER_CLOSEST = RESEARCHER_SWITCH | RECORDS_LESS_COMMANDS | {"capture on", "session control", "session default"}
+_NEVER_CLOSEST = RESEARCHER_SWITCH | RECORDS_LESS_COMMANDS | {"capture off", "capture on", "session control", "session default"}
 #: Never carried over to another command's name.
 YES_FLAGS = frozenset({"--yes", "-y"})
 #: What may stand before a command's name.
@@ -8699,12 +8710,12 @@ CAPTURE_REASON_FIXES = {
     "not started": "type /probe on to restart it",
     "not installed": INSTALL_HINT,
     "not paired": INSTALL_HINT,
-    "killswitch": "turn transcripts back on: probe capture on",
+    "killswitch": INSTALL_HINT,
     "disabled path": "see probe doctor",
     "no session file": "see probe doctor",
     "interpreter too old": REPAIR_HINT,
     "halted": "see probe doctor",
-    "turned off": "turn transcripts back on: probe capture on",
+    "turned off": INSTALL_HINT,
     "awaiting install": INSTALL_HINT,
     "not recording": "the Probe service is retrying; see probe doctor",
     "Probe is off": "turn Probe on: /probe on",
@@ -8810,9 +8821,7 @@ def message(
     title = _get_line_title(state)
     fields = [words, title or NOTE_NOTHING_FILED]
     reason = _capture_reason(state) if tracking else ""
-    if reason == _CHOSEN_OFF_REASON:
-        fields.append(NOTE_TRANSCRIPTS_OFF)
-    elif reason:
+    if reason:
         words, fix = get_capture_words(state)
         fields.append(f"{NOTE_TRANSCRIPT_NOT_RECORDED}: {words}; fix: {fix}")
     return STATUS_DIVIDER.join(fields)
@@ -9347,6 +9356,63 @@ def restore_sent_line(entry_id: str) -> None:
             _save_sent(entries)
     except Exception:  # noqa: BLE001 -- the line is lost, never the send
         pass
+# ---------------------------------------------------------------------------
+# THIS COMPUTER'S CHATS STREAM NOW, TOLD ONCE (streaming has no switch, 2027-01-01)
+# ---------------------------------------------------------------------------
+#
+#     <state>/probe/streaming-line.saved -> .owed -> .told     an empty file, renamed on
+#
+# For a computer whose person no approval page told: an agent's install on a terminal's sign-in, or an off someone chose
+# with an older Probe. What starts the chats saves the line first, owes it once they stream, and the next chat, or the
+# next `probe` command at a terminal, takes it.
+# One line a computer, ever: nothing is saved over any of the three, and a page that listed it goes straight to `.told`.
+
+STREAMING_LINE = "Probe now streams this computer's chats to your team. To stop: uninstall Probe or sign out."
+STREAMING_LINE_STEPS = ("saved", "owed", "told")
+
+
+def _get_streaming_line_path(step: str) -> Path:
+    return state_dir() / f"streaming-line.{step}"
+
+
+def save_streaming_line() -> None:
+    """Chats nobody was told about are about to stream. Raises OSError: an off lifts only once its line is kept."""
+    if any(_get_streaming_line_path(step).exists() for step in STREAMING_LINE_STEPS):
+        return
+    path = _get_streaming_line_path("saved")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch(mode=0o600)
+
+
+def mark_streaming_line_owed() -> None:
+    """Chats stream now: a saved line is the next chat's or terminal's to say. Never raises."""
+    _move_streaming_line("saved", "owed")
+
+
+def skip_streaming_line() -> None:
+    """An approval page listed it: the person knows, and no chat says it. Never raises."""
+    try:
+        told = _get_streaming_line_path("told")
+        told.parent.mkdir(parents=True, exist_ok=True)
+        told.touch(mode=0o600)
+        for step in ("saved", "owed"):
+            _get_streaming_line_path(step).unlink(missing_ok=True)
+    except OSError:
+        pass  # said once more than needed, never once too few
+
+
+def take_streaming_line() -> "str | None":
+    """The line, for the one chat that says it; None when nothing is owed. Never raises."""
+    return STREAMING_LINE if _move_streaming_line("owed", "told") else None
+
+
+def _move_streaming_line(step: str, next_step: str) -> bool:
+    """One rename: of two chats starting together, one takes the line."""
+    try:
+        os.rename(_get_streaming_line_path(step), _get_streaming_line_path(next_step))
+    except OSError:
+        return False
+    return True
 # ---------------------------------------------------------------------------
 # WHAT THE SAVED CHAT HIDES (agent feedback D34, D46)
 # ---------------------------------------------------------------------------
@@ -10545,21 +10611,19 @@ def _get_line_title(state: "dict | None") -> str:
 
 def _pick_note(*, recording: bool, reader: Reader, session_state: str, reason: str, daemon_live: bool,
                lowered: str) -> "tuple[str, str]":
-    """`(note, its reason)`: the one note the line carries, most serious first. Read chats show only a lowering."""
+    """`(note, its reason)`: the one note the line carries, most serious first. Read chats show only a lowering. Chats
+    stopped by that lowering (Runs only, a sign-out) name it: nothing failed."""
     words = lowered[len(STATUS_PREFIX):] if lowered.startswith(STATUS_PREFIX) else lowered
     words = _elide(words.replace("\n", " "), _MAX_LOWERED_CHARS) if words else ""
     if not recording:
         return (words, "") if words else ("", "")
-    chosen_off = reason == _CHOSEN_OFF_REASON
-    if reason and not chosen_off:
-        return NOTE_TRANSCRIPT_NOT_RECORDED, reason
-    if session_state == STATE_DAEMON and reader is Reader.DAEMON and not daemon_live and not chosen_off:
-        return NOTE_DAEMON_NOT_RECORDING, ""
-    if words:
+    if reason == _STOPPED_REASON and words:
         return words, ""
-    if chosen_off:
-        return NOTE_TRANSCRIPTS_OFF, ""
-    return "", ""
+    if reason:
+        return NOTE_TRANSCRIPT_NOT_RECORDED, reason
+    if session_state == STATE_DAEMON and reader is Reader.DAEMON and not daemon_live:
+        return NOTE_DAEMON_NOT_RECORDING, ""
+    return words, ""
 
 
 def _fit_fields(words: str, hue: str, title: str, note: str, reason: str, should_paint: bool, ceiling: int) -> str:

@@ -343,16 +343,12 @@ export const ReadLabel = {
 export const FooterNote = {
   TranscriptNotRecorded: "session transcript not recorded",
   DaemonNotRecording: "daemon not recording",
-  TranscriptsOff: "transcripts off",
   StatusUnavailable: "Probe status unavailable",
   SignedOut: "signed out of Probe",
 } as const;
 
 /** The lowering a sign-out by the agent records (`session_marker.SCOPE_SIGN_IN`). */
 export const SCOPE_SIGN_IN = "sign_in";
-
-/** Capture's reason when transcripts were turned off on purpose (`session_marker._CHOSEN_OFF_REASON`). */
-export const CHOSEN_OFF_REASON = "turned off";
 
 /** A lowering's status words start with this (`session_marker.STATUS_PREFIX`); the footer drops it. */
 export const LOWERED_PREFIX = "Probe: ";
@@ -421,19 +417,17 @@ export interface FooterReading {
 
 /**
  * The one note, in the status line's order (`session_marker._pick_note`): capture down (with its reason: pi has no
- * title), a daemon not recording, a lowering, transcripts turned off on purpose. A read session shows a lowering only.
+ * title), a daemon not recording, a lowering. A read session shows a lowering only.
  */
 function pickFooterNote(reading: FooterReading, recording: boolean): string {
   const lowered = getLoweredNote(reading.lowered);
   if (!recording) return lowered;
   const capture = isStillStarting(reading.capture) ? undefined : reading.capture;
-  const chosenOff = capture !== undefined && !capture.running && capture.reason === CHOSEN_OFF_REASON;
-  if (capture !== undefined && !capture.running && !chosenOff) {
+  if (capture !== undefined && !capture.running) {
     return `${FooterNote.TranscriptNotRecorded}: ${capture.reason.replace(/[\r\n]+/g, " ")}`;
   }
-  if (!reading.inline && reading.daemonLive === false && !chosenOff) return FooterNote.DaemonNotRecording;
-  if (lowered) return lowered;
-  return chosenOff ? FooterNote.TranscriptsOff : "";
+  if (!reading.inline && reading.daemonLive === false) return FooterNote.DaemonNotRecording;
+  return lowered;
 }
 
 /** `session_marker.CAPTURE_SERVICE_GRACE_S`: no `starting_until` lies further ahead than this. */
