@@ -108,7 +108,7 @@ plugin is added to the central prbe-ai marketplace, the install becomes `probe-r
   | on, the daemon records | `● on \| BIRD SFT Fine Tuning` (green dot) |
   | on, the agent records | `● on (inline) \| BIRD SFT Fine Tuning` (green dot) |
   | read | `● read (daemon) \| BIRD SFT Fine Tuning` (yellow dot) |
-  | off | `● off` alone (red dot) |
+  | off | `● off` alone (red dot), whatever Probe's service is doing; only `signed out of Probe` comes before it |
   | Probe not set up | nothing |
   | a problem | `… \| BIRD SFT Fine Tuning \| session transcript not recorded` (the note in yellow) |
   | Probe's service can't draw it yet | `● Probe service updating`, `● Probe service starting` or `● Probe service busy` (yellow dot) |

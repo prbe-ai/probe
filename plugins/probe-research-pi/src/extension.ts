@@ -55,6 +55,7 @@ import {
 } from "./mcpBridge.js";
 import { approvalsDir, extensionLogFile, MCP_TOKEN_ENV, probeConfigPath, probeStateDir, pythonMissingFile, type PathEnv } from "./core/paths.js";
 import { hostedServicePid } from "./core/hosted.js";
+import { getOffFooter } from "./core/offChat.js";
 import { isReadOnlySeat } from "./core/readOnlySeat.js";
 import { Mailbox } from "./core/reads.js";
 import { ledgerFor, notifyLevel } from "./core/serverNotices.js";
@@ -360,15 +361,18 @@ function getEarliest(...times: (number | null)[]): number | null {
  * The footer for this session: the status line's words (`trackingState.ts`). In `daemon` it reads the lease and the
  * worker stamp: a worker with no lease yet is STARTING (no note) while the companion key is held, for
  * DAEMON_START_GRACE_MS after the service asked for it (no stamp: no end). pi's own failures (no reading, a kept one
- * past its time, an unreadable config) read `Probe status unavailable`, never hidden: hidden is Probe not set up.
+ * past its time, an unreadable config) read `Probe status unavailable`, never hidden: hidden is Probe not set up. An
+ * off chat with no reading still says off, from this computer's own files (`offChat.ts`, Richard, 2027-01-01).
  */
 function getFooter(s: SessionState, sessionId: string, lease?: { status: DaemonStatusValue; reason: string | null }): Footer {
   const cached = s.probe.tracking;
   const now = Date.now();
   const unavailable: Footer = { text: STATUS_UNAVAILABLE_FOOTER, redrawAtMs: null };
   const hidden: Footer = { text: undefined, redrawAtMs: null };
-  if (!cached) return hasProbeTokenInEnv() || fs.existsSync(probeConfigPath(process.env)) ? unavailable : hidden;
-  if (cached.keptUntilMs !== undefined && now >= cached.keptUntilMs) return unavailable;
+  if (!cached && !hasProbeTokenInEnv() && !fs.existsSync(probeConfigPath(process.env))) return hidden;
+  if (!cached || (cached.keptUntilMs !== undefined && now >= cached.keptUntilMs)) {
+    return { ...unavailable, text: getOffFooter(sessionId) ?? STATUS_UNAVAILABLE_FOOTER };
+  }
   if (cached.configured === Configured.Unreadable) return unavailable;
   const kept = cached.keptUntilMs ?? null;
   // The agent signed the person out: the status alone, before off or any note (`render_signed_out`). A token in

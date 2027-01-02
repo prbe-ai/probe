@@ -797,6 +797,9 @@ describe("registerExtension — the footer when pi cannot say, and by the clock"
     writeFileSync(process.env.PROBE_CONFIG_PATH!, JSON.stringify(content));
   }
 
+  /** A signed-in computer whose new chats start on: an undecided chat is not off. */
+  const ON_BY_DEFAULT = { token: "probe_pat_x", defaults: { session_state: "full" } };
+
   /** The Probe service's `<sid>.worker` stamp (`session_marker.write_worker_stamp`). */
   function writeWorkerStamp(sid: string, state: string, atMs: number): void {
     const dir = join(process.env.XDG_STATE_HOME!, "probe", "sessions");
@@ -817,7 +820,7 @@ describe("registerExtension — the footer when pi cannot say, and by the clock"
   });
 
   it("shows `status unavailable`, never no footer, when the state cannot be read on a machine Probe is set up on", async () => {
-    writeConfig({ token: "probe_pat_x" });
+    writeConfig(ON_BY_DEFAULT);
     failOnce();
     const { api, handlers } = fakeExtensionAPI();
     await registerExtension(api as never, tmp);
@@ -828,7 +831,7 @@ describe("registerExtension — the footer when pi cannot say, and by the clock"
   });
 
   it("reads the state again at the next prompt when the first read failed, so the footer is not stuck", async () => {
-    writeConfig({ token: "probe_pat_x" });
+    writeConfig(ON_BY_DEFAULT);
     const sid = uniqueSessionId("first-read-fails");
     failOnce();
     answerOnce(sid, { state: "on" });
@@ -883,7 +886,7 @@ describe("registerExtension — the footer when pi cannot say, and by the clock"
   });
 
   it("shows `status unavailable` when a later read fails: the last reading is not kept outside the rechecks", async () => {
-    writeConfig({ token: "probe_pat_x" });
+    writeConfig(ON_BY_DEFAULT);
     const sid = uniqueSessionId("status-fails");
     answerOnce(sid, { state: "on" });
     failOnce();
@@ -894,6 +897,33 @@ describe("registerExtension — the footer when pi cannot say, and by the clock"
     expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", "● on (inline, manual)");
     await captureStderr(() => commands.get("probe-status")!.handler("", ctx));
     expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", STATUS_UNAVAILABLE_FOOTER);
+  });
+
+  /** The chat's stored switch, as `/probe off` leaves it. */
+  function writeState(sid: string, state: string): void {
+    const dir = join(process.env.XDG_STATE_HOME!, "probe", "sessions");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${sid}.state`), `${state}\n`);
+  }
+
+  it.each([
+    { state: "off", footer: "○ off (manual)" },
+    { state: "full", footer: STATUS_UNAVAILABLE_FOOTER },
+  ])("says what the chat's own switch allows when no read answers: $state", async ({ state, footer }) => {
+    writeConfig({ token: "probe_pat_x" });
+    const sid = uniqueSessionId(`silent-${state}`);
+    writeState(sid, state);
+    failOnce(); // the first read
+    answerOnce(sid, { state, tracking: state !== "off" });
+    failOnce(); // a later one
+    const { api, handlers, commands } = fakeExtensionAPI();
+    await registerExtension(api as never, tmp);
+    const ctx = fakeContext({ sessionId: sid, sessionFile: undefined, hasUI: true });
+    await handlers.get("session_start")!({ reason: "startup" }, ctx);
+    expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", footer);
+    await handlers.get("before_agent_start")!({ systemPrompt: "BASE" }, ctx);
+    await captureStderr(() => commands.get("probe-status")!.handler("", ctx));
+    expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", footer);
   });
 
   it.each([
@@ -922,6 +952,27 @@ describe("registerExtension — the footer when pi cannot say, and by the clock"
     const ctx = fakeContext({ sessionId: sid, sessionFile: undefined, hasUI: true });
     await handlers.get("session_start")!({ reason: "startup" }, ctx);
     expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", "● on (inline, manual)");
+  });
+
+  it("says off when a kept reading runs out and the chat was switched off meanwhile", async () => {
+    pair();
+    writeConfig(ON_BY_DEFAULT);
+    vi.useFakeTimers();
+    vi.setSystemTime(EPOCH_MS);
+    const sid = uniqueSessionId("kept-then-off");
+    answerOnce(sid, { state: "on", capture: NOT_RECORDING }); // the start's read
+    answerOnce(sid, { state: "on", capture: NOT_RECORDING }); // the read-back
+    failOnce();
+    failOnce();
+    initializeOnce(() => {}); // the last look never answers: only the clock can change the footer
+    const { api, handlers } = fakeExtensionAPI();
+    await registerExtension(api as never, tmp);
+    const ctx = fakeContext({ sessionId: sid, sessionFile: join(tmp, `${sid}.jsonl`), hasUI: true });
+    await startSession(handlers, ctx);
+    writeState(sid, "off");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(ctx.setStatus).toHaveBeenLastCalledWith("probe-tracking", "○ off (manual)");
+    rmSync(shutdownSentinelFile(sid), { force: true });
   });
 
   it("keeps the last reading through a failed recheck, then says `status unavailable` by the clock alone", async () => {

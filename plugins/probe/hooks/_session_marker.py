@@ -10642,6 +10642,152 @@ def get_lowered_status_word(config: "dict | None" = None) -> str:
         if entry["scope"] != SCOPE_SIGN_IN and entry.get("status"):
             return entry["status"]
     return ""
+
+
+# ---------------------------------------------------------------------------
+# WHOSE LINE IT IS, AND AN OFF CHAT'S LINE. Shared by the service's renderer (`service/jobs/statusline_render.py`) and
+# the status-line command, which draws an off chat itself when no service answers (`hooks/statusline.py` OffChat).
+# `agents`: the captured agents as `(id, session variable)`, in the registry's order (this file reads no registry).
+# ---------------------------------------------------------------------------
+
+#: What a status-line command hands over (`hooks/statusline.py` RENDER_ENV holds the same): Kimi's footer switch and
+#: prefix, the agent a Probe-written chain names (`foundation.status_line_env.AGENT_ENV`), and the config file it reads.
+LINE_KIMI_ENV = "KIMI_CODE_STATUS_LINE"
+LINE_PREFIX_ENV = "PROBE_SL_PREFIX"
+LINE_AGENT_ENV = "PROBE_STATUS_LINE"
+LINE_CONFIG_ENV = "PROBE_CONFIG_PATH"
+#: The agents whose status lines run the command unnamed: Claude Code's `statusLine`, Kimi's footer.
+LINE_CLAUDE_AGENT = "claude_code"  # harness-literal-ok: the status line is a Claude Code feature
+LINE_KIMI_AGENT = "kimi_code"  # harness-literal-ok: Kimi Code's footer runs the same command
+#: A config file a caller names past this size is not read.
+MAX_LINE_CONFIG_BYTES = 1 << 20
+
+
+def is_kimi_line(env) -> bool:
+    """Kimi Code sets this on its status-line command's environment."""
+    return env.get(LINE_KIMI_ENV) == "1"
+
+
+def get_line_agent(env, agents) -> str:
+    """Whose status line this is: the captured agent a Probe-written command names (LINE_AGENT_ENV),
+    else Kimi's footer or Claude Code's `statusLine`."""
+    named = env.get(LINE_AGENT_ENV) or ""
+    if named and any(named == agent for agent, _session_env in agents):
+        return named
+    return LINE_KIMI_AGENT if is_kimi_line(env) else LINE_CLAUDE_AGENT
+
+
+def _get_uuid_tail(value: str) -> str:
+    """The UUID a harness id ends with (Kimi's `session_<uuid>`): Probe keys every session by it."""
+    tail = value[-36:]
+    if len(tail) == 36 and tail.count("-") == 4 and all(c in "0123456789abcdefABCDEF-" for c in tail):
+        return tail.lower()
+    return value
+
+
+def get_line_session_id(payload, env, agent: str, agents) -> str:
+    """The session this status line belongs to: the payload's `session_id`, Kimi's `sessionId` (empty before its first
+    message), the transcript's file name, then, for a stdin a chain drained, the agent's own variable. Never another
+    agent's: it names another chat (the one this agent was started from)."""
+    session_id = payload.get("session_id")
+    if isinstance(session_id, str) and session_id:
+        return session_id
+    if "sessionId" in payload:
+        kimi_session = payload.get("sessionId")
+        return _get_uuid_tail(kimi_session) if isinstance(kimi_session, str) and kimi_session else ""
+    transcript = payload.get("transcript_path")
+    if isinstance(transcript, str) and transcript:
+        stem = os.path.splitext(os.path.basename(transcript))[0]
+        if stem:
+            return stem
+    own = dict(agents).get(agent)
+    return env.get(own) or "" if own else ""
+
+
+def load_line_config(env) -> "tuple[dict, str | None]":
+    """`(config, problem)`: the caller's Probe config (its LINE_CONFIG_ENV when it names an absolute file, a regular
+    one, at most MAX_LINE_CONFIG_BYTES), else this process's default one. A missing file is `({}, None)`: not set up.
+    The default file that exists but cannot be read or parsed is `({}, "<path>: <ExceptionType>")`: broken, which the
+    line must never show as "not set up". A caller-named file reads `({}, None)` either way: a fenced caller may name
+    any path, and the answer must not tell it which paths outside its fence exist."""
+    named = env.get(LINE_CONFIG_ENV) or ""
+    is_named = os.path.isabs(named)
+    path = Path(named) if is_named else config_path()
+    try:
+        data = json.loads(_read_config_text(path, require_regular=is_named, max_bytes=MAX_LINE_CONFIG_BYTES))
+    except FileNotFoundError:
+        return {}, None
+    except (OSError, ValueError) as exc:
+        return {}, None if is_named else f"{path}: {type(exc).__name__}"
+    if not isinstance(data, dict):
+        return {}, None if is_named else f"{path}: not an object"
+    return data, None
+
+
+def is_stored_state_unknown(session_id: str) -> bool:
+    """The chat's decision is there and cannot be told: a `.state` word this copy does not know (a newer CLI's), or a
+    file that is there and does not read. It must read as unknown, not as the default `session_state` falls back to
+    (off on an auto computer, of a chat that may be recorded)."""
+    if not valid_session_id(session_id):  # the id comes from the caller: never a path outside sessions/
+        return False
+    for path in (state_path(session_id), tracking_signal_path(session_id)):  # the older file, only with no newer one
+        try:
+            raw = path.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return True
+        if raw:
+            return path == state_path(session_id) and normalize_state(raw) is None
+    return False
+
+
+def render_sign_in(config: dict, env, *, should_paint: bool = True) -> "str | None":
+    """The line of a computer with no key for the caller, said before any chat's state: only another computer's key is
+    saved here (a shared or copied home, F1 D24), the agent signed the person out (fixes-1107b PR B), or "": Probe is
+    not set up. None: the caller is signed in."""
+    if not (env.get("PROBE_TOKEN") or env.get("PROBE_MCP_TOKEN")) and is_signed_in_elsewhere(config):
+        return render_sign_in_here(should_paint=should_paint)
+    if configured(config, environ=env):
+        return None
+    is_signed_out = any(entry["scope"] == SCOPE_SIGN_IN for entry in load_lowered_now(config))
+    return render_signed_out(should_paint=should_paint) if is_signed_out else ""
+
+
+def render_off_chat(session_id: str, config: dict, env, *, should_paint: bool = True) -> "str | None":
+    """The segment of a chat Probe is off for, from this computer's files alone: its switch says off, or nobody has
+    decided and new chats start off. None for any other chat, and for a state this copy does not know. `session_id`:
+    "" before the chat has one (Kimi's first draws): the default decides. `env`: the chat's own environment, which its
+    SessionStart seeds the switch from."""
+    if is_stored_state_unknown(session_id):
+        return None
+    state = session_state(session_id)
+    if state is None:
+        state, _source = resolve_state_default(None, config, environ=env)
+    if state != STATE_OFF:
+        return None
+    is_auto = is_auto_chat(session_id, config) if session_id else is_auto_machine(config)
+    return render(None, configured=True, tracking=False, color=should_paint, session_state=state, is_manual=not is_auto)
+
+
+def make_kimi_line(payload, env, segment: str) -> str:
+    """Kimi's footer line 1, which its command replaces: the researcher's own first line when the
+    chain hands one over (LINE_PREFIX_ENV), else Kimi's `model  ~/cwd  branch`, then the segment."""
+    prefix = (env.get(LINE_PREFIX_ENV) or "").strip()
+    if not prefix:
+        parts = []
+        model = payload.get("model")
+        if isinstance(model, str) and model:
+            parts.append(model)
+        cwd = payload.get("cwd")
+        if isinstance(cwd, str) and cwd:
+            home = env.get("HOME") or os.path.expanduser("~")
+            parts.append("~" + cwd[len(home):] if home and (cwd == home or cwd.startswith(home + os.sep)) else cwd)
+        branch = payload.get("gitBranch")
+        if isinstance(branch, str) and branch:
+            parts.append(branch)
+        prefix = "  ".join(parts)
+    return "  ".join(part for part in (prefix, segment) if part)
 # ---------------------------------------------------------------------------
 # WHICH SESSION RUNS THIS PROCESS, for a harness that does not say.
 #
