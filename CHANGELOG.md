@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1102.0
+
+- Fixed: a job whose home folder stopped answering waited twice, two seconds, on its first `strict` or `sync` write; now it waits one second, once.
+- **Pane authoring.** The pane guide directs comparison bars to Probe’s charts with the original values.
+- The published API schema now describes optional pagination for team members, invitations and people.
+- Browsing people and workspaces now requests one page at a time on supported servers. Earlier servers and existing continuation tokens still work.
+
 ## 0.1101.0
 
 - **`probe session answer` takes its words from the shared contract.** `accept`, `decline` and `done` come from the same list the
