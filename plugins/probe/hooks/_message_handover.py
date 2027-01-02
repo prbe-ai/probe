@@ -116,7 +116,7 @@ def settle(record: dict, has_gone_out: bool, ledger) -> "list[dict]":
     found = {one["id"]: load_claimed(claimed, one["id"]) for one in said if "id" in one}
     # After the files: a hook writes its claim's line before the file is there.
     shown_before, claims = load_log(claimed / "shown.jsonl"), load_log(claimed / "log.jsonl")
-    shown = []
+    shown, given_back = [], []
     for one in said:
         is_out = has_gone_out and one.get("is_said") is True
         if "id" not in one:
@@ -131,12 +131,18 @@ def settle(record: dict, has_gone_out: bool, ledger) -> "list[dict]":
             shown.append(message)
         elif one.get("claim") is None or _get_last_claim(claims, one["id"], one["claim"]) == one["claim"]:
             waiting.mkdir(parents=True, exist_ok=True)
+            for banner in record["banners"]:
+                if banner.get("id") == one["id"]:  # before it waits: whoever takes it next takes its line too
+                    _settle_banner(banner, False, ledger)
+                    given_back.append(one["id"])
             with contextlib.suppress(FileNotFoundError):  # withdrawn this instant
                 os.rename(path, waiting / path.name)
     if shown:
         _mark_shown(claimed / "shown.jsonl", shown, record["event"])
     ids = {one["id"] for one in said if "id" in one and one.get("is_said")}
     for banner in record["banners"]:
+        if banner.get("id") in given_back:
+            continue
         _settle_banner(banner, has_gone_out and banner.get("id") in (None, *ids), ledger)
     return shown
 

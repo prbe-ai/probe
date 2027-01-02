@@ -85,7 +85,8 @@ export const BANNER_SEVERITIES: string[] = [ServerSeverity.Warning, ServerSeveri
 export const NOTICE_SEVERITIES: string[] = [ServerSeverity.Warning, ServerSeverity.Info];
 export const AGENT_AUDIENCES: string[] = [ServerAudience.Agent, ServerAudience.Both];
 export const PERSON_AUDIENCES: string[] = [ServerAudience.Person, ServerAudience.Both];
-/** `reads_hook.BANNER_SUFFIX`: `claimed/<sid>/<message id>.banner`, its person's notice was shown. */
+/** `reads_hook.BANNER_SUFFIX`: `claimed/<sid>/<message id>.banner` (a Probe team message's: `<id>.<digest>.banner`), its
+ * person's notice was shown. */
 export const BANNER_SUFFIX = ".banner";
 const BANNER_ID = /^[A-Za-z0-9_]{1,64}$/;
 export const TEXT_MESSAGE = "[Probe] relevant info from daemon:\n{message}";
@@ -130,20 +131,20 @@ export const INBOX_LABEL_TAG = "[Probe]";
 export const INBOX_TAG_SAFE = "(Probe";
 const INBOX_TAG = /\[probe/gi;
 /** `mailbox.INBOX_TAG_FOLDED`: the tag as the matcher reads it, after NFKC
- * folding, without format characters (Unicode Cf), in lower case. */
+ * folding, without format characters (Unicode Cf) and those a reader sees nothing of (`mailbox.UNSEEN`), in lower case. */
 const INBOX_TAG_FOLDED = "[probe";
-const FORMAT_CHAR = /^\p{Cf}$/u;
+const UNSEEN_CHAR = /^[\p{Cf}\p{Default_Ignorable_Code_Point}]$/u;
 const ASCII_ONLY = /^[\x00-\x7f]*$/;
 
 /** `mailbox._tag_spans`: where `value` carries the tag, in its own UTF-16
  * offsets -- the ASCII spelling in any case, or a lookalike NFKC folds to it,
- * with format characters inside or around it. */
+ * with format or unseen characters inside or around it. */
 function tagSpans(value: string): Array<[number, number]> {
   if (ASCII_ONLY.test(value)) return [...value.matchAll(INBOX_TAG)].map((m) => [m.index!, m.index! + m[0].length]);
   const folded: Array<[string, number, number]> = []; // (character, its original's start, end)
   let at = 0;
   for (const ch of value) {
-    if (!FORMAT_CHAR.test(ch)) {
+    if (!UNSEEN_CHAR.test(ch)) {
       for (const piece of ch.normalize("NFKC").toLowerCase()) folded.push([piece, at, at + ch.length]);
     }
     at += ch.length;
@@ -183,6 +184,8 @@ export function inboxSafe(text: string): string {
 
 /** `mailbox.TEXT_INBOX_PROBE_TEAM`: a Probe team message's first line. */
 export const TEXT_INBOX_PROBE_TEAM = "[Probe] Message from the Probe team:";
+/** `mailbox.TEXT_PROBE_TEAM_BANNER_PLAIN`: its person's line where the service wrote none (`personLine`), one from before it. */
+export const TEXT_PROBE_TEAM_BANNER_PLAIN = "[Probe] The Probe team sent your agent a message.";
 
 /** `mailbox.quote_lines`: every line after the first quoted, and no word changed. */
 export function quoteLines(text: string): string {
@@ -263,11 +266,13 @@ export interface Message {
   /** `Message.partial` (S1): on a message with `ask`, the reader's partial answer (no slot, never a
    * wake, not while a `probe ask --wait` holds its ask); on an ask's end, it follows one. */
   partial?: boolean;
+  /** A Probe team message's line for its person (`mailbox.render_probe_team_banner`). */
+  personLine?: string | null;
   /** Which version it is (`mailbox.get_digest`). */
   digest?: string;
 }
 
-/** A person's notice for a server message, taken (`Mailbox.takeBanners`). */
+/** A person's notice for a server message or one from the Probe team, taken (`Mailbox.takeBanners`). */
 export interface Banner {
   marker: string;
   text: string;
@@ -306,11 +311,12 @@ function parseMessage(data: Record<string, unknown> | null): Message | null {
   const origin = optionalString(data.origin);
   const severity = optionalString(data.severity);
   const audience = optionalString(data.audience);
+  const personLine = optionalString(data.person_line);
   if (ask === undefined || question === undefined || reason === undefined || origin === undefined) return null;
-  if (severity === undefined || audience === undefined) return null;
+  if (severity === undefined || audience === undefined || personLine === undefined) return null;
   return {
     id: data.id, kind: data.kind, text: typeof data.text === "string" ? data.text : "", ask, question, reason,
-    expiresAt: Number(data.expires_at) || 0, origin, severity, audience, partial: data.partial === true, digest: makeDigest(data),
+    expiresAt: Number(data.expires_at) || 0, origin, severity, audience, partial: data.partial === true, digest: makeDigest(data), personLine,
     readers: Array.isArray(data.readers)
       ? data.readers.map((one) => ({ pid: Number(one?.pid), start: String(one?.start_time ?? "") })).filter((one) => one.pid > 1)
       : null,
@@ -736,7 +742,8 @@ export class Mailbox {
   /** `reads_hook.take_banners`: the person's notices for claimed server messages none was shown for
    * yet, each taken by an exclusive marker (one emitter, R28). A notice (warning, info) is the
    * person's once per COMPUTER too: shown only when the ledger (`getLedger`, asked only for a notice)
-   * gives this extension its claim; with no ledger (no account here) once per session, as a refusal. */
+   * gives this extension its claim; with no ledger (no account here) once per session, as a refusal. Also
+   * the lines of the Probe team's messages `deliver` has just handed over (`reads_hook.take_team_banners`). */
   takeBanners(getLedger: () => MessageLedger | null): Banner[] {
     let names: string[];
     try {
@@ -747,14 +754,20 @@ export class Mailbox {
     const out: Banner[] = [];
     let ledger: MessageLedger | null | undefined;
     for (const name of names) {
-      if (!name.includes(`-${SERVER_ID_PREFIX}`) || !name.endsWith(".json") || name.split(".").length !== 2) continue;
+      const isOurs = this.lastClaimed.some((id) => name.endsWith(`-${id}.json`));
+      if (!(isOurs || name.includes(`-${SERVER_ID_PREFIX}`)) || !name.endsWith(".json") || name.split(".").length !== 2) continue;
       const msg = parseMessage(readJson(join(this.dir("claimed"), name)));
-      if (!shouldShowBanner(msg) || !BANNER_ID.test(msg.id)) continue;
-      const marker = join(this.dir("claimed"), msg.id + BANNER_SUFFIX);
+      const isTeams = isOurs && msg?.origin === ORIGIN_PROBE_TEAM;
+      if (!msg || !(isTeams || shouldShowBanner(msg)) || !BANNER_ID.test(msg.id)) continue;
+      const marker = join(this.dir("claimed"), msg.id + (isTeams ? `.${msg.digest}` : "") + BANNER_SUFFIX);
       try {
         fs.closeSync(fs.openSync(marker, "wx"));
       } catch {
         continue; // shown already, here or by another deliverer
+      }
+      if (isTeams) {
+        out.push({ marker, text: msg.personLine || TEXT_PROBE_TEAM_BANNER_PLAIN, severity: ServerSeverity.Info, claim: null });
+        continue;
       }
       const severity = msg.severity || ServerSeverity.Blocking;
       let claim: Claim | null = null;

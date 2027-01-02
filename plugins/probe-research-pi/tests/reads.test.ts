@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   DAEMON_START_GRACE_S, INBOX_PREFIX, KIND_ALERT, Mailbox, MSG_BACK_TO_NORMAL, MSG_READER_FAILING, ORIGIN_HINT,
-  ORIGIN_INBOX, ORIGIN_PROBE_TEAM, SLOT_HINT, SLOT_UNASKED, inboxSafe, oneLabel, rendered,
+  ORIGIN_INBOX, ORIGIN_PROBE_TEAM, SLOT_HINT, SLOT_UNASKED, TEXT_PROBE_TEAM_BANNER_PLAIN, inboxSafe, oneLabel, rendered,
 } from "../src/core/reads.js";
 import { serviceLockFile } from "../src/core/hosted.js";
 
@@ -423,6 +423,27 @@ describe("messages Probe held for the session (swarm visibility G7)", () => {
     box.markShown(box.lastClaimed, "pi poller");
     const shown = readFileSync(join(tmp, "reads", "claimed", SID, "shown.jsonl"), "utf-8").trim().split("\n");
     expect(shown.map((line) => JSON.parse(line).origin)).toEqual([undefined, ORIGIN_PROBE_TEAM]);
+  });
+
+  it("gives the person the Probe team's line once, and only for a message it has just handed over", () => {
+    status("ok");
+    const team = { text: "[Probe] Message from the Probe team:\n> > update it", origin: ORIGIN_PROBE_TEAM };
+    const line = '[Probe] The Probe team sent your agent a message: "update it"';
+    const marker = join(tmp, "reads", "claimed", SID, "s1.383f774cbfbe542a.banner"); // `mailbox.get_digest`'s
+    mkdirSync(dirname(marker), { recursive: true });
+    writeFileSync(join(dirname(marker), "s1.0000000000000000.banner"), ""); // other words of it, that a hook had
+    publish("s1", "message", { ...team, person_line: line }, 1);
+    publish("s2", "message", team, 2); // an older Probe service's
+    expect(box.deliver(box.newTurn(), "pi poller", false, false, true)).toEqual([]);
+    expect(box.takeBanners(() => null)).toEqual([]); // idle: they wait, and so do their lines
+    expect(box.deliver(box.currentTurn(), "pi poller", true, false, true)).toHaveLength(2);
+    expect(box.takeBanners(() => null)).toEqual([
+      { marker, text: line, severity: "info", claim: null },
+      { marker: marker.replace("s1.", "s2."), text: TEXT_PROBE_TEAM_BANNER_PLAIN, severity: "info", claim: null },
+    ]);
+    expect(box.takeBanners(() => null)).toEqual([]);
+    rmSync(marker); // one a hook handed over: that hook's to show
+    expect(new Mailbox(join(tmp, "reads"), join(tmp, "sessions"), SID).takeBanners(() => null)).toEqual([]);
   });
 
   it("leaves one from the Probe team to the process a person is with, whichever wrote the labels last", () => {

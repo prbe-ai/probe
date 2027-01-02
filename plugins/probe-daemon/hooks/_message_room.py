@@ -37,6 +37,13 @@ def choose(said: "list[dict]", fits: "Callable[[list[str]], bool]", *, is_alone:
     return texts
 
 
+def get_notice(record: dict, is_going: "Callable[[dict], bool]") -> "str | None":
+    """The person's lines in the output that carries `record` (`reads_hook._hand_over`'s): the chat's own, then those of
+    the messages that go out with it. One left out for lack of room shows none."""
+    lines = [record.get("notice"), *(one.get("person_line") for one in record["said"] if is_going(one))]
+    return "\n".join(line for line in lines if line) or None
+
+
 def make_short(one: dict, more: int = 0) -> str:
     """A message's start (HEAD_CHARS and `more`), where all of it is, and its last two lines; all of it when that is no
     longer."""

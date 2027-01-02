@@ -86,6 +86,8 @@ one (`take_banners`: an exclusive marker beside the claim, so both plugins' hook
 a Stop wake counts as shown, since the woken turn is in front of them. A NOTICE (wave 2: severity
 warning, posted by a `probe` command the agent ran) is the person's once per COMPUTER: its banner
 also takes the person's claim in the seen ledger every client shares (`_server_ledger.py`).
+A message from the PROBE TEAM has its banner too (`take_team_banners`), by such a marker for each version of
+its words: only in the output that shows the agent that message, and given back with it.
 
 SHOWN, SAID AT ONCE (G7). Once its output carrying a message Probe held for the
 session (`origin` "inbox") went out -- and only then, after its `shown` line --
@@ -159,6 +161,8 @@ INBOX_QUOTE = "> "
 INBOX_LABEL_TAG = "[Probe]"
 #: `mailbox.TEXT_INBOX_PROBE_TEAM`: a Probe team message's first line.
 TEXT_INBOX_PROBE_TEAM = "[Probe] Message from the Probe team:"
+#: `mailbox.TEXT_PROBE_TEAM_BANNER_PLAIN`: its person's line where the service wrote none (`person_line`), one from before it.
+TEXT_PROBE_TEAM_BANNER_PLAIN = "[Probe] The Probe team sent your agent a message."
 INBOX_TAG = re.compile(r"\[probe", re.IGNORECASE)
 INBOX_TAG_SAFE = "(Probe"
 INBOX_LINE_BREAK = re.compile("\r\n|[\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029]")
@@ -185,7 +189,8 @@ BANNER_SEVERITIES = ("warning", "blocking")
 AGENT_AUDIENCES = ("agent", "both")
 PERSON_AUDIENCES = ("person", "both")
 #: `claimed/<sid>/<message id>.banner`: its person's banner was shown (an exclusive create). By
-#: id, so a file an older service named by time gets its one banner too.
+#: id, so a file an older service named by time gets its one banner too. A Probe team message's is
+#: `<message id>.<digest>.banner`: changed words have their own line, and no marker is ever taken over.
 BANNER_SUFFIX = ".banner"
 BANNER_ID_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
 
@@ -425,11 +430,12 @@ def _message(data: "dict | None") -> "dict | None":
             "expires_at": float(data.get("expires_at") or 0.0), "origin": data.get("origin"),
             "severity": data.get("severity"), "audience": data.get("audience"),
             "partial": data.get("partial") is True, "allow_all_text": data.get("allow_all_text"),
+            "person_line": data.get("person_line"),
         }
     except (KeyError, TypeError, ValueError):
         return None
     if not all(_optional_str(msg[k]) for k in ("ask", "question", "reason", "origin", "severity", "audience",
-                                                "allow_all_text")):
+                                                "allow_all_text", "person_line")):
         return None
     return msg
 
@@ -446,24 +452,27 @@ def _is_for_agent(msg: dict) -> bool:
     return msg.get("kind") != KIND_SERVER or (msg.get("audience") or "both") in AGENT_AUDIENCES
 
 
+#: `mailbox.UNSEEN`: Unicode's Default_Ignorable_Code_Point.
+UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164"
+                    "\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]")
 #: `mailbox.INBOX_TAG_FOLDED`, `_tag_spans`, `_untagged` (the parity test pins them).
 #: The tag as the matcher reads it: after NFKC folding (a fullwidth `［Ｐｒｏｂｅ］`
 #: is the tag), without format characters (Unicode Cf: a zero-width space in
-#: `[Pro\u200bbe]` hides nothing), in lower case (review of #3451).
+#: `[Pro\u200bbe]` hides nothing) and UNSEEN ones, in lower case (review of #3451).
 INBOX_TAG_FOLDED = "[probe"
 
 
 def _tag_spans(value: str) -> "list[tuple[int, int]]":
     """Where `value` carries the tag, as (start, end) of the original text: the
     ASCII spelling in any case, or any lookalike that NFKC folds to it, with
-    format characters inside or around it."""
+    format or UNSEEN characters inside or around it."""
     if value.isascii():
         return [(m.start(), m.end()) for m in INBOX_TAG.finditer(value)]
     import unicodedata
 
     folded: list = []  # (character, where its original character starts)
     for at, ch in enumerate(value):
-        if unicodedata.category(ch) == "Cf":
+        if unicodedata.category(ch) == "Cf" or UNSEEN.match(ch):
             continue
         for piece in unicodedata.normalize("NFKC", ch).lower():
             folded.append((piece, at))
@@ -1043,7 +1052,9 @@ def _make_entry(msg: dict, text: str, has_waited: bool) -> dict:
     fits messages (`_message_room`) where all of it is and whether it was held back before."""
     where = f"`probe ask {msg['ask']}` prints it whole" if msg["kind"] == KIND_ANSWER else f"all of it is in {msg['file']}"
     return {"id": msg["id"], "digest": _handover("handover").make_digest(msg.get("text"), msg.get("allow_all_text")),
-            "claim": msg.get("claim"), "text": text, "where": where, "has_waited": has_waited}
+            "claim": msg.get("claim"), "text": text, "where": where, "has_waited": has_waited,
+            **({"person_line": msg.get("person_line") or TEXT_PROBE_TEAM_BANNER_PLAIN}
+               if msg.get("origin") == ORIGIN_PROBE_TEAM else {})}
 
 
 def deliver_items(sid: str, token: str, by: str, payload: dict) -> "list[dict]":
@@ -1099,12 +1110,12 @@ def deliver_items(sid: str, token: str, by: str, payload: dict) -> "list[dict]":
     return out
 
 
-def _take_banner(sid: str, msg: dict) -> "Path | None":
+def _take_banner(sid: str, msg: dict, version: str = "") -> "Path | None":
     """The exclusive create of `msg`'s banner marker: its path when this hook took it, else None
     (shown already, by this hook or another, or an id that is no plain word)."""
     if not BANNER_ID_RE.fullmatch(msg["id"]):
         return None
-    marker = _claimed_dir(sid) / f"{msg['id']}{BANNER_SUFFIX}"
+    marker = _claimed_dir(sid) / f"{msg['id']}{version}{BANNER_SUFFIX}"
     try:
         os.close(os.open(str(marker), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
     except OSError:
@@ -1175,6 +1186,23 @@ def take_wake_banners(sid: str, messages: "list[dict]") -> "list[tuple[Path, str
         if _should_show_banner(msg) and not _is_unseen_banner(msg) and (marker := _take_banner(sid, msg)) is not None:
             out.append((marker, "", _claim_person(msg)[1]))
     return out
+
+
+def take_team_banners(sid: str, messages: "list[dict]") -> "list[Path]":
+    """`take_banners` for the Probe team's messages among `messages` (`_make_entry`), which this hook alone holds: the
+    markers taken. Each line stays in its message's entry, so it goes out only where that message does
+    (`_message_room.get_notice`); one shown before, or that no person would see here, is taken out of it. So is each
+    where a service from before these lines fits the messages (MESSAGE_LINES_ENV): it would show none of them."""
+    is_seen = shows_person_line() and not (os.environ.get(RECEIPT_ENV) and not os.environ.get(MESSAGE_LINES_ENV))
+    markers = []
+    for one in messages:
+        if "person_line" in one:
+            marker = _take_banner(sid, one, f".{one['digest']}") if is_seen else None
+            if marker is None:
+                del one["person_line"]
+            else:
+                markers.append(marker)
+    return markers
 
 
 #: A server NOTICE (advice: severity warning or info; a refusal is blocking) reaches the person once
@@ -1710,21 +1738,24 @@ def _hand_over(sid: str, event: str, messages: "list[dict]", notice: "str | None
     if event != "Stop":
         lines += [{"text": line, "marker": str(marker)} for marker, line in take_relayed_refusals(sid)]
     notice = "\n".join(line for line in (notice, *(banner for _marker, banner, _claim in banners)) if line) or None
+    team_markers = take_team_banners(sid, messages)
     said = [*lines, *messages]
     if not said and not notice:
         return False
-    record = {"v": 2, "sid": sid, "event": event, "state": os.path.abspath(_root().parent.parent), "notice": notice, "said": said,
-              "is_put": False,
+    room, harness = _handover("room"), _hook_harness()
+    record = {"v": 2, "sid": sid, "event": event, "state": os.path.abspath(_root().parent.parent), "notice": notice,
+              "said": said, "is_put": False,
               "banners": [{"marker": str(marker), "claim": None if getattr(claim, "path", None) is None
                            else str(claim.path), **({"id": marker.name[: -len(BANNER_SUFFIX)]} if event == "Stop" else {})}
-                          for marker, _banner, claim in banners]}
+                          for marker, _banner, claim in banners]
+              + [{"marker": str(marker), "claim": None, "id": marker.name.split(".", 1)[0]} for marker in team_markers]}
     receipt = os.environ.get(RECEIPT_ENV)
     if receipt and _save_receipt(receipt, record):
         return True
-    room, harness = _handover("room"), _hook_harness()
     row = harness.registry().get(harness.current().id)
     texts = room.choose(said, lambda texts: row is None or row.fits_context(room.JOIN.join(texts)), is_alone=True)
     record["is_put"] = True
+    notice = room.get_notice(record, lambda one: one.get("is_said") is True)
     ledger = _server_notices()._load("_server_ledger") if any(one["claim"] for one in record["banners"]) else None
     shown = _settle_printed(record, _emit(event, texts, notice), ledger)
     report_delivered(sid, [msg["id"] for msg in shown])
@@ -1761,6 +1792,8 @@ def _make_state_line(sid: str, text: str, state: str) -> dict:
 #: Set by the Probe service (pi's extension, `hooks.run` v2): the receipt file this
 #: hook writes instead of settling what it showed. The service settles it.
 RECEIPT_ENV = "PROBE_HOOK_RECEIPT_FILE"
+#: Set beside it by a service that shows the person the line of each message it puts in (`_message_room.get_notice`).
+MESSAGE_LINES_ENV = "PROBE_HOOK_MESSAGE_LINES"
 
 
 def _save_receipt(path: str, record: dict) -> bool:

@@ -695,7 +695,7 @@ function mailboxFor(sessionId: string): Mailbox {
   return new Mailbox(`${state}/reads`, `${state}/sessions`, sessionId);
 }
 
-/** The person's notices for the server messages this session's mailbox delivered (R17, R28): this
+/** The person's notices for the server and Probe team messages this session's mailbox delivered (R17, R28): this
  * extension is pi's one emitter. A notice counts as shown on this computer only once `notify` returned. */
 function notifyServerBanners(ctx: any, box: Mailbox): void {
   if (!ctx?.hasUI) return; // print mode: nobody to show it to, so nothing is taken
