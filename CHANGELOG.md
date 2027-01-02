@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1105.0
+
+- The generated API schema describes optional gallery labels and member pages in display order.
+- **`probe session messages` lists the newest messages sent to a chat.** Who sent each (you, another of your agents, a supervisor, Probe compute, the Probe team), whether the agent was shown it, and what it answered.
+
 ## 0.1104.0
 
 - **Your coding agent now tells you what the Probe team writes to you.** A message opens with `[Probe] Message from the Probe team:`
