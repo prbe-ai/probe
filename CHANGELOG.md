@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1099.0
+
+- **`probe compute machines` and `probe compute clusters` no longer ask you to update a cluster that updates itself.** From probe-node 0.1.37 on
+  a cluster fetches new versions by itself; one that cannot says why beside the command.
+- **The probe-node chart's `caBundle` now works.** The image named its own list of certificates, which replaced the bundle, so a cluster could not
+  trust a self-hosted server with a company CA. probe-node's own updates are downloaded with the same trust.
+- **`probe compute machines --json` and `probe compute clusters --json` carry `title` in each `daemon_updates` entry**: what is out of date, Probe
+  or only its Helm chart.
+- **`probe compute connect` installs no probe-node version that Probe stopped.** It asks which ones failed on a machine or were taken back, takes
+  the newest Helm chart that is not one of them, and says so. A stopped one named with `--chart-version` (also as a range) or `--chart` is
+  refused; a cluster that already runs one can still change its settings, and the plan says that a newer chart is awaited.
+- **The login in a mirror's address (`PROBE_NODE_DOWNLOAD_URL`) is no longer shown** in probe-node's log, `node.sh`'s messages, or the plans and
+  errors of `probe compute connect`.
+
 ## 0.1098.0
 
 ### Fixed
