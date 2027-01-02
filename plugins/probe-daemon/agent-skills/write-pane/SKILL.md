@@ -4,7 +4,7 @@ description: Create or edit a live pane for a project, experiment or run. Pin a 
 ---
 # Write a pane
 
-Before writing or editing, load Probe's `artifact-design` skill. If names clash, use `probe-artifact-design` in Claude Code or [the bundled guide](../artifact-design/SKILL.md) in Pi.
+Before writing or editing, load `probe-design`. If names clash, use `probe-probe-design` in Claude Code or [the bundled guide](../probe-design/SKILL.md) in Pi.
 
 ## Keep it small
 

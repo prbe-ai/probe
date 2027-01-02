@@ -1485,7 +1485,7 @@ export function prepareExtension(env: ImplEnv): Candidate {
       // Capture already started above; tracking adds nothing: no package
       // skill, no Probe MCP tool, nothing injected into the prompt.
       if (event.systemPromptOptions?.skills) {
-        event.systemPromptOptions.skills = withoutPackageSkills(event.systemPromptOptions.skills);
+        event.systemPromptOptions.skills = withoutPackageSkills(event.systemPromptOptions.skills, [installRoot, resourceRoot]);
       }
       deactivateProbeTools(api);
       return;

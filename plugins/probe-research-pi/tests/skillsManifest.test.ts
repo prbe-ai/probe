@@ -71,7 +71,7 @@ const EXPECTED_SKILLS = [
   "overview-contract",
   "overview-charts",
   "artifact-diagramming",
-  "artifact-design",
+  "probe-design",
   // Run compare + panes T12: a pane, the agent's own visual on a project or experiment.
   "write-pane",
   // install-one-go D21: manage Probe by asking.

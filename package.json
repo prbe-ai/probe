@@ -23,7 +23,7 @@
       "plugins/probe-research-pi/skills/overview-contract",
       "plugins/probe-research-pi/skills/overview-charts",
       "plugins/probe-research-pi/skills/artifact-diagramming",
-      "plugins/probe-research-pi/skills/artifact-design",
+      "plugins/probe-research-pi/skills/probe-design",
       "plugins/probe-research-pi/skills/write-pane",
       "plugins/probe-research-pi/skills/manage-probe",
       "plugins/probe-research-pi/skills/compute-setup",

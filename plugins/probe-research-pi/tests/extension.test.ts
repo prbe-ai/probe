@@ -1419,7 +1419,7 @@ describe("registerExtension — the daemon profile", () => {
       join(PACKAGE_ROOT, "daemon-skills", "visualize-progress"),
       join(PACKAGE_ROOT, "skills", "plan-research-review"),
       join(PACKAGE_ROOT, "skills", "write-pane"),
-      join(PACKAGE_ROOT, "skills", "artifact-design"),
+      join(PACKAGE_ROOT, "skills", "probe-design"),
       join(PACKAGE_ROOT, "skills", "manage-probe"),
       join(PACKAGE_ROOT, "skills", "compute-setup"),
       join(PACKAGE_ROOT, "skills", "inspect-rl-runs"),
@@ -1535,11 +1535,13 @@ describe("registerExtension — Probe's tracking switched off (probeTracking: fa
     expect(log).not.toContain("Probe MCP ready");
     expect(daemonSpawns()).toHaveLength(0); // capture is the service's to ask for (M9), off switch or not
 
-    const skills = [...PACKAGE_SKILLS, "their-own"].map((name) => ({ name, filePath: `/x/${name}/SKILL.md` }));
+    const skills = PACKAGE_SKILLS.map((name) => ({ name, filePath: join(tmp, "skills", name, "SKILL.md") }));
+    skills.push({ name: "probe-design", filePath: "/personal/skills/probe-design/SKILL.md" });
+    skills.push({ name: "their-own", filePath: "/personal/skills/their-own/SKILL.md" });
     const event = { systemPrompt: "BASE", systemPromptOptions: { skills } };
     const result = await (handlers.get("before_agent_start") as unknown as BeforeAgentStart)(event, ctx);
     expect(result).toBeUndefined();
-    expect(event.systemPromptOptions.skills.map((s) => s.name)).toEqual(["their-own"]);
+    expect(event.systemPromptOptions.skills.map((s) => s.name)).toEqual(["probe-design", "their-own"]);
 
     rmSync(pidFile(sessionId), { force: true });
     rmSync(shutdownSentinelFile(sessionId), { force: true });

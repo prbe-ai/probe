@@ -35,7 +35,7 @@ export const DAEMON_PROFILE_SKILLS: ReadonlySet<string> = new Set([
   "visualize-progress",
   // A pane is the coding agent's own visual, never the daemon's (run compare + panes R10).
   "write-pane",
-  "artifact-design",
+  "probe-design",
   // Fix, update, settings, past work, account or uninstall, by asking (install-one-go D21).
   "manage-probe",
   // Connect a team's GPU machines or cluster (compute for every team, 11-27).
@@ -67,7 +67,7 @@ export const PACKAGE_SKILLS: ReadonlySet<string> = new Set([
   "overview-contract",
   "overview-charts",
   "artifact-diagramming",
-  "artifact-design",
+  "probe-design",
   // A pane: the agent's own visual on a project or experiment (run compare + panes T12).
   "write-pane",
   // Fix, update, settings, past work, account or uninstall, by asking (install-one-go D21).
@@ -104,7 +104,7 @@ export function daemonSkillDir(extensionDir: string, name: string): string {
  * path is a no-op.
  */
 export const DAEMON_ADDED_SKILLS: readonly string[] = [
-  "plan-research-review", "write-pane", "artifact-design", "manage-probe", "compute-setup", "inspect-rl-runs",
+  "plan-research-review", "write-pane", "probe-design", "manage-probe", "compute-setup", "inspect-rl-runs",
 ];
 
 /** Every skill path `resources_discover` adds in the daemon profile. */
@@ -211,6 +211,9 @@ export function leanSkills<T extends PromptSkill>(
  * ships leaves the prompt, the daemon profile's own `probe` skill included.
  * A skill the researcher or another package brought stays.
  */
-export function withoutPackageSkills<T extends PromptSkill>(skills: readonly T[]): T[] {
-  return skills.filter((skill) => !PACKAGE_SKILLS.has(skill.name));
+export function withoutPackageSkills<T extends PromptSkill>(skills: readonly T[], roots: readonly string[]): T[] {
+  return skills.filter((skill) => !PACKAGE_SKILLS.has(skill.name) || !roots.some((root) =>
+    samePath(skill.filePath, join(root, "skills", skill.name, "SKILL.md")) ||
+    samePath(skill.filePath, join(daemonSkillDir(root, skill.name), "SKILL.md")),
+  ));
 }

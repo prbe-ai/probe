@@ -144,7 +144,7 @@ RESEARCH_SKILLS = {
     "overview-contract",
     "overview-charts",
     "artifact-diagramming",
-    "artifact-design",
+    "probe-design",
     # a pane: the agent's own visual on a project or experiment (run compare + panes T12)
     "write-pane",
     # fix, update, settings, past work, account or uninstall, by asking (install-one-go D21)
@@ -157,6 +157,7 @@ RESEARCH_SKILLS = {
     "probe-research-setup",  # the setup command's name before the rename to Probe
     # retired names (kept for resumed transcripts and cached installs);
     # notes-audit and pull-rules were renamed on 2026-09-17
+    "artifact-design",
     "notes-audit",
     "pull-rules",
     "start-research-work",
@@ -438,8 +439,28 @@ def prune_state(max_age_days: float = 2.0) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Classification (pure; unit-tested)
+# Classification
 # ---------------------------------------------------------------------------
+
+
+def _match_root_skill(name: str) -> str | None:
+    """Only count a collision alias when Probe installed it. Leave the person's own skill out."""
+    harness = _hook_harness()
+    row = harness.current()
+    known = name if name in RESEARCH_SKILLS else None
+    if not row.can("root_skills"):
+        return known
+    core = harness.load_sibling("_root_skills_core")
+    slug = name.removeprefix(core.COLLISION_PREFIX)
+    if not known and slug not in RESEARCH_SKILLS:
+        return None
+    home = row.home_dir()
+    if home is None:
+        return known
+    folder = home / "skills" / name
+    if core.is_ours(folder):
+        return known or slug
+    return None if folder.exists() else known
 
 
 def match_skill(tool_name: str, tool_input: dict) -> str | None:
@@ -451,8 +472,12 @@ def match_skill(tool_name: str, tool_input: dict) -> str | None:
             if isinstance(v, str):
                 candidates.append(v)
     for cand in candidates:
-        slug = cand.strip().lstrip("/").split()[0] if cand.strip() else ""
-        slug = slug.split(":")[-1]  # "probe-research:track-work" -> slug
+        words = cand.strip().lstrip("/").split()
+        if not words:
+            continue
+        _, namespace, slug = words[0].rpartition(":")
+        if not namespace:
+            slug = _match_root_skill(slug)
         if slug in RESEARCH_SKILLS:
             return slug
     return None

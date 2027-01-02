@@ -1,15 +1,16 @@
 ---
 name: overview-charts
-description: Which charts a page draws and how to frame each on the point it makes. Load when an entity has metrics.
+description: Choose and frame charts for pages with metrics.
 ---
-Each chart makes one point. Its heading says the point, its caption gives the number.
+State each chart’s point in the heading and its number in the caption.
 
 - A curve over steps: list its series and draw it (`overview-contract`). Never type its points.
 - Results across runs: your own chart, from the numbers the runs report (`probe run get RUN`), 3 significant figures. Bars for one score across settings, a heatmap for two settings, points with their spread for seeds. Label each mark.
 - One to three numbers: tiles or a small table.
 - How parts fit together: a diagram (`artifact-diagramming`).
 - A flat, broken or one-point series: leave it out.
-- Looks: `artifact-design`. Tick labels must be exact: Chart.js prints 0.25 as 0.3.
+- Load `probe-design`. If names clash, use `probe-probe-design` in Claude Code or [the bundled guide](../probe-design/SKILL.md) in Pi.
+- Keep ticks exact. Chart.js rounds 0.25 to 0.3.
 
 ## Show the part that matters
 

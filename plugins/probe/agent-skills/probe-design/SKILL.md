@@ -1,8 +1,8 @@
 ---
-name: artifact-design
+name: probe-design
 description: Use Probe's dashboard styles when creating or editing visual artifacts, HTML reports or panes.
 ---
-# Artifacts and panes
+# Probe Design
 
 - Lead with the result. Use real labels, values and units.
 - Align labels and numbers. Separate groups with space. Avoid nested cards, shadows and extra dividers.
