@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1104.0
+
+- **Your coding agent now tells you what the Probe team writes to you.** A message opens with `[Probe] Message from the Probe team:`
+  and comes with your next prompt: it never wakes an idle agent, and a chat nobody watches (`claude -p`, `codex exec`) leaves it
+  for one you do. If it asks for a command, the agent asks you first. In allow-all mode (Claude Code's bypass permissions, Codex
+  with full access) it says what it will run and goes on, unless you set Probe's messages to `evidence` or `consider` yourself.
+  Setting them to `off` turns these off too.
+- **A message your agent's own limit would cut is no longer lost.** Claude Code, Codex and Cursor cut a long hook text. Probe now
+  sends what fits, and the rest first with your next prompt. One that is too long even then is shortened and says where all of
+  it is.
+- **Nobody can sign a message as Probe.** Your agent now sees every sender's name in quotation marks
+  (`[Probe] Message from "Ada" (dashboard)`); Probe's own messages have none.
+- **"Delivered" now means your agent got it.** A message an agent was taking at that very moment could be reported as delivered before
+  it was.
+- **Folder imports and W&B runs with only final values now send their numbers the way a live run does.** They used to
+  ask Probe to store each number on the spot, so a busy Probe cost a folder's runs their charts and could fail a W&B
+  copy. The numbers are now saved on this computer first and sent by the Probe service, and a run counts as done only
+  once they are stored. A folder's files go up first, so its charts never hold them back. A number Probe refuses costs
+  that run its chart, never the import; a run Probe keeps failing on is waited for after everything else is in. For an
+  import you review first, the background import sends the numbers, so the terminal no longer waits for them.
+- **An import says how it ended once.** Canceling an import on a Mac could count it as failed first and canceled a
+  moment later, because an agent that had already exited still looked alive. A canceled import is now only canceled, and
+  a finished one stays finished when one of its agents will not stop.
+- **Stopping an import stops everything its agents started.** A helper that outlived its agent could be left running,
+  and one agent that would not stop kept the others running. What still will not stop is written to the import's log and
+  tried again when the import, or Probe's service, next starts. A cancel that could not finish is finished then too.
+- **Probe's background service uses about 1.3 MB less memory.** It loaded an 11,600-line file at start for one sentence of it.
+
 ## 0.1103.0
 
 - **Probe's Codex plugins update while Codex is open.** Open chats keep their hooks and skills, and nothing asks for a
