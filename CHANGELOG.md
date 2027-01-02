@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1098.0
+
+### Fixed
+
+- **An import that loses its connection waits and goes on.** An import of past runs from MLflow, TensorBoard, Comet
+  or another tracker ended as failed when Probe's server did not answer in time, such as during a deploy. It now
+  waits, says so in `probe import status`, and goes on from what it had already copied, as the other imports do. A
+  review of past chats waits too, and says so.
+- **Imports that failed that way start again by themselves.** After this update, an import that an older version
+  ended with `Import failed (TransportError).`, `Import failed (ServerError).` or another lost connection in the last
+  7 days is started again once. Imports you canceled are left alone.
+- **An import never retries a broken request for good.** When the server answers the same request with an error for 6
+  hours and nothing new comes in, the import ends and says so.
+- **A chat Probe is off for now always says off.** The status line in Claude Code, Kimi Code, the Cursor CLI and the Antigravity CLI, and pi's footer, no longer show that the Probe service is busy, updating, starting or not responding in such a chat, and Claude Code no longer waits for the service there. Chats that are on or read still say it. The Antigravity CLI's status line is now also kept up to date with Probe.
+- **Fewer popups in Codex.** Routine Probe updates run quietly. Codex still warns when a version has a known problem or is no longer supported.
+- **Probe Design.** Use `probe-design` for the shared artifact and pane design guide, formerly `artifact-design`.
+
 ## 0.1097.0
 
 - Run iterators can return the first results of an oldest-first list before loading the rest. Piped `probe run list --all` exports use bounded batches for fixed fields and still print nothing if a later request fails.
