@@ -10,9 +10,11 @@ from probe.integrations.lightning import ProbeLogger
 trainer = Trainer(logger=ProbeLogger(name="Higher learning rate"))
 ```
 
+Pass it (or `probe.init()`) `total_steps=`, if known.
+
 ## Hugging Face
 
-Install `probe-research[huggingface]`. Use one of these, not both:
+Install `probe-research[huggingface]`. Use one, not both:
 
 ```python
 import probe.integrations.huggingface
@@ -29,8 +31,8 @@ trainer = Trainer(model=model, args=args, callbacks=[ProbeCallback(name="Higher 
 ## Both
 
 - If `probe.init()` already opened a run, they use it. Otherwise each Trainer opens one.
-- Only the first process (rank 0) logs.
-- They don't end the run. `probe.finish()` or the end of the script does.
+- Only rank 0 logs.
+- `probe.finish()` or the end of the script ends the run.
 - The researcher named an experiment: add `experiment="SLUG"`.
 - They record where each checkpoint is, not the file. To store the files too: `checkpoints="upload"`, or `PROBE_CHECKPOINTS=upload` with `report_to="probe"`. Parts of a checkpoint on other machines are not collected.
 - Get one back: `probe artifact download --run RUN --checkpoint best -o FOLDER`. In Python: `row = client.checkpoint(RUN_ID, "best")`, then `client.download_checkpoint(row, FOLDER)`.

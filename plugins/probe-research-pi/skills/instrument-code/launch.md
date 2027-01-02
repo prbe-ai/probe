@@ -4,7 +4,7 @@
 
 Nothing reaches the job by itself. Give it three things:
 
-- **The package:** `probe-research>=0.990.0`, where the job runs.
+- **The package:** `probe-research>=0.1096.0`, where the job runs.
 - **The run:** `PROBE_RUN_ID` and `PROBE_RUN_EPOCH`. Send both: without the epoch, an old process can write into a newer attempt.
 - **The run's key:** `PROBE_TOKEN`. It writes to that run only. There is no `PROBE_API_KEY`. Not on Probe's own server? Add `PROBE_BASE_URL` to every list below, and `PROBE_CA_BUNDLE` when `probe exec` or `probe.job_env()` sets it (your company's certificates, not a path).
 
@@ -12,10 +12,10 @@ Nothing reaches the job by itself. Give it three things:
 
 | Job runs on | The run and its key | The package |
 |---|---|---|
-| Modal | `secrets=[modal.Secret.from_local_environ(["PROBE_RUN_ID", "PROBE_RUN_EPOCH", "PROBE_TOKEN"])]`. Never write the values in the script: it gets uploaded | `modal.Image.debian_slim().pip_install("probe-research>=0.990.0")` |
-| Ray | `probe exec --name 'TITLE' -- ray job submit ... -- python train.py` passes them, beside your own `--runtime-env-json` or `--runtime-env`. For `submit_job` in Python: `runtime_env=probe.ray.job_runtime_env({...})`, started with `probe exec --name 'TITLE' --detached-launcher -- python launch.py` | `runtime_env={"pip": ["probe-research>=0.990.0"]}` |
+| Modal | `secrets=[modal.Secret.from_local_environ(["PROBE_RUN_ID", "PROBE_RUN_EPOCH", "PROBE_TOKEN"])]`. Never write the values in the script: it gets uploaded | `modal.Image.debian_slim().pip_install("probe-research>=0.1096.0")` |
+| Ray | `probe exec --name 'TITLE' -- ray job submit ... -- python train.py` passes them, beside your own `--runtime-env-json` or `--runtime-env`. For `submit_job` in Python: `runtime_env=probe.ray.job_runtime_env({...})`, started with `probe exec --name 'TITLE' --detached-launcher -- python launch.py` | `runtime_env={"pip": ["probe-research>=0.1096.0"]}` |
 | Slurm | `probe exec --name 'TITLE' -- sbatch job.sh` passes them. Your job sets `--export`? Make it `--export=ALL,PROBE_TOKEN,PROBE_RUN_ID,PROBE_RUN_EPOCH` | The environment the job activates |
-| SkyPilot | `probe exec --name 'TITLE' -- sky jobs launch ...` (or `sky launch`, `sky exec`) passes them | `setup: pip install 'probe-research>=0.990.0'` |
+| SkyPilot | `probe exec --name 'TITLE' -- sky jobs launch ...` (or `sky launch`, `sky exec`) passes them | `setup: pip install 'probe-research>=0.1096.0'` |
 | Kubernetes | In your Python launcher: `env=[{"name": k, "value": v} for k, v in probe.job_env().items()]` | The image |
 | Docker | `-e PROBE_TOKEN -e PROBE_RUN_ID -e PROBE_RUN_EPOCH` | The image |
 | SSH, host added with `probe compute connect --accept-env` | `probe exec --name 'TITLE' --job-token -- ssh HOST CMD` passes them | The host's environment |

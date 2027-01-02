@@ -10,10 +10,10 @@ Put Probe in the scripts you write. Asked only to run a script with no Probe in 
 
 Use the Python that runs the script: the `probe` command has its own. The package is `probe-research`; `probe` and `probe-agent` on PyPI are something else.
 
-- `uv add 'probe-research>=0.990.0'` or `pip install 'probe-research>=0.990.0'`, or add it to the project's requirements file or image.
-- No environment yet: `uv venv` (Python 3.10 or newer), then `uv pip install 'probe-research>=0.990.0'`.
-- Check, from the script's folder: `python -c "from probe import init; import importlib.metadata as m; print(m.version('probe-research'))"` prints 0.990.0 or newer.
-- If the install fails, fix the package it names, or tell the researcher. Never drop `>=0.990.0`.
+- `uv add 'probe-research>=0.1096.0'` or `pip install 'probe-research>=0.1096.0'`, or add it to the project's requirements file or image.
+- No environment yet: `uv venv` (Python 3.10 or newer), then `uv pip install 'probe-research>=0.1096.0'`.
+- Check, from the script's folder: `python -c "from probe import init; import importlib.metadata as m; print(m.version('probe-research'))"` prints 0.1096.0 or newer.
+- If the install fails, fix the package it names, or tell the researcher. Never drop `>=0.1096.0`.
 
 ## 2. Add it to the script
 
@@ -21,12 +21,13 @@ Use the Python that runs the script: the `probe` command has its own. The packag
 import probe
 
 # Before loading data or the model
-probe.init(
+run = probe.init(
     name="Lower sampling temperature",
     slug="lower-sampling-temp",
     description="Tests sampling temperature 0.2, down from 0.8",
     intent="Does a lower temperature improve DockQ?",
     run_type="sft",
+    total_steps=args.steps - 1,
     config=args,
     key_metrics=["train/loss", "eval/loss"],
 )
@@ -37,20 +38,21 @@ probe.finish()
 - `name`: 3-4 plain words a newcomer understands ("Punish long answers"), up to 6 in a sweep. Say what each word is about, never "Medium fast clean". No numbers, model names or dates.
 - `description`: what it tests, with every setting that sets it apart and its value. No two runs share either. Probe writes neither; a sweep script builds both from its config. A project you create takes both too; an experiment takes a name and a `question`.
 - `run_type`: `sft`, `rl` (also for agent evals) or `general`. Always pass it.
+- `total_steps`: your last `probe.log` step. Known later: `run.set_total_steps(N)`. Leave it out if unknown, 0, or sent by Probe's Hugging Face, TRL, Miles, SkyRL or verl RL adapter.
 - `config`: everything the script was given, as it is (Hydra: don't resolve it). No passwords or keys.
 - `key_metrics`: the charts to show first, named as your script logs them.
   - `sft`: loss, grad norm, learning rate, eval loss
   - `rl`: train reward, eval reward, entropy, error rate
   - `general`: loss, eval loss, reward, kl
-- One final score: log it once, without `step`.
-- Never put an id in a metric's name: each one becomes its own chart.
+- One final score: log it without `step`.
+- Never put an id in a metric's name.
 - Scoring a run you already have? Log it on that run, not a new one: `grades.md`.
-- Send this run's data before `probe.finish()`. After that, the run's key stops working.
+- Send its data before `probe.finish()`.
 - Your script runs another program (tests, eval)? End with `probe.finish(exit_code=CODE)`, then exit with it: else failures show as `completed`.
-- Only testing the code? Add `hidden=True, email_alerts=False`. Not sure? Leave both out.
+- Only testing the code? Add `hidden=True, email_alerts=False`. Unsure? Leave both out.
 - Name a project or experiment only if the researcher named one: `project="SLUG"`, `experiment="SLUG"`.
 - Working on a plan step: add `stage="KEY"`. `probe plan show --project P` lists the keys.
-- Slug already taken? The script goes on as the first free `SLUG-N`: don't start it again. `probe exec` with a taken `--slug` starts nothing: rerun with a slug that says what is different. Tell the researcher which slug it got.
+- Slug already taken? The script goes on as the first free `SLUG-N`: don't start it again. Tell the researcher which slug it got.
 
 If `probe session status` says `on (inline)`, follow `track-work` first: `probe session project set PROJECT`. The script still names no project, and you set no `PROBE_PROJECT`.
 

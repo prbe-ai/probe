@@ -1,14 +1,15 @@
 # Record runs and agent calls from a language with no Probe SDK
 
-For code that is not Python (TypeScript, Rust, Go, ...); Python has the SDK. Build a small client in the
-program's own language from this page, then prove it with `probe client check`.
+For code that is not Python (TypeScript, Rust, Go, ...); Python has the SDK. Build a small client in its
+language from this page, then prove it with `probe client check`.
 
 ## THE CALLS, IN ORDER
 
 1. Sign in (below), then find the project by its slug (lowercase words joined by `-`); create it,
    with a `kind` (`general` when unsure), when none has it. A `409` on that create means another
    process made it first: find it again.
-2. Create the run once, with its `creation_key`, `run_type`, `name` and `description`. To pin its key metrics
+2. Create the run once, with its `creation_key`, `run_type`, `name` and `description`. Add `total_steps`, your last `step_index`,
+   unless unknown or 0. To pin its key metrics
    (`SKILL.md`), `PUT /v1/runs/{run_ref}/key-metrics` once after the create; `applied: false` means a person's list stands.
    Name each pin with `PUT /v1/runs/{run_ref}/chart-title` (four words max).
 3. Heartbeat once the run exists, then every 60 s until the run ends.
@@ -18,7 +19,7 @@ program's own language from this page, then prove it with `probe client check`.
    or `canceled`) and `ended_at`. A write still queued at the finish is lost when the program exits.
    Probe may answer the finish `503` while it stores queued points: wait and send it again (below).
 
-Every field is in ENDPOINTS below, generated from the server's schema.
+Every field is in ENDPOINTS below.
 
 ## SIGN-IN
 
@@ -56,7 +57,7 @@ names a free one.
 
 `PROBE_RUN_ID` set (`probe exec` and remote launches set it): the launcher already opened that run.
 Write to it; never create a run or project, and leave the finish to the launcher. Beat with
-`?attached=true` (the job itself is reporting). A `PROBE_TOKEN` starting `probe_run_` is that one
+`?attached=true`. A `PROBE_TOKEN` starting `probe_run_` is that one
 run's token (its id is also the `rid` claim of the token's middle, base64url JSON part): it can
 write the run, never `/v1/projects`.
 
@@ -64,7 +65,7 @@ write the run, never `/v1/projects`.
 
 Create the run with `heartbeat: true`, then `POST .../heartbeat` at once and every 60 s from the
 process doing the work, until it finishes. A run silent for 15 minutes (the server's default) is marked `crashed`.
-Never retry a beat: the next one is its retry. A beat
+Never retry a beat. A beat
 answered `completed`, `failed`, `crashed` or `canceled` means the run has ended: warn once and stop
 beating.
 
@@ -297,6 +298,7 @@ Body:
 | `heartbeat` | boolean | no | default `false` |
 | `source` | string | no | default `"api"` |
 | `run_type` | `general` \| `sft` \| `rl` | no |  |
+| `total_steps` | integer | no | min 1; max 9007199254740991 |
 
 Answer `201`, of which you need:
 

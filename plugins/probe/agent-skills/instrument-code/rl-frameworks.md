@@ -78,7 +78,7 @@ Each adapter records the trainer's metrics and every attempt (rollout, trajector
 ## MILES:
 
 ```bash
-pip install "probe-research[cli]>=0.990.0"         # in the image every Miles node runs
+pip install "probe-research[cli]>=0.1096.0"         # in the image every Miles node runs
 # on a cluster: export PROBE_PROJECT=<slug>; with a Probe daemon beside you, set none
 python -m probe.connectors.miles.launch train_async.py <your Miles args> --save /ckpt/grpo-1 \
   --custom-rollout-log-function-path probe.connectors.miles.log_samples \
@@ -172,7 +172,7 @@ tracker.finish()                           # or let the process exit
 
 ```bash
 export PROBE_SKYRL_SCENARIO=set,as_of     # + PROBE_PROJECT=<slug> on a cluster, never in a daemon chat
-uv run --isolated --extra fsdp --with 'probe-research>=0.990.0' -m skyrl.train.entrypoints.main_base \
+uv run --isolated --extra fsdp --with 'probe-research>=0.1096.0' -m skyrl.train.entrypoints.main_base \
   trainer.override_entrypoint=probe.integrations.skyrl.entrypoint trainer.logger=console \
   trainer.project_name=gsm 'trainer.run_name="Punish long answers"' <your overrides...>   # its own per job
 # fully async: the same entrypoint plus trainer.fully_async.enabled=true
@@ -181,7 +181,7 @@ uv run --isolated --extra fsdp --with 'probe-research>=0.990.0' -m skyrl.train.e
 - **Only `skyrl.train.entrypoints.main_base` reads `trainer.override_entrypoint`.** SkyRL's other mains
   (`examples/train/fully_async/main_fully_async.py`, the Harbor ones under `examples/train_integrations/harbor/`)
   do not, and run without Probe. SkyRL's example scripts (`run_gsm8k.sh`) end in `$@` (make it `"$@"`, or a name with a space
-  splits; keep the inner quotes too, or Hydra reads a comma as a sweep), so they take the override as one more argument, but their `uv run --isolated` line needs `--with 'probe-research>=0.990.0'` too.
+  splits; keep the inner quotes too, or Hydra reads a comma as a sweep), so they take the override as one more argument, but their `uv run --isolated` line needs `--with 'probe-research>=0.1096.0'` too.
 - SkyRL's default W&B logger becomes `console`, with a warning; every scalar row also goes to the run.
 - **Harbor inside SkyRL.** When the generator is SkyRL's `HarborGenerator`, each Harbor trial merges into its
   SkyRL sample (needs `probe-research[cli]` beside SkyRL). SkyRL's Harbor mains are not that entrypoint (above),
@@ -197,7 +197,7 @@ uv run --isolated --extra fsdp --with 'probe-research>=0.990.0' -m skyrl.train.e
 ## VERL:
 
 ```bash
-pip install "probe-research>=0.990.0"     # in the verl image
+pip install "probe-research>=0.1096.0"     # in the verl image
 # on a cluster: export PROBE_PROJECT=<slug>; with a Probe daemon beside you, set none
 python -m probe.integrations.verl.launch -- python3 -m verl.trainer.main_ppo \
   trainer.project_name=gsm 'trainer.experiment_name="Punish long answers"' <your overrides...>   # its own per job
@@ -243,7 +243,7 @@ trainer.train()
 ## HARBOR:
 
 ```bash
-pip install "probe-research[cli,harbor]>=0.990.0"  # beside harbor 0.20-0.25
+pip install "probe-research[cli,harbor]>=0.1096.0"  # beside harbor 0.20-0.25
 harbor run <your usual flags> --plugin probe --pk run=$RUN --pk step=$N --pk model_ref=checkpoint:$RUN@step$N
 #   --pk name="Base model eval"                       instead of run/step/model_ref: a base model's own run (a resumed job continues it)
 #   --pk files=false                                  samples only, no trial files
@@ -284,7 +284,7 @@ Harbor writes each trial to a folder (`result.json`, `agent/trajectory.json`, th
 
 ## YOUR OWN LOOP:
 
-No adapter: write the samples with `run.samples`; the run is then marked `rl` by itself. Each part is checked against the sample contract before it queues: a
+No adapter: write the samples with `run.samples`; the run is then marked `rl`. A
 part sending a field its role does not own (a generator part with `consumed_step`) is dropped with a warning. A
 generator part's `prompt`, `label`, `name`, `description` and optional `family` (its group of tasks) become its
 task's, sent once per task: set `name` and `description` where you set `task_key`. When
@@ -297,7 +297,7 @@ the weights it evaluates); leave it out when unknown, never guess. Add `"timesta
 per project: then on every rollout of every run, else on none.
 
 ```python
-run = probe.init(config=cfg)
+run = probe.init(config=cfg, total_steps=steps - 1)
 run.samples.plan(expected_steps=steps)
 for step in range(steps):
     rollouts = generate(policy, step)                           # made by the weights of version `step`
@@ -308,7 +308,8 @@ for step in range(steps):
                       "response": r.text, "reward": r.reward, "passed": r.solved} for i, r in enumerate(rollouts)])
     run.samples.log([{"key": f"train:{step}:{i}", "consumed_step": step, "consumed_version": step}
                      for i in range(len(rollouts))], role="trainer")
-    update(policy, rollouts)
+    loss = update(policy, rollouts)
+    run.log({"train/loss": loss}, step=step)
     run.samples.commit(step)                                    # its consumed samples read `trained`
     run.samples.seal(step)                                      # every sample of this step is sent
 run.samples.plan(final_step=steps - 1, is_closed=True)
