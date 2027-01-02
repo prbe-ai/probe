@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1097.0
+
+- Run iterators can return the first results of an oldest-first list before loading the rest. Piped `probe run list --all` exports use bounded batches for fixed fields and still print nothing if a later request fails.
+- **Agents are now told to give a run its total steps.** The `instrument-code` skill's first example passes
+  `total_steps=`, so Probe shows how far along a run is. Probe's Hugging Face, TRL, Miles, SkyRL and verl RL adapters
+  already send it themselves.
+
 ## 0.1096.0
 
 - Document the existing per-server message delivery details in `probe status --json`.
