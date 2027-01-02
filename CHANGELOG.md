@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1103.0
+
+- **Probe's Codex plugins update while Codex is open.** Open chats keep their hooks and skills, and nothing asks for a
+  restart. Codex windows from before Probe's last hook update still hold the update; once those close it runs, and the
+  others may stay open. When something else stops the update (offline, disk full), `probe update` and `probe status`
+  say what it is and what to do.
+- **Running Probe's setup again no longer takes files from open Codex chats.** The plugin version those chats read stays
+  there; when it cannot, Probe changes nothing and says to close Codex first.
+- **Imports of past runs send their points the way a live run does.** `probe import start` used to send each batch of
+  W&B, MLflow, TensorBoard or script points itself and wait at most 30 s for Probe to store it, so a busy Probe made it
+  send the same batch three times and then fail. Each batch is now saved in the import's own folder, sent by the
+  Probe service, and waited for until it is stored, never sent again because storing is slow; a run is said done only
+  then. An import that is stopped goes on with what it had already saved. When Probe refuses some points, or keeps
+  failing on them, only that run is held up, with the reason, and the others come in; when your sign-in is refused or
+  the disk is full, the import stops and says what to do. `probe import wandb` sends its points the same way, apart
+  from what a script on the same computer logs to the run; a second import of the same run at the same time is refused.
+- **Keep leftover test files out of the outbox.** Probe now recovers file reports only when the recorded run, server and API key match. Unverified files stay on disk.
+- The generated API schema includes optional board revisions and the existing file list filters and cursors.
+- The generated catalog schema includes ordered eval pages and saved-version selections.
+- **The Probe service uses about 0.5 MB less memory.** Its look at the outbox no longer loads the client's settings.
+
 ## 0.1102.0
 
 - Fixed: a job whose home folder stopped answering waited twice, two seconds, on its first `strict` or `sync` write; now it waits one second, once.
