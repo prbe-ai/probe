@@ -11503,18 +11503,32 @@ def _find_process_harness(harnesses: "tuple | list", pid: int, title: str, launc
     return []
 
 
+def _find_chat_pid(harness: object, env: "dict | os._Environ") -> "int | None":
+    """`_find_harness_pid`, and Cursor's, whose command is also installed as `agent`, a word any program may have:
+    known by its folder."""
+    names = _get_harness_titles(harness)
+    return _find_harness_pid(harness, env) or next(
+        (above for above, _start, title in _ancestors() if any(_titled(title, name) for name in names)
+         or any(f"/{name}/" in word for word in _read_argv(above)[:4] for name in names)), None)
+
+
+def find_chat_process(harness: object, env: "dict | None" = None) -> "dict | None":
+    """From a hook: the chat's own process as a session's `owners` name one (`pid`, `start_time`); None where it cannot
+    be told. A Mac's start is a date, joined with dashes here and with spaces there (`procid`). Never raises."""
+    try:
+        pid = _find_chat_pid(harness, os.environ if env is None else env)
+        return next(({"pid": above, "start_time": start.replace("-", " ")} for above, start, _title in _ancestors() if above == pid), None)
+    except Exception:  # noqa: BLE001 -- a hook must never break
+        return None
+
+
 def is_unattended(harness: object, env: "dict | None" = None) -> bool:
     """From a hook: does the chat's own process say that no person is with it? Its registry row's answer
     (`is_headless`); and one whose arguments are gone (Kimi Code renames itself, and its `-p` with it) has no person
     where it draws on no terminal. False where it cannot be told. Never raises."""
     try:
         values = os.environ if env is None else env
-        pid = _find_harness_pid(harness, values)
-        if pid is None:
-            # Cursor's command is also installed as `agent`, a word any program may have: known by its folder.
-            names = _get_harness_titles(harness)
-            pid = next((above for above, _start, title in _ancestors() if any(_titled(title, name) for name in names)
-                        or any(f"/{name}/" in word for word in _read_argv(above)[:4] for name in names)), None)
+        pid = _find_chat_pid(harness, values)
         argv = _read_argv(pid) if pid is not None else []
         if harness.is_headless(argv, values):
             return True

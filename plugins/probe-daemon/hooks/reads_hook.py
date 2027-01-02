@@ -71,8 +71,9 @@ service never acts past: nothing is lost or delivered twice either way.
 Wired in `routes.json` (prompt, after-tool-call; run by `dispatch.py` behind the
 frozen hooks.json entries, with the after-tool-call fast path copied into
 `dispatch.py`'s `reads_waiting`) behind a bash fast path that exits before starting
-Python unless a message waits for THIS session, or a service claim made for one
-of its deliverers was never received (`claimed/<sid>/*.*.json`: `deliver_orphans`), and in
+Python unless a message waits for THIS session, a service claim made for one
+of its deliverers was never received (`claimed/<sid>/*.*.json`: `deliver_orphans`) or the service
+asks what this chat hands over (`labels/<sid>.ask`: `answer_labels_ask`), and in
 `claude-reads.json` (the Stop waiter; Claude Code only, since `asyncRewake` is a
 Claude Code key). Under Codex: the same prompt and after-tool-call delivery; its
 wake is the Probe service's queued line (`probe.service.mail.waker`), never this Stop.
@@ -641,13 +642,30 @@ def can_take_team_messages(sid: str, payload: dict) -> bool:
     harness = hooks.current()
     if harness.id == "pi":  # harness-literal-ok: the one harness with a second deliverer, its extension
         return payload.get(ATTENDED_KEY) is True
-    is_open = not hooks.load_sibling("_session_marker").is_unattended(hooks.registry().get(harness.id))
-    origins = [ORIGIN_PROBE_TEAM] if is_open else []
+    marker, row = hooks.load_sibling("_session_marker"), hooks.registry().get(harness.id)
+    is_open = not marker.is_unattended(row)
+    said = {"at": time.time(), "origins": [ORIGIN_PROBE_TEAM] if is_open else [], "by": marker.find_chat_process(row)}
     try:
-        _write_atomic(_labels_path(sid), json.dumps({"at": time.time(), "origins": origins}, sort_keys=True))
+        _write_atomic(_labels_path(sid), json.dumps(said, sort_keys=True))
     except OSError:
         pass  # the service asks for none: they wait
     return is_open
+
+
+def answer_labels_ask(sid: str, payload: dict) -> bool:
+    """The Probe service asked what this chat hands over (`mailbox.ask_for_labels`): say it. A helper agent's hook may:
+    it runs in the same process. Taken first, so a disk that keeps no answer costs one Python per check-in at most.
+    Was it all this hook was started for? Then it leaves nothing else: a turn or a state line written here would start
+    Python at later prompts of a chat Probe has nothing for."""
+    try:
+        _labels_path(sid).with_suffix(".ask").unlink()
+    except OSError:
+        return False
+    can_take_team_messages(sid, payload)
+    name, reads = _safe(sid), _root()
+    return daemon_down(sid) is None and not any(path.exists() for path in (
+        *(reads / kind / name for kind in ("messages", "claimed", "turns", "asks", "requests")),
+        reads / "status" / f"{name}.json", reads.parent / "sessions" / f"{name}.waiting"))
 
 
 def _has_fresh_labels(sid: str) -> bool:
@@ -1764,9 +1782,11 @@ def _save_receipt(path: str, record: dict) -> bool:
 
 def on_prompt(payload: dict) -> int:
     sid = _session(payload)
+    if not sid:
+        return 0
     # A helper agent's first prompt (Codex fires UserPromptSubmit for one, with the
     # main agent's `session_id`) is no turn of the main agent's and hears nothing.
-    if not sid or from_helper_agent(payload):
+    if answer_labels_ask(sid, payload) or from_helper_agent(payload):
         return 0
     # The Stop waiter's wake runs through this hook too: that turn goes on
     # (live end-to-end test: the woken turn got a second unasked message).
@@ -1779,7 +1799,9 @@ def on_prompt(payload: dict) -> int:
 
 def on_tool(payload: dict) -> int:
     sid = _session(payload)
-    if not sid or from_helper_agent(payload):
+    if not sid:
+        return 0
+    if answer_labels_ask(sid, payload) or from_helper_agent(payload):
         return 0
     touch_alive(sid, "PostToolUse")
     notice, relay = researcher_lines(sid)

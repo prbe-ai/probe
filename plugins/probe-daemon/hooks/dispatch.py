@@ -332,8 +332,8 @@ def payload_session(payload: bytes) -> str:
 def reads_waiting(payload: bytes = b"", env=None) -> bool:
     """The reads route's own shell fast path (routes.json, PostToolUse), in
     python: a Probe daemon message, a service claim its caller never received
-    (`claimed/<sid>/<stem>.<token>.json`, the shell's `*.*.json`), or a newer
-    status, waits for this session. The session is the payload's (`payload_session`),
+    (`claimed/<sid>/<stem>.<token>.json`, the shell's `*.*.json`), the service's
+    question (`labels/<sid>.ask`) or a newer status, waits for this session. The session is the payload's (`payload_session`),
     else the harness's session variable; with neither, any session's counts. Kimi
     Code and Cursor export no variable the shell reads, so their every event looked
     at every session's messages before the payload was asked. `env`: the event's own, whose
@@ -350,6 +350,11 @@ def reads_waiting(payload: bytes = b"", env=None) -> bool:
             names = _listdir(os.path.join(folder, sub))
             if any(n.endswith(".json") and not n.startswith(".") and n.count(".") >= dots for n in names):
                 return True
+    labels = os.path.join(root, "labels")
+    is_asked = os.path.exists(os.path.join(labels, sid + ".ask")) if sid else any(
+        n.endswith(".ask") and not n.startswith(".") for n in _listdir(labels))
+    if is_asked and os.access(labels, os.W_OK):  # one nobody can take would start Python at every tool call
+        return True
     if not sid:
         return False
     # A newer status, or a run newly waiting for this chat's project (`<sid>.waiting`, daemon-files-runs D25).
