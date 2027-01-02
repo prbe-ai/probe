@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.1101.0
+
+- **`probe session answer` takes its words from the shared contract.** `accept`, `decline` and `done` come from the same list the
+  server checks. Nothing changes in how the command is used.
+- When writes are stuck in the outbox, Probe now tells you to ask your agent to fix it.
+- **Probe Design.** The guide asks agents to keep the main result and controls visible in the first 320 pixels at every pane width.
+- **Imports pick the workspace by one rule**, from an agent or the setup menu: this computer's, else the only one you can add to, else you choose. The example's is never picked, a `PROBE_WORKSPACE` you can't add to is refused by name, and with no workspace to add to, the import says what to do (`no_workspace`).
+- **The same past chats are never imported twice.** `probe import start` queues only the chats no other import is bringing in and says how many were already importing (`already_importing`); stopping it stops only its own.
+- **An agent's install no longer asks whether to stream chats.** The full setup streams them, as the sign-in page says
+  in its list, so `npx -y probe-research@latest install` finishes in one run with no capture flag. `--agent codex` on a
+  signed-in computer sets Codex up with no second approval. The reason `capture_unanswered` is gone.
+- **Runs only stays Runs only when its install is cut off.** One killed, or told to run again, while Probe or the plugins
+  downloaded and then run again without `--profile` ended as Full and streamed chats.
+- **Choosing Runs only stops chats at once.** An install that stopped or was killed after the choice was saved, while it
+  waited for a download, left every open chat uploading on a computer that said Runs only.
+- **Runs only with `--agent` stops every agent's chats.** `install --profile runs --agent claude` left Codex streaming
+  while the computer said Runs only. One whose Probe plugins were removed by hand loses the key and the recorder that
+  were left, and gets nothing new.
+- **Runs only that could not be saved no longer comes back as Full.** An install whose profile `settings.json` does not
+  take now stops before it sets anything up and names the file. A Runs only install an older version left cut off is
+  finished as Runs only.
+- **An install that cannot read `settings.json` no longer goes on as Full.** One with no `--profile` streamed chats on a
+  Runs only computer whose file was damaged or a newer Probe's. It now stops, names the file and says how to go on.
+  The Probe service also wrote `full` there within 30 seconds; it now leaves the profile out until an install names one.
+- **Changing who records on a Runs only computer no longer streams chats.** `install --who-records daemon` put the chat
+  plugin back. It is refused now, as are `--recommended`, `--session-default` and `--session-control`, and names
+  `install --profile full`.
+- **An install told to run again is no longer recorded as failed.** Debug reports showed an error on the install
+  profile for a normal "run the same command again".
+- **`--who-records daemon` where no coding agent has Probe says so.** It answered `incomplete` on every run. It now names
+  the install command that sets an agent up.
+- **`probe repair` no longer names `--profile full` where Runs only was chosen.** Over a Runs only install an older
+  version left cut off, the command it gave for this chat's agent set up Full and streamed chats.
+- The help for the retired `probe capture on` and `probe capture off` commands now lists `--json` for reading the error as JSON.
+- **A computer with the full setup streams its chats, and there is no switch for it any more.** Installed, signed in with
+  a seat that can write, and not on Runs only: install, update, repair and the Probe service all start it, and the service
+  starts it again when something stopped it. To stop it, run `probe uninstall` or `probe logout`; `/probe off` keeps one
+  chat out.
+- **A computer whose chats were turned off starts streaming again with this update.** Nothing written while they were
+  off is ever uploaded. You are told once per computer, in a chat or at a terminal: "Probe now streams this computer's chats
+  to your team. To stop: uninstall Probe or sign out." The same line shows after an install whose sign-in page did not
+  list it.
+- **`probe capture on|off` and the install flag `--no-capture` are retired.** Each refuses and says what stops streaming;
+  `--no-capture` and the wizard's `--uninstall` refuse before anything on the computer changes. `--capture` is accepted
+  and does nothing. The wizard has no row or question for it.
+- **No chat streams in Runs only, signed out, on a read-only seat or from a copied sign-in.** A
+  token exported in the shell does not count as this computer's sign-in.
+- **An install where Probe is in no agent sets it up in full.** After plugins were removed by hand, an install with no
+  `--agent` kept the plugins and rules out, and `--who-records daemon` ended in the same error every time.
+- **Chats stay off while the install profile is not known.** A `settings.json` that cannot be read may have said Runs
+  only, so nothing starts to stream until an install names a profile.
+- **`probe logout` stops this computer's chats.** It signed the computer out and left the recorders uploading with their
+  own keys. It now stops every agent's chats as the wizard's Sign out does, offline too, and nothing written while signed
+  out is uploaded after the next sign-in. Deleting the account in use (`probe context delete`) does the same.
+- **Chats wait for the install that follows a sign-in.** A sign-in an agent or the wizard starts before an install holds
+  every agent's chats until that install is confirmed.
+- **Signing out on one computer of a shared home folder keeps chats off on the others** until it signs in again, or
+  someone runs an install there: the computers share one chats folder.
+- **An off where the install profile cannot be read names both choices**, `probe install --profile full` and
+  `--profile runs`: a plain install could not help.
+- **A key the server refused is replaced.** The Probe service saw a saved key and left it, so that agent's chats stopped
+  until someone ran an install. It now starts them again, at most four tries for one sign-in.
+- **An agent Probe could not be removed from stays stopped** though it never ran a chat: its chats could start to stream
+  at the next update.
+- **Everything that stops an agent's chats is kept, with the first moment they stopped.** A second stop wrote over the
+  first, so a sign-in's wait could end early, and what was written since the earlier stop could be sent.
+- **A switch to Runs only that was cut off keeps chats stopped** until an install of either profile finishes it. `probe
+  status` and `probe doctor` say so and name both commands. Runs only is not saved while an agent can still upload.
+- **An agent Probe was removed from stays stopped until it is installed there again**, and nothing written in between is sent.
+- **A chat's lines written while Probe was off are never sent by a later install either.** `probe uninstall` keeps a small
+  note of their positions (no words of the chat) where there are any, and says so. Where Probe's server was not told of the
+  uninstall (`--offline`), it also keeps since when each agent's chats stopped.
+- **Signing in again after a disconnect or an uninstall seals the time in between.** The server now says which off a new key
+  ended.
+- **One answer lost in the middle of an install no longer leaves chats off**: the Probe service finishes it.
+
 ## 0.1100.0
 
 - **Probe Design.** Agents get clearer guidance on shared spacing, fitting panes at 320px and matching samples across checkpoints.
