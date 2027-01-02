@@ -30,15 +30,15 @@ A pane's recipe reads run metrics, events and attached files on each open.
 - Never attach secrets, env, config, key or log files, or data not shared with the team.
 - Read `write-pane/reference.md` for the recipe and any controls, viewers or limits you need.
 - Real names: `probe metrics list RUN`, `probe timeline list RUN`
-- Before you write code, see that the rows come back: `probe pane data SCOPE --recipe recipe.json`. No rows? Don't push.
+- Check the rows before coding with `probe pane data SCOPE --recipe recipe.json`. No rows? Don't push.
 - Never average rows into a score.
 
 ## The code
 
 - Only markup, `<style>` and `<script>`. No `<html>`, `<head>`, `<body>` or comments. No network.
 - Read every recipe entry with its `PROBE` method and literal id. Never type results into the HTML.
-- An entry marked `partial` still draws: say it was cut.
-- Use the built-in viewers. Show a placeholder for each failed file.
+- Show `partial` entries as cut. Use built-in viewers and placeholders for failed files.
+- Bars use raw values in `PROBE.chart`.
 
 ## Push it
 

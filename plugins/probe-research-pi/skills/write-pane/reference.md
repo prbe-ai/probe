@@ -175,9 +175,8 @@ PROBE.onStep(function (cursor) { drawGrid(cursor ? nearestStep(cursor.step) : la
 
 ## PROBE.chart
 
-A metric (a value per step or per run) is logged with `probe.log` and the built-in charts draw it.
-Rows that are not metrics (a value per frame, sentence, prompt or sample) go to
-`PROBE.chart(el, spec)`. Never draw a custom chart or load a chart library.
+Log step and run metrics with `probe.log`. For other rows (frames, sentences, prompts or samples),
+use `PROBE.chart(el, spec)`. Pass raw values for bars. Never draw charts yourself or load chart libraries.
 `kind` is `line`, `bar` or `scatter`; each series is `{name, run, points: [[x, y], ...]}` (`run`, a
 run id from the pane's data, colours it as that run; a string `x` is a category; `y` null is a gap;
 a line or bar takes one `y` per `x`); `x` and `y` take `{name, log}`; `height` is in pixels
