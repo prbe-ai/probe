@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import suppress
 from pathlib import Path
 
 from ..pinned import open_transcript
@@ -29,6 +30,9 @@ REWRITE_CHANGED = "changed"
 #: How often one process sweeps a journal's leftover snapshots (`ensure`): reading every row on every
 #: ensure cost each settle try time that grew with the journal.
 SNAPSHOT_SWEEP_INTERVAL_S = 600.0
+#: A folder `Journal.make_rehearsal` works in, and how old one is that a killed process left.
+REHEARSAL_PREFIX = "rehearsal-"
+REHEARSAL_LEFT_AFTER_S = 86_400.0
 #: The journals this process swept, and when (monotonic). Bounded: past it the oldest entry goes, so that
 #: journal is swept again at its next ensure.
 _SWEPT: dict[str, float] = {}
@@ -258,6 +262,10 @@ class EnsureMixin:
                 for orphan in self.directory.glob("tmp*"):
                     if orphan.is_file():
                         orphan.unlink(missing_ok=True)
+                for orphan in self.directory.glob(REHEARSAL_PREFIX + "*"):
+                    with suppress(OSError):
+                        if time.time() - orphan.stat().st_mtime > REHEARSAL_LEFT_AFTER_S:
+                            shutil.rmtree(orphan, ignore_errors=True)
                 _save_swept(self.directory, is_done=True)  # only once it went through: a failed one runs again
             state = self.get(session_id)
             if state is None:

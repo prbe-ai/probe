@@ -255,10 +255,7 @@ class StageMixin:
             ).fetchone()[0]
             if used + len(encoded) > self.cap_bytes:
                 raise DeliveryPending("transcript queue full; pending bytes preserved")
-            self.conn.execute(
-                "INSERT INTO pending(session_id,body,digest) VALUES(?,?,?)",
-                (session_id, encoded, hashlib.sha256(encoded).hexdigest()),
-            )
+            self._save_pending(session_id, encoded)
             if extract is not None and spool:
                 # The bytes of exactly the images this batch names (lines
                 # given back above name theirs again in the next batch).
@@ -528,18 +525,37 @@ def _get_inherited_view(state: dict) -> tuple:
 
 
 def read_header_inherited_end(handle, read_inherited_end) -> int | None:
-    """`read_inherited_end` of the next line of `handle` (its header); None while it is not whole. One
-    longer than INHERITED_HEADER_MAX_BYTES names none (0)."""
+    """Where the own records of the transcript start, `handle` open at its first line; None while that line is not
+    whole."""
+    found = read_inherited_ends(handle, read_inherited_end)
+    return None if found is None else found[0]
+
+
+def read_inherited_ends(handle, read_inherited_end) -> tuple[int, int] | None:
+    """`(start, named)`: where the own records start, and where the header alone says so; `start` is less only in a
+    file whose agent moved what the header names (`read_inherited_end`). None while the header is not whole. One longer
+    than INHERITED_HEADER_MAX_BYTES names none (0)."""
     raw = handle.readline(INHERITED_HEADER_MAX_BYTES + 1)
     if len(raw) > INHERITED_HEADER_MAX_BYTES:
-        return read_inherited_end(None)
+        return 0, 0
     if not raw.endswith(b"\n"):
         return None
     try:
-        first = json.loads(raw)
+        header = json.loads(raw)
     except (ValueError, UnicodeDecodeError, RecursionError):
-        first = None
-    return read_inherited_end(first)
+        header = None
+    named = read_inherited_end(header)
+    return (read_inherited_end(header, _read_whole_lines(handle)) if named else 0), named
+
+
+def _read_whole_lines(handle):
+    """The whole lines `handle` still holds, one at a time; of one over MAX_SOURCE_LINE, its beginning."""
+    while True:
+        raw = handle.readline(MAX_SOURCE_LINE + 1)
+        if not raw.endswith(b"\n") and (
+                len(raw) <= MAX_SOURCE_LINE or _rest_of_line(handle, len(raw)) is None):
+            return
+        yield raw
 
 
 def _is_inherited_end_kept(state: dict) -> bool:
@@ -555,16 +571,10 @@ def _backfill_inherited_anchor(state: dict, handle, inherited_end: int, cursor: 
     tap before 0.10.105 saved none): read from the lines before the cursor, which `handle` was just proved to hold.
     A file numbered past `inherited_end` (a revert's) has none: saved as None."""
     handle.seek(0)
-    for line_no in range(cursor):
-        raw = handle.readline(MAX_SOURCE_LINE + 1)
-        is_long = len(raw) > MAX_SOURCE_LINE
-        if is_long and not raw.endswith(b"\n") and _rest_of_line(handle, len(raw)) is None:
-            return
-        if not is_long and not raw.endswith(b"\n"):
-            return
+    for line_no, raw in zip(range(cursor), _read_whole_lines(handle)):
         number = _get_line_number(raw, line_no, get_ordinal) if line_no else 0
         if number == inherited_end:
-            state[INHERITED_ANCHOR_STATE] = None if is_long else get_canonical_digest(raw)
+            state[INHERITED_ANCHOR_STATE] = get_canonical_digest(raw)  # None for a line cut short
             return
         if number > inherited_end:
             state[INHERITED_ANCHOR_STATE] = None

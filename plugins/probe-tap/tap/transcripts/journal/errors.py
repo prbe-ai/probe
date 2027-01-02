@@ -116,6 +116,16 @@ class SessionDeleted(DeliveryPending):
         self.newly = newly
 
 
+class CutUnknown(DeliveryPending):
+    """A sub-agent's chat Probe may hold cut short (`Journal.find_cut_history`), which cannot be replaced, or judged, as
+    things stand: it is left as it is now and asked again later. `is_waiting`: only because a batch of it waits in this
+    journal; that one goes first."""
+
+    def __init__(self, message: str, *, is_waiting: bool = False):
+        super().__init__(message)
+        self.is_waiting = is_waiting
+
+
 class SubagentsNotTaken(DeliveryPending):
     """This server has no door for sub-agents' chats (one older than it): the batch stays, nothing of it was read."""
 

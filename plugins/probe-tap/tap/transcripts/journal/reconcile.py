@@ -340,10 +340,7 @@ class ReconcileMixin:
                 history = None  # a lost or short copy: `ensure` freezes a new one
         kept = {key: state[key] for key in _KEPT_ON_REBASE if key in state}
         with self.transaction():
-            self.conn.execute("DELETE FROM pending WHERE session_id=?", (session_id,))
-            self._drop_media(session_id)
-            for table in (_FRAGMENT_SESSIONS, "sessions"):
-                self.conn.execute(f"DELETE FROM {table} WHERE session_id=?", (session_id,))
+            self._drop_session(session_id)
             rebuilt = self.ensure(
                 session_id,
                 path,
@@ -361,6 +358,15 @@ class ReconcileMixin:
                 rebuilt[COPY_BEGUN_STATE] = state[COPY_BEGUN_STATE]  # the same copy began when it did
             self._save(rebuilt)
         return rebuilt
+
+    def _drop_session(self, session_id: str) -> None:
+        """Its row and the batch that waits, for the one `ensure` makes anew in the caller's transaction."""
+        self.conn.execute("DELETE FROM pending WHERE session_id=?", (session_id,))
+        self._drop_media(session_id)
+        for table in (_FRAGMENT_SESSIONS, "sessions"):
+            self.conn.execute(f"DELETE FROM {table} WHERE session_id=?", (session_id,))
+
+
 from .delivery import REBASE_COOLDOWN_SECONDS  # noqa: E402 -- pieces need each other; the front door loads this one first
 from .errors import (  # noqa: E402 -- pieces need each other; the front door loads this one first
     DeliveryPending,

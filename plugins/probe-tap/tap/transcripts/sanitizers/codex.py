@@ -82,6 +82,8 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
+from collections.abc import Iterable
 from typing import Any
 
 # Compaction is shared with the Claude Code sanitizer on purpose. The two
@@ -227,16 +229,63 @@ def _translate_session_meta(payload: dict, timestamp: Any) -> dict:
 _OWN_HISTORY_START = "subagent_history_start_ordinal"
 
 
-def get_inherited_end(line: Any) -> int:
-    """The line a Codex sub-agent's own records start at, read off its header (the rollout's first
-    line): lines 1 up to it are the history it was given from its parent (a copy of the parent's
-    rollout, or its compaction), which the journal reads past and sends as nothing (PR17d). 0 for
-    any other rollout."""
+#: What the line of a turn's start holds: only such lines are parsed for its id.
+_TURN_STARTS = (b'"task_started"', b'"turn_context"')
+
+
+def get_inherited_end(line: Any, lines: Iterable[bytes] = ()) -> int:
+    """The line a Codex sub-agent's own records start at: lines 1 up to it are the history it was given from its
+    parent (a copy of the parent's rollout, or its compaction), which the journal reads past and sends as nothing
+    (PR17d). 0 for any other rollout. `line` is its header, which names the start; `lines` are the raw lines after it,
+    read no further than that start. A turn of its own before it comes first: `codex migrate-rollouts` moves the named
+    start to the file's end."""
     if not isinstance(line, dict) or line.get("type") != "session_meta":
         return 0
     payload = line.get("payload")
     start = payload.get(_OWN_HISTORY_START) if isinstance(payload, dict) else None
-    return start if type(start) is int and start > 1 else 0
+    if type(start) is not int or start <= 1:
+        return 0
+    start = _find_own_turn(payload.get("id"), lines, start)
+    return start if start > 1 else 0
+
+
+def _find_own_turn(thread_id: Any, lines: Iterable[bytes], end: int) -> int:
+    """The first line before `end` that starts a turn made after the thread itself (both ids carry their time), so no
+    turn of its parent's; `end` when there is none, or Codex dated neither (turn ids: since 0.100.0)."""
+    made_at = _get_dated_id(thread_id)
+    for line_no, raw in enumerate(lines if made_at is not None else (), 1):
+        number = get_line_ordinal(raw, line_no)
+        if number >= end:
+            break
+        if b'"turn_id"' not in raw or not any(mark in raw for mark in _TURN_STARTS):
+            continue
+        turn_id = _get_dated_id(_read_started_turn(raw))
+        if turn_id is not None and turn_id > made_at:
+            return number
+    return end
+
+
+def _read_started_turn(raw: bytes) -> Any:
+    """The `turn_id` of the turn a raw line starts, None for any other line."""
+    try:
+        line = json.loads(raw)
+    except (ValueError, UnicodeDecodeError, RecursionError):
+        return None
+    payload = line.get("payload") if isinstance(line, dict) else None
+    if not isinstance(payload, dict):
+        return None
+    is_start = line.get("type") == "turn_context" or (
+        line.get("type") == "event_msg" and payload.get("type") == "task_started")
+    return payload.get("turn_id") if is_start else None
+
+
+def _get_dated_id(value: Any) -> int | None:
+    """A UUID v7 as a number, which orders by the time it was made; None for any other id."""
+    try:
+        found = uuid.UUID(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+    return found.int if found is not None and found.version == 7 else None
 
 
 #: A paginated line's `ordinal`, where Codex writes it: right after the line's own `timestamp`.

@@ -28,6 +28,7 @@ from .errors import (
     DELETED_STATE as DELETED_STATE,
     SessionDeleted as SessionDeleted,
     SubagentsNotTaken as SubagentsNotTaken,
+    CutUnknown as CutUnknown,
     deleted_response as deleted_response,
     _validate_history as _validate_history,
     _request_failure as _request_failure,
@@ -103,6 +104,12 @@ from .reconcile import (
     _KEPT_ON_REBASE as _KEPT_ON_REBASE,
     _STREAM_VIEW as _STREAM_VIEW,
     ReconcileMixin as ReconcileMixin,
+)
+from .restart.replace_history import (
+    CutHistory as CutHistory,
+    ReplaceHistoryMixin as ReplaceHistoryMixin,
+    has_moved_start as has_moved_start,
+    is_other_device_refusal as is_other_device_refusal,
 )
 from .restart.restart import (
     RESTART_STATE as RESTART_STATE,

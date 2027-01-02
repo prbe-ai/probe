@@ -249,8 +249,7 @@ class RestartMixin:
             module = self._fragment_builder(protocol)
             version = _stream_fragment_version(state, module) if module is not None else None
             encoded = canonical_payload(_scrub_content(make_finalize_body(state, protocol, version)))
-            self.conn.execute("INSERT INTO pending(session_id,body,digest) VALUES(?,?,?)",
-                              (session_id, encoded, hashlib.sha256(encoded).hexdigest()))
+            self._save_pending(session_id, encoded)
             state["finalize_requested"] = True
             self._save(state)
             return encoded
@@ -369,7 +368,7 @@ def add_replaced_stream(state: dict, body: dict) -> None:
     restart = state.get(RESTART_STATE)
     if isinstance(restart, dict) and restart.get("seq") == body["batch_seq"] and _get_replaced(restart):
         body["replaces_stream_id"] = _get_replaced(restart)
-        if _is_keeping(restart):
+        if is_keeping(restart):
             body[KEEPS_PREVIOUS] = True
 
 
@@ -384,7 +383,7 @@ def _get_replaced(restart: dict) -> str | None:
     return restart.get(KEEPS_STATE) or restart.get("replaces")
 
 
-def _is_keeping(restart: dict) -> bool:
+def is_keeping(restart: dict) -> bool:
     """Does the restart keep the server's copy (this tap's `keeps`, or tap 0.10.92's flag)?"""
     return bool(restart.get(KEEPS_STATE)) or restart.get(KEEPS_PREVIOUS) is True
 
@@ -405,7 +404,7 @@ def get_restart_text(state: dict) -> str:
 
 def _get_restart_kind_text(state: dict) -> str:
     restart = state.get(RESTART_STATE)
-    if not (isinstance(restart, dict) and _is_keeping(restart)):
+    if not (isinstance(restart, dict) and is_keeping(restart)):
         return RESTART_WHOLE_TEXT
     vouch = restart.get("vouch")
     since = vouch.get("since") if isinstance(vouch, dict) else None
@@ -451,14 +450,16 @@ def _load_vouched_times(session_id: str, gaps: list, *, is_held: bool = False) -
         return since, stretches, anchors, folded if type(folded) is int else 0
 
 def get_restart_inherited_end(state: dict, path: Path, source: str) -> tuple[int | None, bool]:
-    """Where the own lines of a sub-agent's rewritten file start, by what its stream sent, and whether it is only
-    the new header's estimate. (None, False): its harness copies no history in, or the stream read no header. The
-    header alone does not say: a Codex migration renames it to the line count and drops lines. Its first own line
-    (`INHERITED_ANCHOR_STATE`) is found by what it says; a file numbered on past the old start (a revert's: its
-    header's `ordinal` is its base's end) holds none of the parent's lines. Neither (a store from before tap 0.10.105
-    rewritten before this tap read it, its first own line gone, or found twice): the header's start, capped at the
-    old one (a migration only drops lines, so the true start is never past it). It may read past a few of the first
-    own lines, never a parent's; the chat keeps being sent (`INHERITED_ESTIMATED_STATE`)."""
+    """Where the own lines of a sub-agent's rewritten file start, by what its stream sent, and whether that line may be
+    gone from it (so the server's fuller copy is kept). (None, False): its harness copies no history in, or the stream
+    read no header. The header alone does not say: a Codex migration renames it to the line count and drops lines. Its
+    first own line (`INHERITED_ANCHOR_STATE`) is found by what it says, and its first turn of its own by its date
+    (`read_inherited_ends`): the earlier of the two (an older tap anchored a migrated file at its end). A file
+    numbered on past the old start (a revert's: its header's `ordinal` is its base's end) holds none of the parent's
+    lines. Its first own line not there once (rewritten before this tap read it, gone, or found twice): the first dated
+    turn, else the header's start, capped at the old one (a migration only drops lines, so the true start is never past
+    it). It may read past a few of the first own lines, never a parent's; the chat keeps being sent
+    (`INHERITED_ESTIMATED_STATE`)."""
     read_inherited_end, sent = _get_inherited_end_reader(source), state.get(INHERITED_END_STATE)
     if read_inherited_end is None or type(sent) is not int:
         return None, False
@@ -477,11 +478,11 @@ def get_restart_inherited_end(state: dict, path: Path, source: str) -> tuple[int
                 break
             if get_canonical_digest(raw) == anchor:
                 found.append(get_ordinal(raw, line_no))
-        if len(found) == 1:
-            return found[0], False
         handle.seek(0)
-        now = read_header_inherited_end(handle, read_inherited_end)
-    return (sent if now is None else min(sent, now)), True
+        start, named = read_inherited_ends(handle, read_inherited_end) or (sent, sent)
+    if len(found) == 1:
+        return min(found[0], start) if start < named else found[0], False
+    return min(sent, start), True
 
 
 from .ended_off import GAP_REOPEN_STATE, HELD_STATE, get_closed_vouch, get_held_from, is_covered, make_finalize_body  # noqa: E402 -- pieces need each other; the front door loads this one first
@@ -497,6 +498,6 @@ from ..stage import (  # noqa: E402 -- pieces need each other; the front door lo
     INHERITED_ESTIMATED_STATE,
     INHERITED_PINNED_STATE,
     INHERITED_STREAM_STATE,
-    read_header_inherited_end,
+    read_inherited_ends,
 )
 from ..stream_protocol import _record_terms, _stream_fragment_version, _stream_protocol, negotiate  # noqa: E402 -- pieces need each other; the front door loads this one first

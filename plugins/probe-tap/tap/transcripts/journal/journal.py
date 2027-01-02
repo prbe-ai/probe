@@ -67,6 +67,7 @@ from .ensure import EnsureMixin
 from .media.media import MediaUploadMixin
 from .missing_source import MissingSourceMixin
 from .reconcile import ReconcileMixin
+from .restart.replace_history import ReplaceHistoryMixin
 from .restart.restart import RestartMixin
 from .stage import StageMixin
 from .stream_protocols.fragments import FragmentBuilderMixin, _FRAGMENT_SESSIONS
@@ -93,6 +94,7 @@ class Journal(
     ReconcileMixin,
     MissingSourceMixin,
     RestartMixin,
+    ReplaceHistoryMixin,
 ):
     def __init__(
         self,
@@ -406,6 +408,12 @@ class Journal(
             "SELECT body FROM pending WHERE session_id=?", (session_id,)
         ).fetchone()
         return bytes(row[0]) if row else None
+
+    def _save_pending(self, session_id: str, body: bytes) -> None:
+        self.conn.execute(
+            "INSERT INTO pending(session_id,body,digest) VALUES(?,?,?)",
+            (session_id, body, hashlib.sha256(body).hexdigest()),
+        )
 
     def update(self, session_id: str, **values):
         with self.transaction():
